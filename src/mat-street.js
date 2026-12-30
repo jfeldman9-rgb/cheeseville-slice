@@ -65,11 +65,13 @@ vec3 streak(vec3 p, vec3 n, vec3 v, float water) {
   float still = exp(-a / .028 - b / .34) * 2.1 + exp(-a / .2 - b / 1.7) * .3, broken = exp(-a / .16 - b / 3.2) * .8 + exp(-a / .9 - b / 6.) * .12;
   return uLamp * vec3(1., .78, .5) * (lit * mix(broken, still, water));
 }
-// What standing water shows: a dark sky with broad moonlit clouds and the glow round the moon. The clouds hang 9 m up, so they slide past as you walk.
-vec3 puddle(vec3 p, vec3 r) {
-  vec2 q = p.xz + r.xz / max(r.y, .25) * 9.; float c = smoothstep(.25, .85, texture2D(tGrain, q * .021 + uTime * .0011).a);
+// What standing water shows: a black sky, moonlit clouds and a star here and there between them. The clouds hang 9 m up, so they slide past as you walk.
+vec3 puddle(vec3 p, vec3 v, vec3 r, float foot) {
+  vec2 q = p.xz + r.xz / max(r.y, .25) * 9.; float c = smoothstep(.36, .72, texture2D(tGrain, q * .041 + uTime * .0014).a * .7 + texture2D(tGrain, q * .13 - uTime * .0019).r * .3);
+  vec2 s = (p.xz - v.xz / max(v.y, .25) * 9.) * 1.15, cell = floor(s), h = fract(sin(vec2(dot(cell, vec2(12.99, 78.23)), dot(cell, vec2(39.35, 11.14)))) * 4375.85); s = fract(s) - .2 - h * .6;
+  float star = step(.45, fract(h.x * 7.3 + h.y)) * exp(-dot(s, s) / (.0007 + foot * foot * 1.5)) * (.4 + .6 * h.x) * (.7 + .3 * sin(uTime * (1. + h.y * 2.) + h.x * 40.)) * (1. - c) * (1. - morning(p));
   vec2 at = vec2(atan(r.x, -r.z) * .15915494 + .5, asin(clamp(r.y, -1., 1.)) * .31830989 + .5); vec3 m = textureLod(tMirror, at, 2.).rgb;
-  return uSkyUp * vec3(.55, .74, 1.2) * mix(.05, .5, c * c) + uShine * (m.b * m.b * .1 * (.3 + c)) + uLamp * m.g * m.g * .4 * uLampK;
+  return uSkyUp * vec3(.6, .76, 1.1) * mix(.04, .34, c * c) + uShine * (m.b * m.b * .1 * (.3 + c) + star * .8) + uLamp * m.g * m.g * .4 * uLampK;
 }
 // Slow, soft ripples: they bend what the water shows without breaking it up.
 vec2 ripple(vec2 p) { return (vec2(texture2D(tGrain, p * .21 + uTime * vec2(.009, .006)).r, texture2D(tGrain, p.yx * .19 - uTime * vec2(.007, .01)).r) - .5) * .11; }
@@ -96,7 +98,7 @@ const PAVED = `
   float soil = smoothstep(-.04, .3, land.g * 1.1 - high * .72 + (g.r - .5) * .34); alb = mix(alb, mix(vec3(.082, .054, .05), vec3(.034, .05, .044), smoothstep(.62, .84, slow.a * .7 + g.r * .3)) * (.55 + .9 * g.g), soil * .86); sm *= 1. - .5 * soil; lean = mix(lean, (g.rg - .5) * .9 + lean * .35, soil * .8);
   // Water stands at one height, so it fills the joints, then drowns the low stones and leaves the high ones dry.
   float deep = land.b - high; pool = smoothstep(.3, .62, land.b); float water = smoothstep(.0, .03, deep), wet = max(smoothstep(-.42, .0, deep) * step(.02, land.b), .22 * smoothstep(.35, .7, slow.a)); damp = max(wet * mix(.2, 1., stone), water);
-  alb *= mix(1., .5, wet * (1. - soil * .4)); sm = mix(sm, .54 + .16 * f.z, wet); vec3 bed = mix(alb * .5, vec3(.004, .006, .014), smoothstep(0., .5, deep)); alb = mix(alb, bed, water);
+  alb *= mix(1., .5, wet * (1. - soil * .4)); sm = mix(sm, .54 + .16 * f.z, wet); vec3 bed = mix(alb * .42, vec3(.004, .006, .014), smoothstep(0., .38, deep)); alb = mix(alb, bed, water);
   n = normalize(vec3(lean.x * calm, 1., lean.y * calm)); if (water > 0.) { vec2 w = ripple(at); n = normalize(mix(n, vec3(w.x, 1., w.y), water)); sm = mix(sm, .12, water); ao = mix(ao, max(ao, land.r), water); }
   seam = (1. - smoothstep(-.012, .022, d)) * (1. - .3 * water); spill = exp(-max(d, 0.) * 20.) * (.4 + max(0., dot(n.xz, down)));`;
 // ---------- the court and what lies on the street ----------
@@ -128,9 +130,9 @@ ${kind === 'paved' ? PAVED : CUT(kind === 'court') + (kind === 'laid' ? BOARDS :
   ao *= ${kind === 'court' ? 'land.r' : 'mix(land.r, 1., smoothstep(.1, .5, p.y))'};`}
   vec3 cn; float edge; vec4 cheese = vWN.y > .4 ? cheeseAt(${kind === 'court' ? 'vLP.xz' : 'p.xz'}, cn, edge) : vec4(0.); if (vWN.y > .4) alb *= 1. - .5 * edge * (1. - cheese.a); alb = mix(alb, cheese.rgb, cheese.a); seam *= 1. - cheese.a; spill *= 1. - cheese.a;
   if (cheese.a > 0.) { n = normalize(mix(n, cn + vec3(n.x, 0., n.z) * .22, cheese.a)); sm = mix(sm, .84, cheese.a); me *= 1. - cheese.a; ao = mix(ao, 1., cheese.a); damp *= 1. - cheese.a; water *= 1. - cheese.a; }
-  c = lightUp(alb, n, p, sm, me, ao, moonlight() * lee, damp * uWet * (1. - me) * (1. - water));
-  // Lanterns on wet stone, and the sky in standing water.
-  if (damp * uWet > .02) c += streak(p, n, v, water) * ((.4 + .6 * ao) * uWet * damp); if (water > .01) c += puddle(p, reflect(-v, n)) * (pool * water * (.35 + .65 * ao) * (.62 + .9 * pow(1. - max(dot(n, v), 0.), 2.))) + (uSkyUp * .3 + uLamp * .1 * uLampK) * (pool * water * (1. - water) * 2.4);
+  float moon_ = moonlight(); c = lightUp(alb, n, p, sm, me, ao, moon_ * lee, damp * uWet * (1. - me) * (1. - water));
+  // Lanterns on wet stone, and the sky in standing water. Whatever keeps the moon off a pool also stands between it and the sky, so shadows show in it as dark reflections.
+  if (damp * uWet > .02) c += streak(p, n, v, water) * ((.4 + .6 * ao) * uWet * damp); if (water > .01) c += puddle(p, v, reflect(-v, n), foot) * (pool * water * (.1 + .9 * ao) * (.3 + .7 * moon_) * (.62 + .9 * pow(1. - max(dot(n, v), 0.), 2.))) + (uSkyUp * .3 + uLamp * .1 * uLampK) * (pool * water * (1. - water) * 2.4);
   // Brass may glint, but only flames glow.
   if (me > .3) c /= 1. + .55 * max(0., max(c.r, max(c.g, c.b)) - .85);
   c += seamLight(seam, spill) * (1. - .8 * morning(p));`;

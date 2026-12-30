@@ -76,7 +76,8 @@ export class Court {
     // Its shadow goes in with those of the other things that move.
     this.joint = stage.room(1); this.dark = stage.shadows.moving.shape([{ geo: gate.build() }]);
     // A cog: a toothed ring on five spokes, open between them down to the dark of the pit, bolted to a gilt hub.
-    const c = new Builder().of('brass'), brass = rgb(BRASS); teeth(c, brass, 13, 0.92, 1.22, 0.52, 0.03, 0.12); hoop(c, brass, 0.66, 1, 0.03, 0.135, 0.035, 39); for (let i = 0; i < 5; i++) { const a = i * 2 * PI / 5, s = sin(a), k = cos(a), to = (u, v) => [u * s + v * k, u * k - v * s]; block(c, brass, [to(0.18, -0.1), to(0.72, -0.066), to(0.72, 0.066), to(0.18, 0.1)], 0.026, 0.03, 0.12); }
+    // Its brass is rougher than the floor's: the town's paint would let a lantern beside it burn out on polished metal.
+    const c = new Builder().of('brass'), brass = rgb(BRASS); c.stuff = [0, 1, 0.56]; teeth(c, brass, 13, 0.92, 1.22, 0.52, 0.03, 0.12); hoop(c, brass, 0.66, 1, 0.03, 0.135, 0.035, 39); for (let i = 0; i < 5; i++) { const a = i * 2 * PI / 5, s = sin(a), k = cos(a), to = (u, v) => [u * s + v * k, u * k - v * s]; block(c, brass, [to(0.18, -0.1), to(0.72, -0.066), to(0.72, 0.066), to(0.18, 0.1)], 0.026, 0.03, 0.12); }
     c.of('worn'); block(c, rgb(0x9a5f14), round(0, 0, 0.33, 15), 0.04, 0.05, 0.155); c.of('gilt'); block(c, rgb(GOLD), round(0, 0, 0.19, 10), 0.04, 0.15, 0.21); c.of('polished'); for (let i = 0; i < 5; i++) { const [x, z] = polar(0.83, (i + 0.5) * 2 * PI / 5); block(c, rgb(GOLD), round(x, z, 0.05, 6), 0.018, 0.13, 0.156, { low: 0.4 }); }
     this.paint = things(stage); this.cog = this.paint.shape([{ geo: c.build() }]); this.cogs = stage.room(PITS.length); this.stage = stage; stage.players.push(this); this.turn(0);
   }
