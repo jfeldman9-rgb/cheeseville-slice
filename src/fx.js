@@ -48,23 +48,23 @@ float bar(float x, float at, float half_, float px) { return 1. - smoothstep(hal
 void main() {
   float r = length(vP), th = atan(vP.x, vP.y), turn = th * .15915494, px = fwidth(r) + .002, kind = vK.x, f = vK.y, e = 1. - pow(1. - f, 3.); vec3 c = vC.rgb, ink = vec3(.025, .008, .05); o = vec4(0.);
   if (kind < .5) {
-    float R = .15 + .82 * e, wide = .05 * (1. - f) + .012, grain = texture2D(tGrain, vec2(turn * 5., r * .45 - f * .5)).b, back = r < R ? pow(max(0., 1. - (R - r) / .38), 2.) : 0.;
-    lay(c * .75, back * smoothstep(.32, .7, grain) * .6 * (1. - f)); lay(mix(c, vec3(1., .97, .9), .5 * (1. - f)) * (1. + 1.1 * exp(-f * 7.)), bar(r, R, wide, px + .012) * (1. - f * f)); o *= vC.a;
+    float R = .15 + .82 * e, wide = .02 * (1. - f) + .005, grain = texture2D(tGrain, vec2(turn * 5., r * .45 - f * .5)).b, back = r < R ? pow(max(0., 1. - (R - r) / .38), 2.) : 0.;
+    lay(c * .75, back * smoothstep(.32, .7, grain) * .6 * (1. - f)); lay(mix(c, vec3(1., .97, .9), .5 * (1. - f)) * (1. + 1.1 * exp(-f * 7.)), bar(r, R, wide, px + .012) * (1. - f) * (1. + f)); o *= vC.a * min(1., 1.6 - 1.6 * f);
   } else if (kind < 1.5) {                                      // solid edge, dark rims, a fill that arrives exactly when the blow does
     float late = smoothstep(.78, .86, f), beat = late * (.5 + .5 * sin(f * 130.)), way = r * .93, stripes = smoothstep(.42, .5, abs(fract((vP.x + vP.y) * 3.2 - uTime * .9) - .5) * 1.4); vec3 hot = mix(c, vec3(1., .82, .9), beat * .75) * (1.25 + 1.1 * beat);
-    float in_ = 1. - smoothstep(.93 - px, .93, r); lay(ink, in_ * .3); lay(c * .8, in_ * (.1 + .1 * stripes)); float full = (1. - smoothstep(f * .93 - px, f * .93, r)); lay(mix(c, hot, late), full * (.26 + .34 * pow(r / max(f, .05), 3.) + .2 * beat)); lay(hot, bar(r, f * .93, .013, px) * .9 * step(r, .93));
+    float in_ = 1. - smoothstep(.93 - px, .93, r); lay(ink, in_ * .3); lay(c * .8, in_ * (.1 + .1 * stripes)); float full = (1. - smoothstep(f * .93 - px, f * .93, r)); lay(c * (1.05 + .35 * beat), full * (.26 + .34 * pow(min(1., r / max(f * .93, .05)), 3.) + .22 * late)); lay(hot, bar(r, f * .93, .013, px) * .9 * step(r, .93));
     lay(ink, bar(r, .96, .085, px) * .8); lay(hot, bar(r, .965, .038, px)); lay(vec3(1., .86, .92) * (1.05 + beat), bar(r, .965, .011, px) * .9);
     float notch = abs(fract(turn * 8. + .5) - .5) / 8. * 6.283 * r; lay(hot, (1. - smoothstep(.014, .014 + px, notch)) * step(.84, r) * step(r, .93));
   } else if (kind < 2.5) {
     float R = .06 + .98 * e, side = (${BARK_HALF.toFixed(3)} - abs(th)) * r, on = smoothstep(0., px, side) * step(r, R), grain = texture2D(tGrain, vec2(r * .35 - f * .9, th * 1.4)).b, near = r / max(R, .05), gone = 1. - f * f;
     lay(c * .5, on * (.1 + .26 * near * near) * gone); lay(c, on * smoothstep(.42, .75, grain) * near * .5 * gone); for (int i = 0; i < 3; i++) { float q = R - .02 - float(i) * .19; if (q > .06) lay(mix(c, vec3(.94, 1., 1.), .55 - .2 * float(i)) * (1. + .5 * (1. - f)), on * bar(r, q, .017 - .004 * float(i), px) * gone * (.95 - .25 * float(i))); }
-    lay(ink, step(r, R) * bar(side, .012, .034, px) * .4 * gone); lay(mix(c, vec3(1.), .5) * 1.15, step(r, R) * bar(side, .014, .013, px) * gone * smoothstep(0., .12, r));
+    lay(mix(c, vec3(1.), .35) * 1.1, step(r, R) * bar(side, .01, .007, px) * gone * gone * smoothstep(.1, .3, r) * near);
   } else if (kind < 4.5) {
     float seg = smoothstep(.02, .06, abs(fract(turn * 3. + uTime * .09) - .5) - .16); lay(c * .8, smoothstep(.74, .93, r) * step(r, .93) * .26); lay(ink, bar(r, .945, .055, px) * .5); lay(c * 1.05, bar(r, .945, .02 + .016 * (1. - seg), px)); lay(vec3(1., .95, .8) * 1.1, bar(r, .945, .012, px) * (1. - seg)); o *= vC.a;
   } else if (kind < 5.5) {
     float R = .5 + .47 * e, rag = texture2D(tGrain, vec2(turn * 4., r * .6 - f * .4)).r, soft = max(0., 1. - abs(r - R) / (.3 - .1 * f)); lay(c * .85, soft * smoothstep(.3 + f * .4, .6 + f * .3, rag + soft * .3) * (1. - f) * .75 * vC.a);
   } else if (kind < 6.5) {
-    float q = abs(fract(turn * 4. + uTime * .16) - .5), on = smoothstep(.2, .2 + px * 2., q), tip = max(0., 1. - abs(r - .76) / .12) * .055 / max(r, .1); lay(ink, bar(r, .93, .085, px) * on * .75); lay(c * 1.3, bar(r, .93, .05, px) * on); lay(vec3(1., .93, .96) * 1.15, bar(r, .93, .016, px) * on); lay(c * 1.3, (1. - smoothstep(tip - px, tip, q * 1.57)) * step(.64, r) * step(r, .88)); o *= vC.a;
+    float q = abs(fract(turn * 4. + uTime * .16) - .5), on = smoothstep(.2, .2 + px * 2., q), tip = max(0., 1. - abs(r - .76) / .12) * .055 / max(r, .1); lay(ink, bar(r, .93, .085, px) * on * .75); lay(c * 1.3, bar(r, .93, .05, px) * on); lay(c * 1.3, (1. - smoothstep(tip - px, tip, q * 1.57)) * step(.64, r) * step(r, .88)); o *= vC.a;
   } else {
     float ready = vK.z, alarm = vK.w; if (alarm > 0.) {          // it is going off: the ring slams shut
       float beat = .5 + .5 * sin(uTime * 46.), R = 1. - .34 * alarm * alarm; lay(c * .9, step(r, R) * (.1 + .3 * pow(r / R, 4.) + .1 * beat)); lay(ink, bar(r, R - .02, .055, px) * .7); lay(mix(c, vec3(1., .97, .88), .6) * (1.3 + .9 * beat), bar(r, R - .02, .03, px));
@@ -107,12 +107,13 @@ export class Effects {
     this.map = new T.WebGLRenderTarget(MAP_W, MAP_H, { format: T.RGFormat, type: T.UnsignedByteType, depthBuffer: false, generateMipmaps: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter }); LIGHT.tSplat.value = this.map.texture;
     this.stamps = new Pool(24, quad, { a0: 4, a1: 4 }); this.stampScene = new T.Scene(); this.stampCam = new T.Camera(); this.queue = [];
     const sm = new T.Mesh(this.stamps.geo, new T.ShaderMaterial({ vertexShader: STAMP_V, fragmentShader: STAMP_F, uniforms, depthTest: false, depthWrite: false, transparent: true, blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.OneFactor })); sm.frustumCulled = false; this.stampScene.add(sm);
-    this.courtAngle = 0; this.splats = 0; this.wipe();
+    this.courtAngle = 0; this.splats = 0; this.fused = {}; this.wipe();
   }
   // ---------- bits ----------
   // A handful thrown out in all directions, or mostly along (dx, dz). shape: crumb, drop, star, puff, spark or tuft, see KIND in sprites.js.
   burst(e, shape, n, color, { v = 4, up = 4, y = 0.7, size = 0.12, life = 0.7, spread = PI, r = 0.1 } = {}) {
-    const s = this.sprites; if (!s) return; const along = e.dx || e.dz ? atan2(e.dx, e.dz) : null; n = ceil(n * this.calm);
+    const s = this.sprites; if (!s || e.type === 'bark') return;                 // the bark's dust jumps where its front passes, see PLAY.bark in sprites.js
+    const along = e.dx || e.dz ? atan2(e.dx, e.dz) : null; n = ceil(n * this.calm);
     for (let i = 0; i < n; i++) { const a = along === null ? random() * PI * 2 : along + between(-spread, spread), w = v * between(0.45, 1.1), c = Array.isArray(color) ? color[i % color.length] : color; s.add(shape, e.x + sin(a) * r, y + between(-0.1, 0.1), e.z + cos(a) * r, sin(a) * w, up * between(0.5, 1.1), cos(a) * w, life * between(0.75, 1.25), c, size * between(0.7, 1.35)); }
   }
   // Dust squeezed out all round a circle.
@@ -137,7 +138,7 @@ export class Effects {
     const now = this.armed ||= new Set(); now.clear();
     if (sim) for (const it of sim.items) {
       if (it.spent || it.type !== 'net' && it.type !== 'swiss') continue; const net = it.type === 'net', name = 'trap ' + it.spot, fuse = net && it.fuse ? it.fuse - sim.tick : 0; now.add(name);
-      if (fuse > 0) this.fused = { ...this.fused, [name]: max(this.fused?.[name] || 0, fuse) }; else if (this.fused?.[name]) delete this.fused[name];
+      if (fuse > 0) this.fused[name] = max(this.fused[name] || 0, fuse); else delete this.fused[name];
       this.keep(name, true, it.x, it.z, net ? 2.3 : 2, fuse > 0 ? 0xffe9b0 : TEAM.teal, 0.8, 'trap', net && it.cool > 0 ? min(0.999, 1 - it.cool / NET_REARM[it.age]) : 1, fuse > 0 ? max(0.02, 1 - fuse / this.fused[name]) : 0);
     }
     for (const name in this.kept) if (name.startsWith('trap ') && this.kept[name] && !now.has(name)) this.keep(name, false);

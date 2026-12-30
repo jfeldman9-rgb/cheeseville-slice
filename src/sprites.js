@@ -17,7 +17,7 @@ const FACE = 0, ALONG = 1, FLAT = 2, FALLS = 3, DRIP = 4;
 
 const VERT = `
 attribute vec4 a0, a1, a2, a3, a4, a5; uniform float uTime, uLampK; uniform vec4 uBox; uniform sampler2D tGlow; uniform vec3 uFig, uFigMoon, uLamp;
-varying vec4 vUv, vC, vK; varying float vMix;
+varying vec4 vUv, vC, vK; varying float vMix, vHot;
 vec2 cell(float n, vec2 q) { return (vec2(mod(n, 8.), floor(n / 8.)) + .5 + vec2(q.x, -q.y) * .5) / 8.; }
 void main() {
   float t = uTime - a0.w, L = a1.w, f = t / L; if (t < 0. || f >= 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
@@ -28,7 +28,7 @@ void main() {
     if (t > land) { float s = t - land, hop = .32 * (g * land - a1.y), air = 2. * hop / g, u = min(s, air); p = vec3(a0.x + a1.x * (land + u * .45), max(low, low + hop * u - .5 * g * u * u), a0.z + a1.z * (land + u * .45)); down = way > 3.5 || s > air; spin += (land + u * .5) * (a3.w - 3.14) * 4.; }
     else spin += t * (a3.w - 3.14) * 4.;
   }
-  float n = a3.y, at = f * (n - 1.), i = floor(at), out_ = 1. - (1. - f) * (1. - f), size = a2.w * mix(a5.x, a5.y, out_) * (n > 1.5 ? 1. : 1. - smoothstep(way > 2.5 ? .78 : .5, 1., f));
+  float n = a3.y, at = f * (n - 1.), i = floor(at), out_ = 1. - pow(1. - f, a5.x < .5 ? 6. : 2.), size = a2.w * mix(a5.x, a5.y, out_) * (n > 1.5 ? 1. : 1. - smoothstep(way > 2.5 ? .78 : .5, 1., f));
   vec2 q = position.xy; vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); vec2 o;
   bool along = way == 1. || way == 4. && !down;
   if (along) {                                                  // stretched by its own speed
@@ -42,32 +42,34 @@ void main() {
   if (way < .5) eye.xyz *= 1. - min(.4, size * .55) / length(eye.xyz);
   gl_Position = projectionMatrix * eye; vUv = vec4(cell(a3.x + i, q), cell(a3.x + min(i + 1., n - 1.), q)); vMix = at - i;
   float air = a4.w, lamp = texture2D(tGlow, (p.xz - uBox.xy) * uBox.zw).b * 1.6 * uLampK;
-  // Light: white-hot for the first moments, then its own colour. Paint: lit by the night, and by every lantern and flash near it.
-  vC = air > .5 ? vec4(a2.rgb * a4.z * (.3 + .7 * exp(-f * 4.5)), 1. - smoothstep(.55, 1., f)) : vec4(a2.rgb * mix(vec3(1.), uFig * .62 + uFigMoon * .5 + uLamp * min(lamp, 1.2) * .62, a5.w), a4.z * (1. - smoothstep(.6, 1., f) * .6));
-  vK = vec4(air, a5.z, n > 1.5 ? 0. : smoothstep(.5, 1., f) * .5, exp(-f * 5.));
+  // Light: at its brightest for the first moments, then its own colour. Paint: lit by the night, and by every lantern and flash near it.
+  vHot = air > .5 ? a4.z * mix(.38 + .62 * exp(-f * 5.), 1., step(1.9, air)) : 0.;
+  vC = air > .5 ? vec4(a2.rgb, 1. - smoothstep(.55, 1., f)) : vec4(a2.rgb * mix(vec3(1.), uFig * .74 + uFigMoon * .62 + uLamp * min(lamp, 1.2) * .4, a5.w), a4.z * (1. - smoothstep(.6, 1., f) * .6));
+  vK = vec4(air, a5.z, n > 1.5 ? 0. : smoothstep(.5, 1., f) * .5, air > .5 ? exp(-f * 4.) : a5.w);
 }`;
 const FRAG = `
-uniform sampler2D tSheet; varying vec4 vUv, vC, vK; varying float vMix;
+uniform sampler2D tSheet; varying vec4 vUv, vC, vK; varying float vMix, vHot;
 void main() {
-  vec2 s = mix(texture2D(tSheet, vUv.xy).rg, texture2D(tSheet, vUv.zw).rg, vMix); float a = smoothstep(vK.z, vK.z + vK.y, s.r) * vC.a; vec3 c;
-  if (vK.x > .5) {                                              // light: deep colour at the edge, white-hot in the middle while it is young
-    float h = s.g; c = vC.rgb * mix(vec3(.34, .2, .22), vec3(1.), smoothstep(.0, .6, h)); float top = max(c.r, max(c.g, c.b)); c = mix(c, vec3(1., .95, .86) * top, smoothstep(.55, 1., h) * (.35 + .65 * vK.w)) * (.3 + .7 * h);
-  } else { c = vC.rgb * mix(vec3(.36, .3, .46), vec3(1.16, 1.12, 1.06), s.g); c += vC.rgb * smoothstep(.9, 1., s.g) * .5; }
+  vec2 s = mix(texture2D(tSheet, vUv.xy).rg, texture2D(tSheet, vUv.zw).rg, vMix); float a = smoothstep(vK.z, vK.z + vK.y, s.r) * vC.a, cover = 1.; vec3 c;
+  // Heat runs through the colour's own family: deep orange, orange, yellow, and white only in the heart of something young.
+  if (vK.x > .5) { cover = vK.x - 1.; c = pow(vC.rgb + .004, vec3(mix(1.35, mix(.5, .2, vK.w), smoothstep(.12, .95, s.g)))) * vHot * (.34 + .66 * s.g * s.g); if (vK.x > 1.9) c = vC.rgb * vHot * (.5 + .75 * s.g) + smoothstep(.86, 1., s.g) * .5; }
+  else { c = vC.rgb * mix(mix(vec3(.62, .34, .18), vec3(.44, .38, .6), smoothstep(.4, .8, vK.w)), vec3(1.14, 1.12, 1.08), s.g * mix(s.g, 1., smoothstep(.4, .8, vK.w))); c += (vC.rgb * .5 + .12) * smoothstep(.88, 1., s.g) * (1. - vK.w * .8); }
   gl_FragColor = vec4(c, 1.);
   #include <colorspace_fragment>
-  gl_FragColor = vec4(gl_FragColor.rgb * a, a * (1. - vK.x * .82));
+  gl_FragColor = vec4(gl_FragColor.rgb * a, a * cover);
 }`;
 
-// How each kind of bit moves and looks: [book, lies, gravity, drag, light?, glow or cover, grows from, to, soft edge, how much the night tints it, size]
+// How each kind of bit moves and looks. light: 0 is paint, above 1 is light, and what is over 1 is how much of the street behind it it hides.
+// [book, lies, gravity, drag, light, glow or cover, grows from, to, soft edge, how much the night tints it, size]
 const KIND = {
-  puff: ['puff', FACE, -0.5, 3, 0, 0.72, 0.9, 1.5, 0.5, 1, 1.35], crumb: ['crumb', FALLS, 17, 0, 0, 1, 1, 1, 0.3, 0.45, 1.05], drop: ['drop', DRIP, 17, 0, 0, 1, 1, 1, 0.3, 0.35, 1.25], tuft: ['tuft', FALLS, 9, 0, 0, 1, 1, 1, 0.3, 0.9, 1.2],
-  star: ['star', FACE, 2.4, 1.6, 1, 1.5, 0.7, 1.15, 0.2, 0, 1.1], spark: ['glint', FACE, 1.6, 2.2, 1, 3.2, 1.25, 0.7, 0.35, 0, 1.15], note: ['glint', FACE, 1, 1, 1, 2, 1, 1, 0.3, 0, 1],
+  puff: ['puff', FACE, -0.5, 3, 0, 0.62, 0.9, 1.5, 0.55, 1, 1.2], crumb: ['crumb', FALLS, 17, 0, 0, 1, 1, 1, 0.3, 0.3, 1], drop: ['drop', DRIP, 17, 0, 0, 1, 1, 0.8, 0.3, 0.2, 0.85], tuft: ['tuft', FALLS, 9, 0, 0, 1, 1, 1, 0.3, 0.9, 1.2],
+  star: ['star', FACE, 2.4, 1.6, 1.95, 1.15, 0.7, 1.15, 0.2, 0, 0.95], spark: ['glint', FACE, 1.6, 2.2, 1.3, 2.4, 1.25, 0.7, 0.35, 0, 1.1], note: ['glint', FACE, 1, 1, 1.3, 2, 1, 1, 0.3, 0, 1],
   // These are only used in here.
-  streak: ['spark', ALONG, 7, 4.6, 1, 4.2, 1, 0.55, 0.4, 0, 1], ember: ['glow', FACE, -0.9, 1.8, 1, 3.4, 1, 0.5, 0.6, 0, 1], halo: ['glow', FACE, 0, 0, 1, 0.75, 0.75, 1.15, 1, 0, 1], flare: ['glint', FACE, 0, 0, 1, 6.5, 1.15, 0.55, 0.3, 0, 1],
-  burst: ['hit', FACE, 0, 0, 1, 5, 0.92, 1.1, 0.3, 0, 1], shock: ['shock', FLAT, 0, 0, 1, 1.9, 0.8, 1.06, 0.3, 0, 1], boom: ['shock', FACE, 0, 0, 1, 2.4, 0.7, 1.1, 0.35, 0, 1], splash: ['splash', FACE, 0, 0, 0, 1, 1, 1.18, 0.16, 0.35, 1], crown: ['crown', FACE, -1.1, 2.4, 1, 2, 0.75, 1.1, 0.14, 0, 1],
+  streak: ['spark', ALONG, 7, 4.6, 1.5, 2.9, 1, 0.55, 0.4, 0, 1], ember: ['glow', FACE, -0.9, 1.8, 1.2, 2.9, 1, 0.5, 0.6, 0, 1], halo: ['glow', FACE, 0, 0, 1.0001, 0.27, 0.75, 1.15, 1, 0, 1], flare: ['glint', FACE, 0, 0, 1.2, 4.6, 1.15, 0.5, 0.3, 0, 1],
+  burst: ['hit', FACE, 0, 0, 1.7, 2.35, 0.92, 1.12, 0.3, 0, 1], shock: ['shock', FLAT, 0, 0, 1.45, 1.6, 0.8, 1.06, 0.3, 0, 1], boom: ['shock', FACE, 0, 0, 1.3, 1.6, 0.7, 1.1, 0.35, 0, 1], splash: ['splash', FACE, 0, 0, 0, 1, 0.3, 1.2, 0.16, 0.2, 1], crown: ['crown', FACE, -1.1, 2.4, 1.95, 1.5, 0.75, 1.15, 0.14, 0, 1],
 };
 // Whose blow it was. Gold and teal are ours, magenta is theirs.
-export const TEAM = { gold: 0xffb52a, teal: 0x36d6e0, foe: 0xff2f74, fire: 0xff7a1c, cheese: 0xffb42c, cream: 0xffedc4, dust: 0xc3b1d6, steel: 0x9fd4ff };
+export const TEAM = { gold: 0xffb52a, teal: 0x36d6e0, foe: 0xff2f74, fire: 0xff7a1c, cheese: 0xffb42c, cream: 0xffe2ae, dust: 0xc3b1d6, steel: 0x9fd4ff };
 const BLOW = { bella: ['gold', 1], roll: ['fire', 1.15], gun: ['fire', 1.35], indy: ['teal', 0.72], pom: ['teal', 0.42], trap: ['cream', 0.8] };
 
 export class Sprites {
@@ -90,7 +92,7 @@ export class Sprites {
   // ---------- one sprite ----------
   // wait: seconds until it shows. angle: how it is turned. size is half its width in metres.
   add(kind, x, y, z, vx, vy, vz, life, color, size, { wait = 0, angle = random() * 6.28, k = 1, grow = 1 } = {}) {
-    const [book, lies, g, drag, light, glow, from, to, soft, night, big] = KIND[kind], [first, frames] = BOOKS[book], ring = this.rings[light], i = ring.from + ring.i; ring.i = (ring.i + 1) % max(8, floor(ring.n * this.share)); C.set(color);
+    const [book, lies, g, drag, light, glow, from, to, soft, night, big] = KIND[kind], [first, frames] = BOOKS[book], ring = this.rings[light ? 1 : 0], i = ring.from + ring.i; ring.i = (ring.i + 1) % max(8, floor(ring.n * this.share)); C.set(color);
     this.put(i, x, y, z, this.time + wait, vx, vy, vz, life, C.r, C.g, C.b, size * big, first, frames, lies, angle, g, drag, glow * k, light, from, to * grow, soft, night); this.until = max(this.until, this.time + wait + life);
   }
   put(i, ...v) { for (let a = 0; a < 6; a++) { const d = this.data[a]; for (let c = 0; c < 4; c++) d.array[i * 4 + c] = v[a * 4 + c]; d.addUpdateRange(i * 4, 4); d.needsUpdate = true; } }
@@ -128,7 +130,7 @@ export class Sprites {
   // The stars round a dizzy head. view.js works out where they are for a mesh of its own; they are drawn here instead, for no draw at all.
   dizzy() {
     const from = this.view.stars; if (!from) return; const n = this.stars = from.visible ? min(STARS, from.count) : 0, m = from.instanceMatrix.array; from.visible = false; if (!n && !this.starred) return;
-    for (let i = 0; i < max(n, this.starred || 0); i++) { const o = i * 16; if (i < n) this.put(this.starAt + i, m[o + 12], m[o + 13], m[o + 14], this.time - 1, 0, 0, 0, 1e6, 1, 0.66, 0.1, 0.27 * hypot(m[o], m[o + 1], m[o + 2]), ...BOOKS.star, FACE, sin(this.time * 2.4 + i * 2) * 0.35, 0, 0, 1.35, 1, 1, 1, 0.2, 0); else { this.data[0].array[(this.starAt + i) * 4 + 3] = -1e7; this.data[0].addUpdateRange((this.starAt + i) * 4, 4); this.data[0].needsUpdate = true; } } this.starred = n;
+    for (let i = 0; i < max(n, this.starred || 0); i++) { const o = i * 16; if (i < n) this.put(this.starAt + i, m[o + 12], m[o + 13], m[o + 14], this.time - 1, 0, 0, 0, 1e6, 1, 0.66, 0.1, 0.27 * hypot(m[o], m[o + 1], m[o + 2]), ...BOOKS.star, FACE, sin(this.time * 2.4 + i * 2) * 0.35, 0, 0, 1.12, 1.95, 1, 1, 0.2, 0); else { this.data[0].array[(this.starAt + i) * 4 + 3] = -1e7; this.data[0].addUpdateRange((this.starAt + i) * 4, 4); this.data[0].needsUpdate = true; } } this.starred = n;
   }
   quality(step) { this.share = step.sprites; for (const r of this.rings) r.i = 0; }
   newNight() { const a = this.data[0]; for (let i = 3; i < a.array.length; i += 4) a.array[i] = -99; a.clearUpdateRanges(); a.needsUpdate = true; this.time = this.until = 0; this.starred = 0; }
@@ -142,18 +144,19 @@ function dots() { const d = new Uint8Array(64 * 64 * 2); for (let y = 0; y < 64;
 // What each adds to the crumbs, drops and dust that react.js already throws. s is the Sprites, e the event.
 const PLAY = {
   hit(s, e) {
-    const [color, k] = BLOW[e.by] || BLOW.trap, dx = e.dx || 0, dz = e.dz || 0, x = e.x - dx * 0.42, z = e.z - dz * 0.42; if (e.dmg < 1) { s.sparks(x, 0.85, z, dx, dz, TEAM[color], 2, 0.5); return; }
-    s.blow(x, 0.95, z, dx, dz, TEAM[color], k, { sparks: e.by === 'pom' ? 3 : 7, embers: 3, flare: e.by !== 'pom' }); if (k > 0.9) { s.splash(e.x + dx * 0.25, 0.85, e.z + dz * 0.25, 0.72 * k); s.smoke(e.x + dx * 0.5, 0.35, e.z + dz * 0.5, 2, TEAM.dust, 0.34, { dx: dx * 1.6, dz: dz * 1.6, k: 0.7 }); }
+    // When several cats take the same blow, the first gets the whole flash and the others a smaller one, or together they would white out the street.
+    const crowd = s.hitAt === s.time ? 0.62 : 1; s.hitAt = s.time; const third = e.by === 'bella' && e.dmg >= 2; const [color, k] = BLOW[e.by] || BLOW.trap, dx = e.dx || 0, dz = e.dz || 0, x = e.x - dx * 0.42, z = e.z - dz * 0.42; if (e.dmg < 1) { s.sparks(x, 0.85, z, dx, dz, TEAM[color], 2, 0.5); return; }
+    s.blow(x, 0.95, z, dx, dz, TEAM[color], k * crowd, { sparks: e.by === 'pom' ? 3 : 7, embers: 3, flare: e.by !== 'pom' && crowd === 1 && !third, burst: !third }); if (k > 0.9) { s.splash(e.x + dx * 0.25, 0.85, e.z + dz * 0.25, 0.72 * k); s.smoke(e.x + dx * 0.5, 0.35, e.z + dz * 0.5, 2, TEAM.dust, 0.34, { dx: dx * 1.6, dz: dz * 1.6, k: 0.7 }); }
   },
   strike(s, e) {
     if (!e.n) return; const x = e.x + e.dx * 0.35, z = e.z + e.dz * 0.35; if (!e.third) { s.shock(x, z, 1.15, TEAM.gold, 0.26, 0.8); return; }
     // The crown: the biggest blow she has.
-    s.blow(x, 1.05, z, e.dx, e.dz, TEAM.gold, 1.75, { sparks: 16, embers: 12 }); s.sparks(x, 0.9, z, 0, 0, 0xffe08a, 8, 1.1, { v: 7, up: 5 }); s.add('crown', x, 1.75, z, 0, 2.3, 0, 0.62, 0xffc02e, 0.5, { angle: 0 }); s.shock(x, z, 2.9, TEAM.gold, 0.42); s.shock(x, z, 1.8, 0xfff0c0, 0.3, 0.8, 0.05); s.splash(x + e.dx * 0.5, 0.9, z + e.dz * 0.5, 1.45, TEAM.cheese, 0.5); s.smoke(x, 0.25, z, 8, 0xdcc6b4, 0.46, { v: 3.4, r: 0.6, life: 0.8 });
+    s.blow(x, 1.05, z, e.dx, e.dz, TEAM.gold, 1.6, { sparks: 16, embers: 12 }); s.sparks(x, 0.9, z, 0, 0, 0xffe08a, 8, 1.1, { v: 7, up: 5 }); s.add('crown', x, 2.1, z, 0, 2.6, 0, 0.7, 0xffb020, 0.52, { angle: 0, wait: 0.06 }); s.shock(x, z, 2.7, TEAM.gold, 0.42); s.splash(x + e.dx * 0.5, 0.9, z + e.dz * 0.5, 1.45, TEAM.cheese, 0.5); s.smoke(x, 0.25, z, 8, 0xdcc6b4, 0.46, { v: 3.4, r: 0.6, life: 0.8 });
   },
   bark(s, e) {
     const a = e.face, x = e.x + e.dx * 0.85, z = e.z + e.dz * 0.85; s.add('boom', x, 1.2, z, e.dx * 3, 0, e.dz * 3, 0.26, 0x8ff2ff, 0.8); s.add('halo', x, 1.1, z, 0, 0, 0, 0.2, TEAM.teal, 1.3); s.sparks(x, 1, z, e.dx, e.dz, 0x9cf4ff, 14, 1, { spread: 0.95, v: 19, up: 1.2 });
     // Dust jumps where the front of the wave is just then.
-    for (let i = 0, n = s.many(11); i < n; i++) { const w = a + between(-0.72, 0.72), r = between(1.6, 6), t = (r / 6.5) ** 1.6 * 0.36; s.add('puff', e.x + sin(w) * r, 0.25, e.z + cos(w) * r, sin(w) * 2.6, between(0.5, 1.2), cos(w) * 2.6, between(0.4, 0.7), 0xcfd8ea, between(0.22, 0.4), { wait: t, k: 0.75 }); }
+    for (let i = 0, n = s.many(9); i < n; i++) { const w = a + between(-0.72, 0.72), r = between(1.6, 6), t = (r / 6.5) ** 1.6 * 0.36; s.add('puff', e.x + sin(w) * r, 0.25, e.z + cos(w) * r, sin(w) * 2.6, between(0.5, 1.2), cos(w) * 2.6, between(0.4, 0.7), 0xcfd8ea, between(0.2, 0.36), { wait: t, k: 0.6 }); }
   },
   roll(s, e) { s.add('burst', e.x - e.dx * 0.4, 0.5, e.z - e.dz * 0.4, 0, 0, 0, 0.24, TEAM.fire, 1); s.shock(e.x, e.z, 1.9, TEAM.gold, 0.34); s.sparks(e.x, 0.3, e.z, -e.dx, -e.dz, TEAM.gold, 10, 1, { spread: 0.9, v: 9 }); },
   bowl(s, e) { s.blow(e.x, 0.8, e.z, 0, 0, TEAM.fire, 1.2, { sparks: 8, embers: 5 }); s.shock(e.x, e.z, 1.7, TEAM.gold, 0.32); },

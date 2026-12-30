@@ -60,7 +60,7 @@ function splash(x, y, f) {
   }
   const sd = (u, v) => { let s = 9; for (const [a, b, r] of balls) { if (r <= 0.004) continue; const d = hypot(u - a, v - b) - r, k = 0.075, h = clamp(0.5 + 0.5 * (s - d) / k); s = mix(s, d, h) - k * h * (1 - h); } return s; };
   const d = sd(x, y); if (d > 0) return [0, 0.5]; const h = (u, v) => sqrt(max(0, -sd(u, v)) * 0.36), l = lit(h, x, y, 0.012);
-  return [clamp(-d * 11) * (1 - step(0.9, 1, f)), clamp(0.36 + 0.36 * l + 0.62 * step(0.86, 0.97, l))];
+  return [clamp(-d * 11) * (1 - step(0.9, 1, f)), clamp(0.44 + 0.34 * l + 0.55 * step(0.88, 0.97, l))];
 }
 // A ring thrown out along the ground: a hard bright front, streaks dragged behind it, gaps where it tears.
 function shock(x, y, f) {
@@ -82,7 +82,8 @@ const ONE = {
   glint: (x, y) => { const s = (sqrt(abs(x)) + sqrt(abs(y))) ** 2, r = hypot(x, y); return [clamp((0.97 - s) * 1.6 + max(0, 0.24 - r) * 3), clamp(1.15 - s * 0.7)]; },
   star: (x, y) => { const d = starShape(x, y) + 0.045, k = floor(atan2(x, y) / (PI / 5) + 20) % 2; return [clamp(d * 9), clamp(0.55 + (k ? 0.3 : -0.08) + y * 0.18)]; },
   crumb: (x, y) => { const d = chunk(x, y), hole = min(hypot(x - 0.24, (y + 0.16) * 1.1) - 0.2, hypot(x + 0.36, y - 0.1) - 0.11), top = y > 0.16 + x * 0.24; return [clamp(d * 10), hole < 0 ? 0.12 : clamp((top ? 0.9 : x < -0.1 ? 0.5 : 0.36) + (d < 0.07 ? 0.14 : 0))]; },
-  drop: (x, y) => { const t = clamp((y + 0.72) / 1.62), w = 0.52 * sqrt(max(0, 1 - ((min(y, -0.2) + 0.2) / 0.56) ** 2)) * (y > -0.2 ? (1 - (y + 0.2) / 1.1) ** 1.25 : 1), d = y > 0.9 || y < -0.76 ? -1 : w - abs(x); return [clamp(d * 7), clamp(0.42 + 0.22 * y - x * 0.3 + (hypot(x + 0.17, (y + 0.1) * 0.7) < 0.13 ? 0.6 : 0) + t * 0.08)]; },
+  // A round blob with a short tail behind it.
+  drop: (x, y) => { const r = 0.6, d = max(r - hypot(x, y + 0.24), y > -0.24 ? 0.6 * (1 - (y + 0.24) / 1.06) ** 1.7 - abs(x) : -1), l = lit((u, v) => sqrt(max(0, r * r - u * u - (v + 0.24) ** 2)), x, min(y, 0.2), 0.02); return [clamp(d * 7), clamp(0.56 + 0.3 * l + (hypot(x + 0.2, y + 0.02) < 0.14 ? 0.5 : 0))]; },
   tuft: (x, y) => { let b = 0, l = 0; for (const [lean, long, at] of hairs) { const t = clamp((y + 0.8) / (long + 0.8)); if (t >= 1 || y < -0.8) continue; const w = 0.105 * (1 - t) ** 0.7, d = (1 - abs(x - at - lean * t * t) / w) * 1.3; if (d > b) { b = d; l = 0.35 + 0.6 * t; } } return [clamp(b), l]; },
   crown: (x, y) => { const d = crownShape(x, y); let gem = 9; for (const [a, b, r] of [[-0.84, 0.4, 0.1], [-0.24, 0.68, 0.11], [0.24, 0.68, 0.11], [0.84, 0.4, 0.1]]) gem = min(gem, hypot(x - a, y - b) - r); const band = y < -0.3 && y > -0.48; return [clamp(max(d, -gem) * 12), gem < 0 ? 1 : clamp(0.55 + y * 0.45 - (band ? 0.32 : 0) + (d < 0.05 ? 0.25 : 0))]; },
 };
