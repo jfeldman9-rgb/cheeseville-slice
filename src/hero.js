@@ -12,7 +12,7 @@ import { withLook } from './geom.js';
 import { ASKED, BLOW } from './actors.js';
 import { ASSET_MANIFEST, wanted, loadModel, survey, hitAt } from './assets.js';
 
-const { min, max, floor, sin, abs, PI, exp, hypot } = Math, ENTRY = ASSET_MANIFEST.chr_bella;
+const { min, max, floor, sin, abs, exp } = Math, ENTRY = ASSET_MANIFEST.chr_bella;
 const LIFE = 1.57;               // the scale view.js draws the built Bella at. The model is `tall` metres then, and follows when the view asks for more or less
 const FADE = 0.08;               // seconds to pass from one clip to the next. Swings do not wait for it
 const SPIN = { swipeR: 'crown_combo_1', swipeL: 'crown_combo_2', butt: 'crown_combo_3' };
