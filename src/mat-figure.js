@@ -22,9 +22,9 @@ const BODY = `
   float soft_ = (1. - me) * (1. - smoothstep(.45, .6, sm)), fur = soft_ * (1. - smoothstep(.2, .4, sm)), fuzz = texture2D(tGrain, vec2(vLP.x + vLP.z * .7, vLP.y * .5) * 2.6).g - .5, strand = texture2D(tGrain, vec2(vLP.y * .9 + .2, (vLP.x + vLP.z) * 3.1)).b - .5;
   n = normalize(n + (vec3(fuzz, strand * .6, -fuzz) * .5 * fur)); alb *= 1. + (fuzz * .45 + strand * .4) * fur;
   float nv = max(dot(n, v), .02), nl = dot(n, l), sh = mix(.42, 1., townShadow()), up = n.y * .5 + .5, feet = .5 + .5 * smoothstep(-.05, .6, vWP.y), rough = max(.14, 1. - sm);
-  vec4 lamp = lantern(vWP, vec3(0.), open_); float lit = min(lamp.w, 1.35) * (1. - .75 * k), nk = dot(n, lamp.xyz);
+  vec4 lamp = lantern(vWP, vec3(0.), open_); float lit = min(lamp.w, 1.1) * (1. - .75 * k), nk = dot(n, lamp.xyz);
   // Cats and Poms get more of the night's light than Bella, so that they come out lighter than the street they run on, and she darker.
-  float lift = mix(uLift, 1., k) * stage(vWP.xz); vec3 sky = mix(uFig, uFig2, k) * lift, moon = mix(uFigMoon, uFigMoon2, k) * lift, lampc = mix(uOn, vec3(1., .86, .7), .25);
+  float lift = mix(uLift, 1., k) * sqrt(stage(vWP.xz)); vec3 sky = mix(uFig, uFig2, k) * lift, moon = mix(uFigMoon, uFigMoon2, k) * lift, lampc = mix(uOn, vec3(1., .86, .7), .25);
   vec3 key = moon * 1.75 * sh * clamp((nl + .3) / 1.3, 0., 1.), warmth = lampc * lit * clamp((nk + .25) / 1.25, 0., 1.) * 2.1 / (1. + 2.2 * lum(alb));
   c = alb * (1. - me * .82) * (sky * mix(.26, .74, up) * feet + key + warmth + lampc * lit * .2);
   // Red cloth and gold keep their colour in the dark.
@@ -43,5 +43,5 @@ const BODY = `
 // name: bella, indy, pom, or any cat. rim: the moon's edge. on: what a lantern turns them.
 export function figure(name, o = {}) {
   const who = name === 'bella' || name === 'indy' || name === 'pom' ? name : 'cat';
-  return material('figure', { vertex: VERTEX, tint: TINT, pars: PARS, body: BODY, uniforms: { uRim: { value: new T.Color(RIM[who]) }, uOn: { value: new T.Color(LAMP_ON[who]) }, uHero: { value: who === 'bella' ? 1 : who === 'indy' ? 0.6 : 0 }, uLift: { value: who === 'cat' ? 2.5 : who === 'pom' ? 1.6 : 1 } } }, { vertexColors: true, ...o });
+  return material('figure', { vertex: VERTEX, tint: TINT, pars: PARS, body: BODY, uniforms: { uRim: { value: new T.Color(RIM[who]) }, uOn: { value: new T.Color(LAMP_ON[who]) }, uHero: { value: who === 'bella' ? 1 : who === 'indy' ? 0.6 : 0 }, uLift: { value: who === 'cat' ? 1.5 : who === 'pom' ? 1.25 : 1 } } }, { vertexColors: true, ...o });
 }

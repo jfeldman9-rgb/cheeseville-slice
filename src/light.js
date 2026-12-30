@@ -115,7 +115,7 @@ vec3 mirror(vec3 r, float rough, float lampK) {
 // The phone's HDR format has few steps in dark blue. A little noise in proportion to brightness hides them.
 vec3 grainy(vec3 c) { float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5; return c * (1. + n * vec3(.02, .02, .036)); }
 
-const float LAMP = 4.6;
+const float LAMP = 5.4;
 // Light on anything that stands still. alb: its paint, as seen in full moonlight in Deep Night. sm: smoothness. me: metal. ao: how open it is.
 // key: how much moon gets there. wet: 1 lets lanterns draw long streaks.
 vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, float wet) {
@@ -123,12 +123,12 @@ vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, 
   float nv = max(dot(n, v), .02), rough = max(.12, 1. - sm), warm = smoothstep(.12, .5, alb.r - alb.b);         // cheese stays warm when the stones go blue
   sky = mix(sky, 1., k * .6); key *= mix(.5 + .5 * cloud(p.xz), 1., k) * sky; ao *= sky;
   vec3 cheese = mix(uCheese, uCheese2, k), dim = mix(mix(uShade, uShade2, k), cheese * .26, warm), moon = mix(mix(uMoon, uMoon2, k), cheese * .8, warm);
-  float nl = clamp((dot(n, l) + .25) / 1.1, 0., 1.), lit = lamp.w * (1. - .8 * k), nk = max(dot(n, lamp.xyz) * .9 + .1, 0.);
+  float nl = clamp((dot(n, l) + .25) / 1.1, 0., 1.), lit = lamp.w / (1. + .3 * lamp.w) * (1. - .8 * k), nk = max(dot(n, lamp.xyz) * .9 + .1, 0.);
   // A flame's light reddens as it fades, so the rim of a pool turns amber and rose where it meets the moonlight, not grey.
   // Close to the flame the eye is used to its colour, so the moon counts for less there.
   float core = smoothstep(.03, .75, lit); vec3 lampc = mix(uLamp, vec3(1., .72, .5), .14) * mix(vec3(1.18, .78, .5), vec3(1., 1.1, .9), core), body = alb * (1. - me * .9);
   vec3 c = body * (dim * (.62 + .5 * n.y) * ao + moon * nl * key) * (1. - .42 * core) * stage(p.xz);
-  // Light things under a lantern would burn out, so the brighter the paint, the less it takes.
+  // Light things under a lantern would burn out, so the brighter the paint, the less it takes. The strength has a soft ceiling too, for a flash on top of a lantern.
   c += body * lampc * lit * nk * LAMP / (1. + 2.4 * lum(alb)) * (.35 + .65 * ao);
   // Light that has bounced off the lit street comes back on everything near it.
   c += body * lampc * lit * .22 * ao;

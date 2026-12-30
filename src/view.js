@@ -120,9 +120,9 @@ export class View {
     const thin = on => { for (const f of this.world.fade) for (const m of f.mats) { m.transparent = on; m.needsUpdate = true; } this.renderer.compile(this.scene, this.camera); };
     thin(true); thin(false); for (const m of spare) m.removeFromParent(); this.moves.warmed = true;
     this.renderer.setRenderTarget(this.fx.map); this.renderer.compile(this.fx.stampScene, this.fx.stampCam); this.renderer.setRenderTarget(null);           // cheese landing on the street
-    // A shadow's shader is only built once something throws that shadow, so for one unseen frame everything does, out or not.
-    const shy = []; this.scene.traverse(o => { if (o.isMesh && o.castShadow) for (let p = o; p; p = p.parent) if (!p.visible) { p.visible = true; shy.push(p); } });
-    this.shadows.frame(1, this.look, this.pos, REACH_NEAR, 'warm', 0, 1); this.shadows.restore(); this.draw(); for (const o of shy) o.visible = false; this.shadows.restore();
+    // A shadow's shader is only built once something throws that shadow, so for one unseen frame everything does, out or not, near or far. three.js skips a batch without a single copy in it.
+    const was = [], set = (o, k, v) => { if (o[k] !== v) { was.push([o, k, o[k]]); o[k] = v; } }; this.scene.traverse(o => { if (o.isMesh && o.castShadow) { set(o, 'frustumCulled', false); if (o.count === 0) set(o, 'count', 1); for (let p = o; p; p = p.parent) set(p, 'visible', true); } });
+    this.shadows.frame(1, this.look, this.pos, REACH_NEAR, 'warm', 0, 1); this.shadows.restore(); this.draw(); for (const [o, k, v] of was) o[k] = v; this.shadows.restore();
   }
   // Draw what is there now: shadows, the scene, then everything post.js does to it.
   draw() { if (this.lost) return; const r = this.renderer; r.setRenderTarget(this.post.target); r.render(this.scene, this.camera); this.post.finish(this.clock); }
@@ -466,6 +466,7 @@ export class View {
     const r = this.renderer, d = r.getDrawingBufferSize(new T.Vector2()); let m = d.x * d.y * 4 + this.post.bytes() + this.shadows.bytes() + this.bakes.bytes() + MAP_W * MAP_H * 2;
     for (const t of this.world.textures || []) if (r.properties.has(t)) m += t.image.width * t.image.height * 4 * 1.33;      // only what was really sent
     const seen = new Set(); this.scene.traverse(o => { const g = o.geometry; if (!g) return; for (const a of [...Object.values(g.attributes), g.index, o.instanceMatrix, o.instanceColor]) if (a?.array && !seen.has(a.array)) { seen.add(a.array); m += a.array.byteLength; } });
+    for (const c of document.querySelectorAll('canvas')) if (c !== this.canvas) m += c.width * c.height * 4;           // the radar and the small map
     m += this.world.stage?.bytes?.() || 0;                     // batch.js keeps its shapes in textures
     for (const p of this.parts) m += p.bytes(); return m / 1048576;
   }
