@@ -38,6 +38,7 @@ White outlines are Indy's proposals. Solid marks belong to the town. The purse s
 - Hold the Great Wheel until dawn: 150 s on Night One, 165 s on Night Two. The strip of sky across the top shows the moon crossing, cat eyes where each wave comes, and the time left. The night is lost only if the Great Wheel leaves by the gate.
 - Only a net keeps a cat. Beaten once, a cat loses its helmet, runs, and is back bareheaded 9 seconds later. Beaten again, it sits dizzy for 5 seconds (three stars, then two, then one) and gets up. No cat is ever harmed.
 - A dizzy cat weighs nothing: one knock, Bark, Roll or a flick from Indy sends it into a net within 8 m, and the Poms drag it to one.
+- **Bark parry.** When Bark turns gold and reads **Parry!**, tap it or press K in the last 0.35 seconds of a visible attack. Bella lobs the attacker toward a ready net within 8 m, even behind her. Without a ready net the cat sits dizzy for two seconds. Big Chonk always sits. A parry halves Bark’s recovery time. Only a sprung net counts as a catch.
 - Every second cat to reach the square goes for the Great Wheel, even with Bella beside it. The others steal unspent wheels from the stores. Each cat pulling adds speed, so every cat still on the streets counts.
 - Nets hold 5, 6 and 6 cats as they ripen and re-arm after 12, 10 and 8 seconds. A cat sitting on a net when it re-arms goes straight in. Each caught cat pays a wheel at dawn.
 - The streets hold 28 cats at once. The rest queue outside the gate, where their eyes show in the dark.

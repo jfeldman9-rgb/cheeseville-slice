@@ -124,7 +124,9 @@ function handle(e) {
   view.react(e); audio.hear(e, view.look); samples.event(e, game.night);
   if (e.type === 'call') ui.call(e, now);
   lesson.used(usedBy(e), sim.time);
-  const hit = landedBy(e); if (hit && !named.has(hit)) { named.add(hit); ui.name(hit, sim, now); }
+  const hit = landedBy(e);
+  if (hit && (hit === 'parry' || !named.has(hit))) { named.add(hit); ui.name(hit, sim, now); }
+  if (e.type === 'warn') tip('parry', TOUCH ? 'Tap Bark when it turns gold to parry!' : 'Press K when Bark turns gold to parry!');
   if (e.type === 'now') { ui.shout('Now, Bella!', now); ui.hintUntil = ui.callUntil = 0; view.setMode('now', 0.3); hold = 1; }          // two knocks, two beats
   if (e.type === 'sunrise') { ui.shout(e.swept ? 'Every cat caught!' : 'Dawn! You held!', now, 2.4); ui.hintUntil = ui.callUntil = 0; if (mapOpen) toggleMap(); }
   if (e.type === 'net') {

@@ -463,6 +463,12 @@ export class UI {
     n.classList.toggle('used', k.charges < 1); n.classList.toggle('lit', k.charges > 0 && riders >= 3); n.classList.toggle('tapped', this.tapUntil > now); n.lastElementChild.textContent = k.charges < 1 ? 'Used' : this.tapUntil > now ? 'Again!' : 'Tap twice';
     $('#bSquad span').textContent = sim.squad.mode === 'follow' ? 'With me' : { guarding: 'Holding', crewing: 'Crewing', repairing: 'Repairing', rewinding: 'Rewinding' }[sim.squad.job] || 'Holding';
     this.rest('#bBark', b.barkCool); this.rest('#bRoll', b.rollCool);
+    const parry = !!sim.parryTarget();
+    if (parry !== this.parryReady) {
+      this.parryReady = parry;
+      $('#bBark').classList.toggle('parry', parry);
+      $('#bBark span').textContent = parry ? 'Parry!' : MOVES.bark.name;
+    }
     const put = [];
     for (const p of this.pops) {
       const on = p.until > now; show(p.d, on); if (!on) continue;

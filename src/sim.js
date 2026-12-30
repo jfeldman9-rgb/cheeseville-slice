@@ -11,12 +11,14 @@ const { hypot, atan2, sin, cos, min, max, abs, PI } = Math;
 const clamp = (v, a, b) => min(b, max(a, v));
 const angDiff = (a, b) => atan2(sin(a - b), cos(a - b));
 const dist = (a, b) => hypot(a.x - b.x, a.z - b.z);
+const swipeReach = c => c.type === 'chonk' ? 2.3 : 1.7;
 const steps = t => Math.round(t / STEP);
 // Bella's Crown Combo, in steps. The blow lands WINDUP steps after she starts, so a held button can land it on the beat.
 const WINDUP = 5, SWING = [EIGHTH_STEPS, EIGHTH_STEPS, 25];
 // Hit-stop, in seconds: a light hit, the third hit, and anything that lands on Big Chonk. Only she and the cats she hit freeze.
 export const STOP = { light: 0.035, third: 0.09, chonk: 0.14 };
 export const BARK_REACH = 6.5, BARK_HALF = 0.8;      // metres, and half the cone in radians; the shockwave is drawn to match
+const PARRY_TIME = 0.35;         // the last 21 steps of a visible windup
 const GUARD_R = 5.5;            // Bella this close to the Great Wheel keeps the cats from starting to haul it
 const ACTIVE = new Set(['walk', 'chew', 'sniff', 'vault', 'grab', 'flee', 'haul', 'hole']);
 
@@ -451,11 +453,44 @@ export class Sim {
     if (n) b.stop = big ? STOP.chonk : third ? STOP.third : STOP.light;
     this.emit('strike', { x: b.x + sin(b.face), z: b.z + cos(b.face), face: b.face, dx: sin(b.face), dz: cos(b.face), n, third, combo: b.combo, big });
   }
-  bark() {
+  // The gold button promises an attack that really could land. Use the
+  // same reach and camera check when the cat takes its swing.
+  threatensBella(c) {
     const b = this.bella;
-    const t = this.nearest(b, 9);
+    return dist(c, b) - c.r < swipeReach(c) - 0.3 && this.isVisible(c.x, c.z) && this.isVisible(b.x, b.z);
+  }
+  parryTarget() {
+    const b = this.bella;
+    if (b.barkCool > 0 || b.roll > 0 || b.curl > 0 || this.moving()) return null;
+    let first = null;
+    for (const c of this.cats) {
+      if (c.attack <= 0 || c.attack > PARRY_TIME || c.stun > 0 || !this.hittable(c)) continue;
+      if ((!first || c.attack < first.attack) && this.threatensBella(c)) first = c;
+    }
+    return first;
+  }
+  parry(c) {
+    c.attack = 0;
+    if (c.type === 'chonk') {
+      c.sit = 2;
+      this.emit('sit', { id: c.id, x: c.x, z: c.z, cat: c.type });
+      return;
+    }
+    // A return lob can go over Bella's head. Leave a closing net alone.
+    // Even a perfect parry must still land and spring a net to count.
+    const net = this.trapNear(c, 8, null, 'net');
+    if (net && !net.fuse) {
+      this.launch(c, net.x, net.z, 0.55); c.stun = 1.6;
+    } else {
+      c.daze = c.stun = 2;
+      this.emit('dazed', { id: c.id, x: c.x, z: c.z, cat: c.type });
+    }
+  }
+  bark() {
+    const b = this.bella, incoming = this.parryTarget();
+    const t = incoming || this.nearest(b, 9);
     if (t) b.face = atan2(t.x - b.x, t.z - b.z);
-    b.barkCool = 1.4;
+    b.barkCool = incoming ? 0.7 : 1.4;
     if (t) this.barkTarget = t;
     let n = 0;
     for (const c of this.cats) {
@@ -465,11 +500,12 @@ export class Sim {
       n++;
       this.dropWheel(c);
       if (c.state === 'haul' || c.state === 'grab' || c.state === 'chew') { c.state = 'walk'; this.route(c); }
+      if (c === incoming) { this.parry(c); continue; }
       if (this.toss(c, a)) continue;
       if (c.type === 'chonk') { c.kx += sin(a) * 2; c.kz += cos(a) * 2; } else { c.kx += sin(a) * 9; c.kz += cos(a) * 9; c.stun = max(c.stun, 0.6); }
       c.attack = 0;
     }
-    this.emit('bark', { x: b.x, z: b.z, dx: sin(b.face), dz: cos(b.face), face: b.face, target: t && t.id, n });
+    this.emit('bark', { x: b.x, z: b.z, dx: sin(b.face), dz: cos(b.face), face: b.face, target: t && t.id, n, parried: !!incoming });
   }
   burst(at, r, dmg) {
     for (const c of this.cats) if (this.hittable(c) && dist(c, at) < r) {
@@ -728,10 +764,8 @@ export class Sim {
     if (c.attack > 0) {              // warning shown on the ground, then the swipe lands
       c.attack -= dt;
       if (c.attack > 0) return true;
-      const reach = chonk ? 2.3 : 1.7;
-      // A swipe only counts if the player could see it coming, so both of them have to be in the picture.
-      if (dist(c, b) - c.r < reach - 0.3 && this.isVisible(c.x, c.z) && this.isVisible(b.x, b.z)) this.hurtBella(c);
-      if (chonk) for (const p of this.poms) if (dist(p, c) < reach + 0.6 && p.dizzy <= 0) { p.dizzy = 6; this.emit('dizzy', { x: p.x, z: p.z }); }
+      if (this.threatensBella(c)) this.hurtBella(c);
+      if (chonk) for (const p of this.poms) if (dist(p, c) < swipeReach(c) + 0.6 && p.dizzy <= 0) { p.dizzy = 6; this.emit('dizzy', { x: p.x, z: p.z }); }
       this.emit(chonk ? 'smash' : 'swipe', { id: c.id, x: c.x, z: c.z, dx: sin(c.face), dz: cos(c.face), cat: c.type });
       c.cool = chonk ? 3.4 : 2.2;
       return true;

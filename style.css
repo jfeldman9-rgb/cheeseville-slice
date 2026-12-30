@@ -228,6 +228,10 @@ h1 { font:700 clamp(24px,5vh,46px)/1 var(--head); color:#e4ebff; text-shadow:0 2
 #bAttack { width:98px; height:98px; right:0; bottom:0; } #bRoll { width:68px; height:68px; right:106px; bottom:0; } #bBark { width:68px; height:68px; right:106px; bottom:76px; } #bNow { width:80px; height:80px; right:9px; bottom:108px; } #bSquad { width:62px; height:62px; right:182px; bottom:40px; }
 #pad button.cool { --veil:conic-gradient(#0000 calc(1turn - var(--k,0) * 1turn),#070a24c7 0); } #pad button.cool :is(svg,span) { opacity:.6; } #bNow.lit::before { box-shadow:0 0 0 4px #ffcb52cc,0 0 26px 9px #ffb03ca6; animation:glow .8s infinite alternate; } #pad #bNow.tapped { --hi:#fff3c0; --c:#ffc545; --lo:#b5701a; } #bNow.used { filter:grayscale(1); opacity:.6; }
 #pad .teach::before { box-shadow:0 0 0 4px #fff,0 0 24px 9px #ffd77abf; animation:glow .5s infinite alternate; }
+#pad #bBark.parry { --hi:#ffffd6; --c:#ffd342; --lo:#bb620c; --metal:linear-gradient(#fff8b1,#ffbb32); }
+#pad #bBark.parry::before { box-shadow:0 0 0 3px #fff6ad,0 0 22px 8px #ffb929cc; }
+#pad #bBark.parry svg { fill:#472551; filter:drop-shadow(0 1px #fff6b4); }
+#pad #bBark.parry span { color:#fff3a0; }
 /* The key for each button, for anyone who is not playing by touch: a cap of old ivory. */
 kbd { display:inline-block; min-width:20px; padding:3px 5px 4px; border-radius:5px; background:linear-gradient(180deg,#fffaea,#e6d3aa); color:#1a1f49; box-shadow:0 2px 0 #97713a,0 0 0 1.5px #1c1230; font:700 13px/1 var(--text); text-align:center; text-shadow:none; }
 #lesson kbd { vertical-align:2px; } #pad kbd { position:absolute; z-index:1; left:-3px; top:-6px; } #pad #bAttack kbd { left:5px; top:5px; } #pad #bRoll kbd { left:auto; right:calc(100% - 13px); top:auto; bottom:-3px; } @media (pointer:coarse) { #pad kbd { display:none; } }
@@ -261,6 +265,7 @@ kbd { display:inline-block; min-width:20px; padding:3px 5px 4px; border-radius:5
 }
 
 /* ---------- pop-ups over the street ---------- */
+#names .parry { --c:#ffdc56; }
 #pops b { position:absolute; transform:translate(-50%,-50%); font:700 27px/1 var(--head); color:var(--gold); text-shadow:0 2px 0 #4a2a08,0 0 3px #0b1030,0 0 12px #0b1030; white-space:nowrap; animation:rise 1.3s ease-out both; } @keyframes rise { from { transform:translate(-50%,0) scale(.5); } 18% { transform:translate(-50%,-50%) scale(1.2); } to { transform:translate(-50%,-190%); opacity:0; } }
 /* Comic bursts that name a move the first time it lands. */
 #names b { position:absolute; display:grid; place-items:center; padding:8px 11px; color:#241033; font:700 26px/.9 var(--head); letter-spacing:.3px; white-space:nowrap; transform:translate(-50%,-50%) rotate(-5deg); animation:comic 1.4s both; } #names svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; fill:var(--c); stroke:#241033; stroke-width:4; stroke-linejoin:round; } #names span { position:relative; }

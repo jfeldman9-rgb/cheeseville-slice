@@ -46,6 +46,104 @@ test('bark lands on the cats inside its cone and leaves the ones behind her alon
   assert.equal(bark.n, 2); assert.equal(landedBy(bark), 'bark'); assert.equal(s.cats[2].kz, 0);
 });
 
+// A cat winds up on Main Street, just beyond the reach of a net.
+// The swing, warning, landing and catch all run on the normal simulation clock.
+function incoming(type = 'grunt', net = true) {
+  const items = net ? { street: { type: 'net', age: 0 } } : {};
+  const s = new Sim({ items, waves: [{ t: 9999, type: 'grunt', n: 1, gap: 1, route: 'main' }] });
+  s.stepIndy = s.stepSquad = () => {};
+  s.bella.z = 13.25;
+  const c = s.spawn(type, 'main');
+  Object.assign(c, { x: 0, z: 11.9, seen: 1, cool: 0 });
+  s.route(c); s.step({});
+  assert.equal(of(s.drain(), 'warn').length, 1);
+  return { s, c };
+}
+
+test('Bark at the last moment sends the attacker to a ready net, which still has to spring', () => {
+  const { s, c } = incoming();
+  assert.equal(s.parryTarget(), null);
+  watch(s, 0.3);
+  assert.equal(s.parryTarget(), c);
+  const other = s.spawn('grunt', 'main');
+  Object.assign(other, { x: 0, z: s.bella.z + 1, stun: 3 });
+  const [bark] = of(watch(s, STEP, once('bark')), 'bark');
+  assert.equal(bark.target, c.id, 'the attack takes priority over a closer bystander');
+  assert.equal(usedBy(bark), 'bark'); assert.equal(landedBy(bark), 'parry');
+  assert.equal(c.attack, 0); assert.ok(c.air > 0 && c.vz < 0);
+  assert.equal(s.stats.netted, 0, 'a parry alone never catches a cat');
+  const events = watch(s, 1.2);
+  assert.equal(of(events, 'ouch').length, 0);
+  assert.equal(of(events, 'net')[0].spot, 'street');
+  assert.equal(c.state, 'netted'); assert.equal(s.stats.netted, 1);
+});
+
+test('a return lob can travel over Bella and still respects a closing net', () => {
+  for (const closing of [false, true]) {
+    const { s, c } = incoming();
+    watch(s, 0.3);
+    c.z = s.bella.z + 1.25;
+    if (closing) s.items[0].fuse = s.tick + 3;
+    watch(s, STEP, once('bark'));
+    assert.ok(s.bella.barkCool > 0 && s.bella.barkCool <= 0.7);
+    if (closing) assert.ok(c.daze > 0 && c.air === 0);
+    else {
+      assert.ok(c.vz < 0 && c.air > 0);
+      watch(s, 1.2);
+      assert.equal(c.state, 'netted');
+    }
+  }
+});
+
+test('an early Bark is a normal shove, and a late one cannot undo a hit', () => {
+  const { s, c } = incoming(), [early] = of(watch(s, STEP, once('bark')), 'bark');
+  assert.equal(landedBy(early), 'bark'); assert.equal(c.air, 0);
+  assert.ok(c.kz < 0); assert.equal(c.attack, 0);
+  const { s: late } = incoming();
+  assert.equal(of(watch(late, 0.65), 'ouch').length, 1);
+  assert.equal(late.parryTarget(), null);
+  const [bark] = of(watch(late, STEP, once('bark')), 'bark');
+  assert.equal(landedBy(bark), 'bark');
+  assert.equal(late.bella.pluck, late.bella.maxPluck - 1);
+});
+
+test('a parry needs a visible attack in reach and a usable Bark button', () => {
+  const { s, c } = incoming();
+  watch(s, 0.3);
+  for (const key of ['barkCool', 'roll', 'curl']) {
+    s.bella[key] = 0.2; assert.equal(s.parryTarget(), null); s.bella[key] = 0;
+  }
+  for (const who of [s.bella, c]) {
+    s.isVisible = (x, z) => z !== who.z;
+    assert.equal(s.parryTarget(), null);
+  }
+  s.isVisible = () => true;
+  assert.equal(s.parryTarget(), c);
+  c.x = 5; assert.equal(s.parryTarget(), null);
+});
+
+test('a parry with no available net leaves the cat dizzy and free to get back up', () => {
+  for (const net of [false, true]) {
+    const { s, c } = incoming('grunt', net);
+    if (net) s.items[0].cool = 5;
+    watch(s, 0.3);
+    const [bark] = of(watch(s, STEP, once('bark')), 'bark');
+    assert.equal(landedBy(bark), 'parry');
+    assert.ok(c.daze > 0 && c.air === 0 && s.active(c));
+    watch(s, 3); assert.equal(c.daze, 0); assert.equal(s.stats.netted, 0);
+  }
+});
+
+test('Big Chonk sits after a parry instead of smashing the Poms or flying into a net', () => {
+  const { s, c } = incoming('chonk');
+  watch(s, 0.66);
+  assert.equal(s.parryTarget(), c);
+  const events = watch(s, 0.8, once('bark'));
+  assert.equal(of(events, 'smash').length, 0); assert.equal(of(events, 'sit').length, 1);
+  assert.ok(c.sit > 0 && s.active(c)); assert.equal(c.attack, 0); assert.equal(c.air, 0);
+  assert.equal(s.bella.pluck, s.bella.maxPluck);
+});
+
 test('a roll bowls each cat over once', () => {
   const seen = watch(court([0, -0.5], [0.3, -2.5], [6, 1.5]), 0.7, i => ({ z: -1, roll: i === 0 })), hits = of(seen, 'bowl');
   assert.equal(hits.length, 2); assert.ok(hits.every(e => landedBy(e) === 'roll'));

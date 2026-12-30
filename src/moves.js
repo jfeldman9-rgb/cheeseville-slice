@@ -4,6 +4,7 @@ export const MOVES = {
   swipe: { name: 'Paw Swipe', shout: 'PAW SWIPE!', key: 'J', does: 'Hold to keep swiping.' },
   butt: { name: 'Crown Headbutt', shout: 'CROWN HEADBUTT!' },          // the third hit of the combo, so it has no button
   bark: { name: 'Bark', shout: 'BARK!', key: 'K', does: 'Push cats into nets.' },
+  parry: { name: 'Bark Parry', shout: 'PARRY!' },
   roll: { name: 'Roll', shout: 'CHEESE ROLL!', key: 'Space', does: 'Bowl through cats safely.' },
 };
 export const LESSONS = ['swipe', 'bark', 'roll'];
@@ -13,7 +14,7 @@ export const KEY_HINT = `WASD to run. ${LESSONS.map(k => `${MOVES[k].key}: ${MOV
 export const usedBy = e => ({ swing: 'swipe', bark: 'bark', roll: 'roll' })[e.type] || null;
 export function landedBy(e) {
   if (e.type === 'strike') return e.n > 0 ? e.third ? 'butt' : 'swipe' : null;
-  if (e.type === 'bark') return e.n > 0 ? 'bark' : null;
+  if (e.type === 'bark') return e.parried ? 'parry' : e.n > 0 ? 'bark' : null;
   return e.type === 'bowl' ? 'roll' : null;
 }
 
