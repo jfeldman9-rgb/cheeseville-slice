@@ -23,7 +23,8 @@ import { Trails } from './trails.js';
 import { Foliage } from './foliage.js';
 import { Hero } from './hero.js';
 import { Desktop } from './desktop.js';
-import { Stage } from './batch.js';
+import { Stage, PIECE } from './batch.js';
+import { createCharacter } from './characters.js';
 import { highUp } from './kit.js';
 
 const { sin, cos, min, max, abs, PI, hypot, atan2, floor, exp } = Math;
@@ -65,7 +66,7 @@ class Recoil {
 // The town again for the low camera, cut into small squares. It looks far up the street, where a stretch from the first thing in sight to the last would be most
 // of the town, though a good part of that is off to the sides or behind a house. So only the squares in sight are drawn, the nearest first, from one list of
 // corners. The list is written anew when another square comes into sight, with a little to spare, or when a good part of it has left. While she runs that is a few times a second.
-const SQUARE = 2, SPARE = 0.3, EYE = new T.Frustum(), LENS_OF = new T.Matrix4(), WIDER = new T.Box3();
+const SQUARE = 2, SPARE = 0.3, WET_AT = 10, EYE = new T.Frustum(), LENS_OF = new T.Matrix4(), WIDER = new T.Box3();
 class Squares {
   // fixed: from batch.js. houses: those of its pieces that can turn see-through. They are drawn on their own while they are. size: metres to a side.
   constructor(scene, fixed, houses = [], size = SQUARE) {
@@ -134,10 +135,21 @@ export class View {
     const hidden = ({ min: a, max: b }) => behind((a.x + b.x) / 2, b.y + 0.9, (a.z + b.z) / 2, hypot(b.x - a.x, b.z - a.z) / 2 + 0.2);
     stage.sees = (x, y, z, r) => sees.call(stage, x, y, z, r) && !(this.shoulder && behind(x, y + r, z, r));
     dark.put = (shape, joint) => { const c = this.shadows.near.target.position, d = stage.data, o = joint * 16; if (!this.shoulder || hypot(d[o + 3] - c.x, d[o + 11] - c.z) < LOW_REACH + 2.5 && sees.call(stage, d[o + 3], d[o + 7], d[o + 11], 3.4)) put.call(dark, shape, joint); };
+    // Puddles are ruffled and dim, and mirroring everything would be too much for a night with a crowd. So the desktop's extra plants are left out of them, and what is
+    // finest on a cat WET_AT metres off, his face too. In the street itself everybody keeps his.
+    let wet = false; const mirror = this.desktop?.mirror?.cam, garden = this.desktop?.plants && lots[2];
+    if (mirror) {
+      const { fill } = this.troupes.grunt, draw = fill.put, plain = new Map(), corners = PIECE * 3, at = (shape, c) => ((shape.first + floor(c / corners)) * fill.step + 1) * 4 + c % corners * 12 + 3;
+      for (const n of ['grunt', 'zoomie', 'chonk']) {
+        const { body, keys } = this.troupes[n], parts = createCharacter(n), few = fill.shape(keys.map((k, joint) => ({ geo: parts[k], joint, shell: true }))), d = fill.data; let from = 0, to = 0; plain.set(body, few);
+        for (const k of keys) { const g = parts[k], all = (g.index || g.attributes.position).count, some = g.userData.shell || all; for (let i = 0; i < some; i++) d[at(few, to + i)] = d[at(body, from + i)]; from += all; to += some; }          // his ears and tail hang from the same joints
+      }
+      fill.put = (shape, joint) => { const less = wet && plain.get(shape), d = stage.data, o = joint * 16; draw.call(fill, less && hypot(d[o + 3] - eye.x, d[o + 11] - eye.z) > WET_AT ? less : shape, joint); };
+    }
     scene.onBeforeRender = (r, s, c, to) => {
-      before.call(scene, r, s, c, to); const mirror = this.desktop?.mirror?.cam, on = this.shoulder && (c === camera || c === mirror) && !highUp(camera); for (const l of lots.slice(1)) for (const m of l.old) m.layers.mask = 1;
+      wet = this.shoulder && c === mirror; before.call(scene, r, s, c, to); const on = this.shoulder && (c === camera || c === mirror) && !highUp(camera); for (const l of lots.slice(1)) for (const m of l.old) m.layers.mask = 1;
       // The puddles see the same squares upside down, so there what is above and below the picture counts too.
-      if (on) { EYE.setFromProjectionMatrix(LENS_OF.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth); if (mirror) EYE.planes[2].copy(EYE.planes[3].copy(EYE.planes[4])); } for (const l of lots) l.draw(on, hidden);
+      if (on) { EYE.setFromProjectionMatrix(LENS_OF.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth); if (mirror) EYE.planes[2].copy(EYE.planes[3].copy(EYE.planes[4])); } for (const l of lots) l.draw(on, hidden); if (on && wet && garden) garden.mesh.layers.mask = 0;
     };
   }
   // Is the low camera the one behind her now? The title, the maps and the dawn have views of their own.
