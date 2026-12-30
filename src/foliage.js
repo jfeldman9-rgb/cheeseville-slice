@@ -6,7 +6,7 @@
 //   quality(step)  a step from tiers.js: change counts and uniforms only        newNight()      a clean street
 //   restore()      the graphics chip is back: redraw what only it held          bytes()         what this takes on the graphics chip
 import * as T from 'three';
-import { Builder, G } from './geom.js';
+import { Builder } from './geom.js';
 import { Fixed } from './batch.js';
 import { town } from './mat-town.js';
 import { Kit, trim } from './kit.js';

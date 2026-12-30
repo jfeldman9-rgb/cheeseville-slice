@@ -7,8 +7,7 @@ import { STORES, HOME, LAMPS, LAMP_Y } from './config.js';
 
 const { PI, sin, cos, min, max } = Math, WHITE = new T.Color(0xffffff), OUT = new T.Color(0x241a48), near = new T.Sphere();
 
-// Whether shadows fall on the cheese wheels, the great one too. They never have, so this is false. Foundation A's light lets them, and there it looks right:
-// set it to true once that is in.
+// Whether shadows fall on the cheese wheels, the great one too.
 export const SHADED_WHEELS = true;
 
 // The paint for everything in town that moves, in one draw: cogs, traps, wheels.

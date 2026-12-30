@@ -8,7 +8,7 @@ import { town } from './paint.js';
 import { banner } from './mat-town.js';
 import { Fixed } from './batch.js';
 import { Kit, INK, trim } from './kit.js';
-import { ivy, planting, bush, spray, fir } from './foliage.js';
+import { ivy, planting, fir } from './foliage.js';
 import { createCharacter } from './characters.js';
 import { STORES, HOME, HOUSES, LAMPS, LAMP_Y } from './config.js';
 
