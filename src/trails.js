@@ -13,11 +13,13 @@ export const RIBBONS = 30, NETS = 6, STRANDS = 16, SEGS = 24;                // 
 // What a ribbon does. claw: sweeps round Bella behind her paw. wall: a front that runs outward. path: lies where she has rolled.
 // crown: over her head and down in front. string: one strand of a net. hoop: a ring that stands across the way it flies and widens as it goes: a bark as you would see sound,
 // or the burst round a headbutt. It is a short length of flared pipe, not a line, so it has a near side and a far side from behind her shoulder and from high up alike.
-const CLAW = 0, WALL = 1, PATH = 2, CROWN = 3, STRING = 4, HOOP = 5;
+const CLAW = 0, WALL = 1, PATH = 2, CROWN = 3, STRING = 4, HOOP = 5, SWORD = 6;
+const CUTS = SEGS / 2;
 const NET_LIFE = 2.62, PRINT_STEP = .26, TRACK_LIFE = .5;
 
 const VERT = `
 attribute vec4 a0, a1, a2, a3; uniform float uTime; uniform vec3 uHero; uniform vec4 uPath[${SEGS + 1}]; varying vec4 vC, vS, vR; varying vec3 vN; varying float vSeed, vLand;
+uniform vec4 uTip[${CUTS + 1}]; uniform vec3 uGrip[${CUTS + 1}];
 const float FAR = 2.;
 // The two hands of the weave meet at a cinched neck. Both the cords
 // and the tie share the cats' lift curve from the view.
@@ -91,6 +93,16 @@ void main() {
     vN.x = th;
     p = vec3(uHero.x, a0.y + cos(th) * r, uHero.z)
       + vec3(fwd.x, 0., fwd.y) * sin(th) * r + vec3(fwd.y, 0., -fwd.x) * x;
+  } else if (kind > 5.5) {
+    // Draw through the last few real blade positions. The moving end
+    // stays on the tip. Half steps ease the bends in a fast cut.
+    float at = (1. - u) * float(${CUTS});
+    int i = int(at + .5), a = max(0, i - 1), b = min(${CUTS}, i + 1);
+    float d = at - float(i);
+    vec3 pa = mix(uGrip[a], uTip[a].xyz, w), pb = mix(uGrip[b], uTip[b].xyz, w);
+    vec3 mid = mix(uGrip[i], uTip[i].xyz, w);
+    p = mid + .5 * d * (pb - pa + d * (pa + pb - 2. * mid));
+    vN.x = max(0., uTime - uTip[i].w - .5 * d * (uTip[b].w - uTip[a].w));
   } else if (kind > 4.5) {                                      // a3: radius at first, radius at last, how far it flies, seed. a1.w: how deep it is
     float go = 1. - pow(1. - f, 1.7), th = u * 6.28319, back = (1. - w) * a1.w * (.35 + .65 * go), R = mix(a3.x, a3.y, go) * (1. - .52 * (1. - w)); vec3 fwd = vec3(s, 0., c);
     p = a0.xyz + fwd * (a3.z * go - back) + (vec3(c, 0., -s) * sin(th) + vec3(0., 1., 0.) * cos(th)) * R; vLand = ${QUAY} - p.z;
@@ -240,6 +252,17 @@ void main() {
       k = strand * fade * smoothstep(0., .18, u);
       hot = k * (1. - smoothstep(.085, .22, age)); cover = .73;
     }
+  } else if (kind > 5.5) {
+    // Aquamarine light trails off the edge and the three cutouts.
+    // Fade by time, so a skipped frame never leaves a longer streak.
+    float age = vN.x, px = clamp(.55 * fwidth(w), .008, .12);
+    float end = 1. - smoothstep(.027, .148, age);
+    float edge = band(w - .946, .041, px);
+    float holes = max(band(w - .298, .012, px), max(band(w - .483, .014, px), band(w - .668, .02, px)));
+    float wash = smoothstep(.24, .89, w) * (1. - smoothstep(.88, .98, w));
+    k = (edge + wash * .29 + holes * .73) * end;
+    hot = edge * end * .89;
+    cover = .45;
   } else if (kind > 4.5 && vSeed < 0.) {
     // Open arcs round the contact. A bright diamond runs down each one.
     float slot = abs(fract(u * 8. + .5) - .5);
@@ -299,6 +322,10 @@ export class Trails {
     for (let i = 0; i <= SEGS; i++) p.push(i / SEGS, -1, 0, i / SEGS, 1, 0); for (let i = 0; i < SEGS; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setIndex(ix);
     this.pool = new Pool(n, g, 4, view.scene, 5, () => this.time); this.pool.n = RIBBONS;
     this.path = Array.from({ length: SEGS + 1 }, () => new T.Vector4()); this.laid = 0; this.u = { uTime: { value: 0 }, uLaid: { value: 1 }, uHero: { value: new T.Vector3() }, uPath: { value: this.path }, tGrain: LIGHT.tGrain, uFig: LIGHT.uFig, uFigMoon: LIGHT.uFigMoon, uLamp: LIGHT.uLamp, uLampK: LIGHT.uLampK };
+    this.tips = Array.from({ length: CUTS + 1 }, () => new T.Vector4());
+    this.grips = Array.from({ length: CUTS + 1 }, () => new T.Vector3());
+    this.u.uTip = { value: this.tips }; this.u.uGrip = { value: this.grips };
+    this.cutUntil = 0;
     const m = this.mesh = new T.Mesh(g, new T.ShaderMaterial({ name: 'ribbons', vertexShader: VERT, fragmentShader: FRAG, uniforms: this.u, transparent: true, premultipliedAlpha: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true })); m.name = 'effect ribbons'; m.frustumCulled = false; m.visible = false; m.renderOrder = 5; view.scene.add(m);
     this.time = this.until = this.netUntil = this.net_ = 0; if (view.fx) view.fx.trails = this;
   }
@@ -321,8 +348,41 @@ export class Trails {
   hoop(x, y, z, face, r0, r1, far, color, { life = .5, glow = 2.6, deep = .6, wait = 0, stamp = 0 } = {}) {
     this.ribbon(HOOP, x, y, z, life, face, deep, color, glow, r0, r1, far, stamp || random(), wait);
   }
-  // A small swipe by someone else, at a spot in the street.
-  arc(x, z, r, color, life, face, way, y) { this.ribbon(WALL, x - sin(face) * r * 0.35, y, z - cos(face) * r * 0.35, life * 1.5, face, 0.5, color, 2.4, 0.95, r * 1.15, 0.25 * way, random()); }
+  // The cats have a short magenta slash. Indy paints his with Extra
+  // Sharp itself. Keep the old arc for actors without a tracked sword.
+  arc(x, z, r, color, life, face, way, y) {
+    if (way < 0 && this.view.troupes?.indy?.blade) {
+      this.cutUntil = this.time + .44;
+      this.freshCut = true;
+      for (const v of this.tips) v.w = -1;
+      this.ribbon(SWORD, x, y, z, .44, face, way, color, 2.93, 0, 0, 0, 0);
+    } else {
+      this.ribbon(WALL, x - sin(face) * r * .35, y, z - cos(face) * r * .35,
+        life * 1.5, face, .5, color, 2.4, .95, r * 1.15, .25 * way, random());
+    }
+  }
+  traceBlade({ base, tip, cutting }) {
+    if (!cutting) return;
+    const p = this.tips, g = this.grips;
+    if (this.freshCut) {
+      for (let i = 0; i <= CUTS; i++) {
+        p[i].set(tip.x, tip.y, tip.z, this.time);
+        g[i].copy(base);
+      }
+      this.freshCut = false;
+      return;
+    }
+    // Keep a live point on the weapon, even on a 120 Hz display. Save
+    // enough history for the full fade without allocating each frame.
+    if (p[0].w - p[1].w >= 1 / 90) {
+      for (let i = CUTS; i > 0; i--) {
+        p[i].copy(p[i - 1]);
+        g[i].copy(g[i - 1]);
+      }
+    }
+    p[0].set(tip.x, tip.y, tip.z, this.time);
+    g[0].copy(base);
+  }
   // Mozzarella. The far strings go first, so that the near ones lie over them.
   net(x, z) {
     const first = this.netUntil > this.time ? this.net_ : 0;
@@ -420,6 +480,7 @@ export class Trails {
   }
   frame(dt, sim) {
     this.time += dt; this.u.uTime.value = this.time; const m = this.view.moves, b = sim?.bella; if (m) this.u.uHero.value.set(m.x, 0, m.z);
+    if (this.cutUntil > this.time && dt > 0) this.traceBlade(this.view.troupes.indy.blade);
     if (this.at && b && m && dt > 0) {
       const on = b.roll > 0 && b.curl <= 0;
       if (on) this.layTrack(m.x, m.z);
@@ -433,7 +494,7 @@ export class Trails {
     this.mesh.visible = max(this.netUntil, this.until) > this.time; if (!this.mesh.visible && this.time > 600) this.newNight();
   }
   quality() {}
-  newNight() { this.pool.clear(); this.time = this.until = this.netUntil = this.net_ = 0; for (const p of this.path) p.set(0, 0, 0, 0); this.at = null; }
+  newNight() { this.pool.clear(); this.cutUntil = this.time = this.until = this.netUntil = this.net_ = 0; for (const p of this.path) p.set(0, 0, 0, 0); this.at = null; }
   restore() {}
   bytes() { return 0; }
 }

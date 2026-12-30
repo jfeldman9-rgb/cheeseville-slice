@@ -103,6 +103,9 @@ export class Troupe {
     this.prints = new Float32Array(this.cap * 4); this.feet = new Float32Array(this.cap * 6); this.stood = this.walked = 0;
     // And where every cat's eyes are and which way they look, for the shine sprites.js lays over them: the middle between them, the way to his left one, then x and z of where he faces.
     this.eyes = cat ? new Float32Array(this.cap * 8) : null; this.awake = 0;
+    // Trails reads the two endpoints of Extra Sharp after the pose and
+    // the grip have both been applied. Only one fighter carries it.
+    if (name === 'indy') this.blade = { base: new T.Vector3(), tip: new T.Vector3(), cutting: false };
     const body = keys.map((k, joint) => ({ k, geo: parts[k], joint })), dark = body.map(p => ({ ...p, shell: true })); this.body = untie(this.fill, this.fill.shape(body), body, first);
     // Every part throws its shadow from where it is: swinging paws, ears and tail too. Only the fine detail is left out.
     this.cast = () => { const { moving } = stage.shadows, list = stage.dot > COARSE ? dark.map(p => ({ ...p, geo: plainer(p.geo, min(WIDEST, stage.dot * (cat ? CAT_CELL : CELL))) })) : dark; return untie(moving, moving.shape(list), list, first); };
@@ -141,6 +144,7 @@ export class Troupe {
     this.n = this.hats = this.stood = this.walked = this.awake = 0;
     this.cut = this.hatCut = Infinity;
     if (this.name === 'pom') beginLanterns();
+    if (this.blade) this.blade.cutting = false;
     this.actor?.begin();
   }
   // Everyone pushed after this is far away and goes without an outline.
@@ -196,6 +200,11 @@ export class Troupe {
         part.compose(v.set(0, 0, 0), q.setFromEuler(e.set(a[0], a[1] * c.side, -a[2] * c.side, 'YXZ')), one.setScalar(size));
         M.multiply(part).multiply(part.makeTranslation(-p.x, -p.y, -p.z));
         if (c.wick) carryLantern(v.fromArray(c.wick).applyMatrix4(M), size);
+        if (this.blade && ASKED.kind === 'slash' && size > .1) {
+          this.blade.base.copy(p).applyMatrix4(M);
+          this.blade.tip.copy(c.at[1]).applyMatrix4(M);
+          this.blade.cutting = true;
+        }
         stage.move(joint++, M, tone);
         continue;
       }
@@ -315,7 +324,15 @@ const ACTS = {
   indy(p, { kind, t, x }) {
     if (kind === 'march') { const l = S(t * Math.PI * 2), hit = step(t); put(p.armR, -0.5 + l * 0.22, 0.25, -0.62); put(p.gear, -0.95 - l * 0.12, 0.5, 0); put(p.armL, -l * 1.05, 0, 0.36); put(p.legL, l, 0, 0); put(p.legR, -l, 0, 0); put(p.tilt, 0.22, l * 0.12, l * 0.05); p.head[0] = -0.16 + 0.12 * hit; put(p.ears, -0.55 - 0.12 * hit, 0, 0.14); }
     else if (kind === 'idle') { put(p.armR, -0.72 + S(t * 2) * 0.05, 0.1, -0.42); put(p.gear, -1.0 + S(t * 2) * 0.04, 0.55, 0); put(p.armL, 0.2, 0, 0.48); put(p.tilt, -0.03, -0.12 + S(t * 0.9) * 0.05, 0); put(p.legL, -0.14, 0.3, 0.08); put(p.legR, 0.1, -0.2, -0.06); put(p.ears, 0.04 + S(t * 1.7) * 0.05, S(t * 0.8) * 0.2, max(0, S(t * 0.63)) ** 12 * 0.3); }
-    else if (kind === 'slash') { put(p.armR, -2.5 + x * 3.1, 0.6 - x * 1.1, -0.35); put(p.gear, -1.5 + x * 2.2, 0.7 - x * 1.3, 0); put(p.armL, 0.7, 0, 0.7); put(p.tilt, 0.12 + 0.2 * x, 0.5 - x, 0); put(p.legL, -0.55, 0, 0); put(p.legR, 0.6, 0, 0); put(p.ears, -0.6, 0, 0.1); }
+    else if (kind === 'slash') {
+      // Arrest the downward stroke as the edge nears the street.
+      // Turn the wrist across the body and lift into the recovery.
+      const lift = max(0, x - .5) ** 2, across = ease(clamp01((x - .35) / .62));
+      put(p.armR, -2.5 + x * 3.1 - 3.8 * lift, .6 - x * 1.1, -.35);
+      put(p.gear, -1.5 + x * 2.2 - 5.25 * lift, .7 - x * 1.3 - .97 * across, 0);
+      put(p.armL, .7, 0, .7); put(p.tilt, .12 + .2 * x - .5 * lift, .5 - x, 0);
+      put(p.legL, -.55, 0, 0); put(p.legR, .6, 0, 0); put(p.ears, -.6, 0, .1);
+    }
     else if (kind === 'up') put(p.gear, -1.45 + S(t * 9) * 0.12, 0.2, 0); else put(p.gear, -0.6, 0.4, 0);
   },
   // Small, proud, and always holding the light up.

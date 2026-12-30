@@ -352,3 +352,48 @@ test('a successful parry adds gold around the ordinary bark only when the event 
     }
   }
 });
+
+test('Indy traces Extra Sharp from the actual animated grip and tip, independently of frame rate', async () => {
+  const { Troupe, poseOf } = await import('../src/actors.js');
+  for (const fps of [30, 60, 120]) {
+    const { trails, fx } = scene();
+    const indy = new Troupe(trails.view.scene, 'indy');
+    trails.view.troupes = { indy };
+    const step = (n, kind = 'slash', x = -2) => {
+      indy.begin();
+      indy.push({ x, z: 1, yaw: .4, scale: 1.2 }, poseOf(kind, n / fps, n / (.3 * fps)));
+      indy.end();
+      trails.frame(1 / fps, {});
+    };
+    const cut = () => fx.mark('arc', 0, 1, 1.5, 0xffffff, .18, { a: -1, y: .7 });
+    cut();
+    for (let i = 0; i <= Math.floor(.25 * fps); i++) {
+      step(i);
+      assert.ok(indy.blade.cutting);
+      assert.deepEqual(trails.grips[0], indy.blade.base);
+      const hit = new T.Vector3().copy(trails.tips[0]);
+      assert.ok(hit.distanceTo(indy.blade.tip) < 1e-5);
+      assert.ok(hit.y > .28 && trails.grips[0].y > .28, 'the weapon clears the paving');
+      assert.ok(Math.abs(hit.distanceTo(trails.grips[0]) - 1.2) < 1e-5);
+    }
+    assert.ok(trails.time - trails.tips.at(-1).w >= .148, 'enough history for the entire fade');
+    assert.ok(trails.tips[0].y < trails.tips.at(-1).y, 'the edge comes down');
+    const blade = rows(trails.pool);
+    assert.equal(blade.length, 1);
+    assert.ok(blade[0][8] < blade[0][9] && blade[0][8] < blade[0][10], 'teal');
+    const low = trails.tips[0].y;
+    step(.3 * fps);
+    assert.ok(trails.tips[0].y > low + .3, 'the wrist lifts into the recovery');
+    const last = trails.tips[0].clone();
+    step(0, 'idle');
+    assert.equal(indy.blade.cutting, false);
+    assert.deepEqual(trails.tips[0], last, 'the returning blade leaves no second stroke');
+    trails.frame(.5, {});
+    assert.equal(trails.mesh.visible, false);
+    cut();
+    step(0, 'slash', 4);
+    assert.ok(trails.tips.every(p => p.equals(trails.tips[0]) && p.x > 2), 'no line back to the previous cut');
+    trails.newNight();
+    assert.equal(trails.cutUntil, 0);
+  }
+});
