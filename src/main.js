@@ -36,9 +36,14 @@ const hudOn = () => state === 'night' || state === 'drop';
 
 function setState(s) {
   state = s; $('#game').dataset.phase = s;
-  const vis = { '#title': s === 'title', '#plan': isPlan(), '#spots': isPlan() || s === 'reply', '#reply': s === 'reply', '#hud': hudOn(), '#sound': !hudOn() };
+  const planning = isPlan() || s === 'reply';
+  const vis = { '#title': s === 'title', '#evening': planning, '#plan': isPlan(), '#townPlan': planning, '#reply': s === 'reply', '#hud': hudOn(), '#sound': !hudOn() };
   for (const k in vis) $(k).hidden = !vis[k];
-  $('#spots').inert = !isPlan();
+  $('#townPlan').inert = !isPlan();
+  if (planning) {
+    $('#townPlan').style.visibility = view.blend < 1 ? 'hidden' : '';
+    ui.orders(false);
+  }
   if (!isPlan()) ui.closePop();
   if (!isPlan() && s !== 'reply') view.stopScout();
   $('#panel').hidden = true; $('#shout').hidden = true;
@@ -193,7 +198,13 @@ function layout() {
   const pad = getComputedStyle($('#safe')), px = k => parseFloat(pad['padding' + k]) || 0, safe = view.safe = { l: px('Left'), r: px('Right'), t: px('Top'), b: px('Bottom') };
   const i = view.inset = { l: 6 + safe.l, r: 6 + safe.r, t: 6 + safe.t, b: 6 + safe.b };
   if (hudOn()) { const o = el.getBoundingClientRect(); view.hudBoxes = ['#sky', '#pad', '#mini', '.corner > div', '.status', '#radar'].map(q => { const r = $(q).getBoundingClientRect(); return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top }; }); }
-  if (isPlan()) { const b = $('#plan').getBoundingClientRect(); if (w > h) i.r = w - b.left + 4; else i.b = h - b.top + 4; } else if (state === 'reply') { if (h <= 480 && w > h) i.r = $('#reply').offsetWidth + 14; else i.b = Math.min(h * 0.45, $('#reply').offsetHeight + 18); }
+  // The same map window stays open through planning, Daisy's reply and the final change.
+  if (!$('#evening').hidden) {
+    const drawer = $('#evening');
+    if (w > h) i.r = w - drawer.offsetLeft + 4;
+    else i.b = h - drawer.offsetTop + 4;
+    i.t += 12; i.b += 8;     // leave room for the Gate and Great Wheel signs
+  }
   view.resize(w, h);
 }
 for (const t of [window, window.visualViewport]) t?.addEventListener('resize', layout);

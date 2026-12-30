@@ -1,5 +1,5 @@
 // DOM screens and HUD.
-import { CARDS, SPOTS, SPOT, POSTS, AGES, NIGHTS, LAST_LIGHT, WHEEL_MEDAL } from './config.js';
+import { CARDS, SPOTS, SPOT, POSTS, AGES, NIGHTS, NODES, HOME, HAUL_PATH, LAST_LIGHT, WHEEL_MEDAL } from './config.js';
 import * as P from './plan.js';
 import { MOVES, LESSONS } from './moves.js';
 
@@ -42,17 +42,24 @@ export class UI {
     $('#cards').onclick = e => { const b = e.target.closest('button'); if (!b) return; this.moving = null; this.card = this.card === b.dataset.card ? null : b.dataset.card; on.sound('ui'); this.tip(this.card ? `${CARDS[this.card].blurb} Tap a glowing spot.` : ''); this.refresh(); };
     $('#court').onclick = e => { const b = e.target.closest('button'); if (b) on.court(b.dataset.v); };
     $('#posts').onclick = e => { const b = e.target.closest('button'); if (b) on.post(b.dataset.v); };
+    $('#orders').onclick = () => {
+      this.closePop(); this.card = this.moving = null;
+      this.orders($('#commands').hidden); this.tip(); this.refresh(); on.sound('ui');
+    };
+    $('#wheelGuide').onclick = () => {
+      const trace = $('#wheelGuide').getAttribute('aria-pressed') !== 'true';
+      this.closePop(); this.card = this.moving = null; this.refresh();
+      $('#wheelGuide').setAttribute('aria-pressed', trace); on.sound('ui');
+      this.tip(trace ? 'Only the alley is wide enough to haul the Great Wheel out. Stop the pullers before they reach the gate!' : '');
+    };
     $('#undo').onclick = on.undo; $('#erase').onclick = on.erase; $('#ready').onclick = on.ready; $('#go').onclick = on.go; $('#fix').onclick = on.fix;
     $('#popMove').onclick = () => { this.moving = this.sel; this.card = null; this.closePop(); this.tip('Tap a new spot. Moving cheese makes it Fresh again.'); this.refresh(); };
     $('#popSell').onclick = () => { const s = this.sel; this.closePop(); on.sell(s); };
     this.spots = SPOTS.map(s => { const b = document.createElement('button'); b.dataset.spot = s.id; b.onclick = () => this.tapSpot(s.id); $('#spots').append(b); return { s, b }; });
-    this.labels = ['main', 'alley'].map(r => { const d = document.createElement('div'); d.className = 'route'; $('#spots').append(d); return { r, d }; });
     this.names = [0, 1].map(() => { const el = document.createElement('b'); el.hidden = true; el.innerHTML = '<svg><path/></svg><span></span>'; $('#names').append(el); return { el, until: 0, box: null }; });
     this.edges = [0, 1, 2].map(() => { const d = document.createElement('div'); d.hidden = true; d.innerHTML = '<i></i><span></span>'; $('#edges').append(d); return d; });
     $('#winded').innerHTML = '<i></i>'.repeat(6);
     this.pops = [0, 1, 2, 3].map(() => { const d = document.createElement('b'); d.hidden = true; $('#pops').append(d); return { d, until: 0 }; });
-    // Daisy's memory, pinned to the route the player defended most.
-    this.memo = document.createElement('div'); this.memo.className = 'memo'; $('#spots').append(this.memo);
     // The letters travel inside style.css, and a browser unpacks them only when they are first used. Ask now, then have the HUD measured again (main.js does that on a resize), so nothing is ever placed by the size of a stand-in.
     if (document.fonts?.load) Promise.all(['Display', 'Text'].map(f => document.fonts.load(`700 16px "Cheeseville ${f}"`))).then(() => dispatchEvent(new Event('resize')), () => { /* the stand-ins will do */ });
     this.press();
@@ -66,6 +73,11 @@ export class UI {
     addEventListener('keydown', e => { if (KEYS[e.code] && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) down(e.code, $(KEYS[e.code])); }); addEventListener('keyup', e => up(e.code)); addEventListener('blur', () => { for (const by of [...held.keys()]) up(by); });
   }
   tip(t) { $('#tip').textContent = t || this.defaultTip || ''; }
+  orders(open) {
+    show($('#commands'), open); show($('#equipment'), !open);
+    $('#orders').setAttribute('aria-expanded', open);
+    $('#plan .scroll').scrollTop = 0;
+  }
   closePop() { this.sel = null; show($('#pop'), false); }
   tapSpot(id) {
     const g = this.plan, it = g.items[id];
@@ -82,25 +94,24 @@ export class UI {
   showPlan(state) {
     Object.assign(this, state);
     const g = this.plan;
-    $('#planTitle').textContent = this.fix ? 'Change one thing?' : `${NIGHTS[g.night].title}: evening`;
+    $('#planTitle').textContent = NIGHTS[g.night].title;
     this.defaultTip = this.fix ? (this.edited ? 'That is your one change. Undo it, or go.' : 'Make one change, or go as you are.') : Object.keys(this.chalk).length ? (g.night === 1 && !g.items.alleyM ? 'Indy left the middle alley to you. Ready builds the rest, or change anything you like.' : 'Indy sketched a plan in chalk. Ready builds it, or change anything you like.') : ![...Object.values(g.items)].some(i => i.type === 'net') ? 'No nets yet. Every cat you beat tonight will get back up.' : 'Pick a cheese card, then tap a spot.';
     const m = g.memory; show($('#belief'), !!m && !this.fix);
     if (m) {
       const where = m.route === 'main' ? 'Main Street' : 'the side alley', trap = { net: 'nets', swiss: 'Swiss floor' }[m.trap];
       $('#belief').textContent = trap ? `Daisy remembers your ${trap} on ${where}. Every third cat will hop over ${m.trap === 'net' ? 'one' : 'it'}.` : `Daisy remembers how you guarded ${where}. More cats will come the other way.`;
-      this.memo.innerHTML = `<img src="assets/portraits/por_daisy.png" alt="">${m.trap ? svg(m.trap) : ''}<span>Daisy<br>remembers</span>`;
     }
-    this.memo.hidden = !m;
     show($('#erase'), !this.fix && Object.keys(g.chalk).length > 0); $('#ready').textContent = this.fix ? 'Go' : 'Ready';
     this.tip(); this.refresh();
-    const tall = $('#plan').offsetHeight; if (tall !== this.tall) { this.tall = tall; dispatchEvent(new Event('resize')); }       // on a phone the drawer is only as tall as tonight needs, and main.js gives the town the rest
   }
   refresh() {
     const g = this.plan; if (!g) return;
+    $('#wheelGuide').setAttribute('aria-pressed', false);
     const spend = Object.values(this.chalk).reduce((n, t) => n + CARDS[t].cost, 0), lock = this.fix && this.edited;
     $('#purse').textContent = wheels(g.wheels) + (spend ? ` (chalk ${spend})` : '');
     for (const b of $('#cards').children) { b.classList.toggle('on', b.dataset.card === this.card); const c = CARDS[b.dataset.card], moves = c.only && P.gunSpot(g); b.disabled = lock || (!moves && c.cost > g.wheels); b.lastElementChild.textContent = moves ? 'Move (free)' : `${c.cost} wheels`; }
     const open = P.courtFor(g), drawn = !g.courtSet && g.chalkCourt;       // Indy's pick, in chalk, until the player chooses
+    $('#orders').textContent = `Orders · ${open === 'main' ? 'Main Street' : 'Cellar'} · ${POSTS.find(p => p.id === g.post).name}`;
     for (const b of $('#court').children) { const v = b.dataset.v; b.classList.toggle('on', v === open && !drawn); b.classList.toggle('drawn', v === drawn); b.setAttribute('aria-pressed', v === open); b.disabled = lock && v !== open; b.lastElementChild.textContent = v === drawn ? "Indy's pick" : ''; }
     for (const b of $('#posts').children) { b.classList.toggle('on', b.dataset.v === g.post); b.disabled = lock && b.dataset.v !== g.post; }
     $('#undo').disabled = !this.canUndo;
@@ -111,15 +122,50 @@ export class UI {
       b.disabled = lock; b.innerHTML = it ? `<small class="age${it.age}">${AGES[it.age]}</small>` : ch && !it ? '<small>chalk</small>' : '';
       b.setAttribute('aria-label', `${s.name}: ${it ? `${AGES[it.age]} ${CARDS[it.type].name}` : ch ? `chalk ${CARDS[ch].name}` : 'empty'}`);
     }
-    for (const { r, d } of this.labels) { const n = this.counts[r]; d.hidden = !n; d.textContent = `${n} cats`; }
+    $('#viaCourt').textContent = `${this.counts.main} via Court`;
+    $('#viaAlley').textContent = `${this.counts.alley} via Alley`;
   }
   placeSpots() {
-    const v = this.view, at = this.spots.map(({ s }) => v.project(s.x, 0.3, s.z)), room = Math.max(44, this.spots[0].b.offsetWidth) + 4;
-    // Two spots whose touch areas would meet are nudged apart, so a thumb always gets the one it meant.
-    at.forEach((p, i) => { for (const q of at.slice(i + 1)) { const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, k = (room - d) / 2 / d; if (k > 0) { p.x -= dx * k; p.y -= dy * k; q.x += dx * k; q.y += dy * k; } } });
-    for (const [i, { s, b }] of this.spots.entries()) { const p = at[i]; b.style.left = p.x + 'px'; b.style.top = p.y + 'px'; if (s.id === this.sel) { const el = $('#pop'); el.style.left = Math.min(v.size.w - 110, Math.max(110, p.x)) + 'px'; el.style.top = Math.min(v.size.h - 120, p.y + 28) + 'px'; } }
-    if (!this.memo.hidden) { const p = this.plan.memory.route === 'main' ? v.project(7.6, 0, 6.6) : v.project(-6.2, 0, 4.6); this.memo.style.left = p.x + 'px'; this.memo.style.top = p.y + 'px'; }
-    for (const { r, d } of this.labels) { const p = r === 'main' ? v.project(2.6, 0, -20.2) : v.project(-8.5, 0, -15.2); d.style.left = p.x + 'px'; d.style.top = Math.max(14, p.y) + 'px'; }
+    const v = this.view, { min, max, abs, sign } = Math;
+    // The overhead camera is stationary. Only a resize or a different selection moves the buttons.
+    if (v.blend < 1) return;
+    if (this.mapSize === v.size && this.mapSelection === this.sel) return;
+    this.mapSize = v.size; this.mapSelection = this.sel; $('#townPlan').style.visibility = '';
+    const { l, r, t, b } = v.inset, right = v.size.w - r, bottom = v.size.h - b;
+    const at = this.spots.map(({ s }) => v.project(s.x, 0.3, s.z));
+    const point = Object.fromEntries(this.spots.map(({ s }, i) => [s.id, at[i]]));
+    const put = (el, x, y) => { el.style.left = x + 'px'; el.style.top = y + 'px'; };
+    // On a short map even three neighboring 44 px targets must remain distinct.
+    for (let pass = 0; pass < 8; pass++) {
+      point.yard.y = max(t + 40, point.yard.y);
+      for (const [i, p] of at.entries()) for (const q of at.slice(i + 1)) {
+        const axis = abs(p.x - q.x) > abs(p.y - q.y) ? 'x' : 'y', gap = p[axis] - q[axis];
+        if (abs(gap) < 46) {
+          const shift = sign(gap) * (46 - abs(gap)) / 2;
+          p[axis] += shift; q[axis] -= shift;
+        }
+      }
+    }
+    for (const [i, spot] of this.spots.entries()) {
+      const { x, y } = at[i]; put(spot.b, x, y);
+      if (spot.s.id === this.sel) {
+        const el = $('#pop'), half = el.offsetWidth / 2;
+        put(el, min(right - half, max(l + half, x)), y + 26 + el.offsetHeight < bottom ? y + 26 : y - 26 - el.offsetHeight);
+      }
+    }
+    const project = ([x, z]) => v.project(x, 0, z), gate = project(NODES.gate), wheel = project(HOME);
+    const alley = point.alleyM, spread = max(83, (gate.x - alley.x) * 0.74);
+    put($('#gate'), gate.x, max(t, gate.y - 24));
+    const y = min(gate.y, point.gunYard.y - 39);
+    put($('#viaAlley'), max(l + 51 + $('#viaAlley').offsetWidth / 2, gate.x - spread), y);
+    put($('#viaCourt'), gate.x + spread, y);
+    const marker = $('#escape'), signWidth = marker.offsetWidth, side = alley.x - l >= 26 + signWidth ? -1 : 1;
+    marker.classList.toggle('west', side < 0);
+    put(marker, alley.x + side * (26 + signWidth / 2), alley.y);
+    put($('#wheelGuide'), wheel.x, wheel.y);
+    $('#greatWheel').style.top = min(bottom - 5 - wheel.y, 34) + 'px';
+    const trail = HAUL_PATH.map(p => { const q = project(p); return `${q.x},${q.y}`; }).join(' ');
+    for (const line of $('#escapeTrail').children) line.setAttribute('points', trail);
   }
 
   // A move's name in a comic burst. It stays put once shown: beside Bella on the side she is not hitting, or else in the nearest

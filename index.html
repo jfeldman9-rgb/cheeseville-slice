@@ -22,7 +22,16 @@ window.__slice = { errors: [] };
 <main id="game">
   <canvas id="world" aria-label="The Gate district of Cheeseville"></canvas>
   <pre id="stats" aria-hidden="true" hidden></pre>
-  <div id="spots"></div>
+  <div id="townPlan" hidden>
+    <svg id="escapeTrail" aria-hidden="true"><polyline/><polyline/></svg>
+    <div id="spots">
+      <div class="landmark" id="gate">Gate</div>
+      <div class="landmark" id="escape">Wheel’s<br>only exit</div>
+      <div class="route" id="viaAlley"></div>
+      <div class="route" id="viaCourt"></div>
+    </div>
+    <button id="wheelGuide" aria-pressed="false" aria-label="Trace the Great Wheel’s escape route"><span class="landmark" id="greatWheel">Great Wheel</span></button>
+  </div>
   <div id="edges" aria-hidden="true"></div>
   <div id="safe" aria-hidden="true"></div>
   <button id="sound" class="mute" aria-label="Sound"></button>
@@ -32,24 +41,35 @@ window.__slice = { errors: [] };
   <section id="title" class="screen">
     <h1><span>Cheeseville</span>The Long Night</h1>
     <div class="cast"><img src="assets/portraits/por_indy.png" alt="Indy"><img src="assets/portraits/por_bella.png" alt="Bella" class="big"><img src="assets/portraits/por_pom_guard.png" alt="Pomeranian guard"></div>
-    <div class="row"><button id="start" class="go">Defend the Gate</button><button id="continue" hidden>Continue</button></div>
+    <div class="row"><button id="start" class="go">Protect the Great Wheel</button><button id="continue" hidden>Continue</button></div>
   </section>
 
-  <aside id="plan" hidden>
-    <header><h2 id="planTitle"></h2><p class="purse" id="purse"></p></header>
-    <div class="scroll">
-      <div class="cards" id="cards"></div>
-      <div class="opt"><h3>Court opens to</h3><div class="seg" id="court"><button data-v="main">Main Street<small></small></button><button data-v="cellar">Cellar<small></small></button></div></div>
-      <div class="opt"><h3>Pom squad</h3><div class="seg" id="posts"></div></div>
-      <p id="belief" hidden></p>
-    </div>
-    <footer><p id="tip" role="status"></p><div class="row"><button id="undo">Undo</button><button id="erase">Erase chalk</button><button id="ready" class="go">Ready</button></div></footer>
+  <aside id="evening" hidden>
+    <header>
+      <div class="row"><h2 id="planTitle"></h2><p class="purse" id="purse"></p></div>
+      <p id="objective">Cats enter at the gate. Keep the <strong>Great Wheel</strong> in town until dawn.</p>
+    </header>
+    <section id="plan" hidden>
+      <div class="scroll">
+        <div id="equipment">
+          <div class="cards" id="cards"></div>
+          <p id="belief" hidden></p>
+        </div>
+        <div id="commands" hidden>
+          <div class="opt"><h3>Court opens to</h3><div class="seg" id="court"><button data-v="main">Main Street<small></small></button><button data-v="cellar">Cellar<small></small></button></div></div>
+          <div class="opt"><h3>Pom squad</h3><div class="seg" id="posts"></div></div>
+        </div>
+      </div>
+      <button id="orders" aria-controls="commands" aria-expanded="false"></button>
+      <footer><p id="tip" role="status"></p><div class="row"><button id="undo">Undo</button><button id="erase">Erase chalk</button><button id="ready" class="go">Ready</button></div></footer>
+    </section>
+    <section id="reply" hidden>
+      <div class="head"><img src="assets/portraits/por_daisy.png" alt="Queen Daisy"><div><h2>Queen Daisy answers</h2><p id="replyText"></p></div></div>
+      <div class="row"><button id="fix">Change one thing</button><button id="go" class="go">Go</button></div>
+    </section>
   </aside>
   <div id="pop" hidden><b id="popName"></b><div class="row"><button id="popMove">Move</button><button id="popSell">Pick up</button></div></div>
 
-  <section id="reply" class="card" hidden>
-    <img src="assets/portraits/por_daisy.png" alt="Queen Daisy"><div><h2>Queen Daisy answers</h2><p id="replyText"></p><div class="row"><button id="fix">Change one thing</button><button id="go" class="go">Go</button></div></div>
-  </section>
 
   <div id="hud" hidden>
     <div id="sky" role="img"><div id="track"></div><b id="dawnIn"></b></div>

@@ -7,7 +7,7 @@ import { LIGHT } from './paint.js';
 import { Effects, MAP_W, MAP_H } from './fx.js';
 import { REACT } from './react.js';
 import { nightMix } from './sky.js';
-import { SPOT, SPOTS, HOME, HOUSES, DAZE_TIME, BEAT_STEPS, NET_REARM } from './config.js';
+import { SPOT, SPOTS, NODES, HOME, HOUSES, DAZE_TIME, BEAT_STEPS, NET_REARM } from './config.js';
 import { nightShot, nightView, lowShot, lowView, column, Skyline, LOW_TURN, LENS, CROWD, THIN, beside } from './frame.js';
 import { heading } from './radar.js';
 import { MoveFx, RIDE_R } from './movefx.js';
@@ -39,9 +39,10 @@ const LOW = 4.6, TALL = [[12.5, 19.5, 13.6, 12.5, 19.5], [-7.5, 7.5, 9.4, -21, -
 // The low camera sees the sky, so there the moon hangs beside the clock on the Gate, and it is bigger. eye: from where its glow in the sky has to be right behind it.
 const LOW_MOON = { at: [23, 34.5, -128], r: 9.5, eye: [0, 4.4, 14] }, LOW_REACH = 13;
 const DROP_VIA = { pos: [0, 5.2, -5], look: [0, 1.1, -25] };       // on the way down from the map, look out through the gate
+const ENTRY = [[0, -20], NODES.yard];
 const PATHS = {
-  main: court => court === 'main' ? [[0, -20], [0, 13.5]] : [[0, -20], [0, 0], [14, 0]],
-  alley: () => [[-0.8, -15], [-12.8, -15], [-12.8, 14], [-8.5, 15.5]],
+  main: court => [...ENTRY, NODES.court, court === 'main' ? NODES.sq : NODES.cellar],
+  alley: () => [...ENTRY, NODES.yardW, NODES.alleyS, NODES.sqW, [-7, 16]],
 };
 // A roof is a cylinder with three sides, smoothed as if it were round, so its slopes would catch light as if they were curled. Make them flat.
 { const flat = G.wedge.toNonIndexed(); flat.computeVertexNormals(); G.wedge = flat; }
@@ -237,7 +238,7 @@ export class View {
     this.eyes = new T.InstancedMesh(eyes.build(), glow({ fog: false }), 24); this.eyes.frustumCulled = false; this.eyes.count = 0; s.add(this.eyes);
     this.shotMesh = new T.InstancedMesh(this.world.wheelGeo, this.world.solid, 24); this.shotMesh.castShadow = true; this.shotMesh.frustumCulled = false; this.shotMesh.count = 0; s.add(this.shotMesh);
     // Daisy's routes, drawn in purple on the planning map
-    this.arrows = new T.Group(); s.add(this.arrows); this.routePaint = new T.MeshBasicMaterial({ color: 0xc06bff, transparent: true, opacity: 0.62, depthTest: false }); this.scoutPaint = new T.MeshBasicMaterial({ color: 0xff7ac8, transparent: true, depthTest: false });
+    this.arrows = new T.Group(); s.add(this.arrows); this.routePaint = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false }); this.scoutPaint = new T.MeshBasicMaterial({ color: 0xff7ac8, transparent: true, depthWrite: false });
   }
   animOf(id) { let a = this.anim.get(id); if (!a) { if (this.anim.size > 90) this.anim.clear(); this.anim.set(id, a = { age: 9, k: 0, way: 0, thump: 9 }); } return a; }
   // A clean street, two fresh blobs for the lens, and nobody mid-tumble.
@@ -251,17 +252,24 @@ export class View {
   drawArrows(counts, court, show) {
     for (const c of [...this.arrows.children]) { this.arrows.remove(c); c.geometry.dispose(); }        // the paint stays, or its shader would be built anew every evening
     if (!show) return;
+    // Both groups enter together and split in the yard. Paint the shared stretch only once.
+    // The light direction marks are batched with the road, below the guards' feet.
+    const b = new Builder();
     const line = (pts, n) => {
-      const b = new Builder(), w = 0.35 + min(1.1, n * 0.035);
+      const w = 0.33 + min(0.21, n * 0.007);
       for (let i = 1; i < pts.length; i++) {
         const [ax, az] = pts[i - 1], [bx, bz] = pts[i], l = hypot(bx - ax, bz - az), a = atan2(bx - ax, bz - az);
-        b.add(G.box, 0xffffff, (ax + bx) / 2, 0.3, (az + bz) / 2, w, 0.06, l + w, 0, a);
-        if (i === pts.length - 1) b.add(G.cone, 0xffffff, bx + sin(a) * 0.9, 0.3, bz + cos(a) * 0.9, w * 1.5, 2, 0.06, PI / 2, a, 0);
+        b.add(G.box, 0x9840e8, (ax + bx) / 2, 0.36, (az + bz) / 2, w, 0.04, l + w, 0, a);
+        const marks = max(1, round(l / 4.8));
+        for (let j = 0; j < marks; j++) {
+          const d = l * (j + 0.5) / marks;
+          b.add(G.cone, 0xf3d7ff, ax + sin(a) * d, 0.43, az + cos(a) * d, 0.76, 1.1, 0.04, PI / 2, a, 0);
+        }
       }
-      const m = new T.Mesh(b.build(), this.routePaint); m.renderOrder = 3; this.arrows.add(m);
     };
     if (counts.main) line(PATHS.main(court), counts.main);
-    if (counts.alley) line(PATHS.alley(), counts.alley);
+    if (counts.alley) line(PATHS.alley().slice(counts.main ? 1 : 0), counts.alley);
+    if (!b.empty) { const m = new T.Mesh(b.build(), this.routePaint); m.renderOrder = 3; this.arrows.add(m); }
   }
   // Daisy's answer: a scout runs the new route and leaves a dashed trail behind him.
   startScout(route, court) {
@@ -356,7 +364,13 @@ export class View {
     else if (this.mode === 'night') { const d = this.pos.distanceTo(this.look), n = nightShot(this.size.w, this.size.h, 0); this.fogTo(d + 3, max(n.fogFar, d + 26), this.blend < 1 ? 1 : min(1, dt * 5)); } else this.fogTo(60, 150, min(1, dt * 6));
     const r = this.recoil; r.x = this.look.x; r.z = this.look.z; r.step(dt); const give = this.shoulder ? 0.5 : 1;          // from close by, a shove looks twice as big
     const eye = this.camera.position, t = this.tmp3 ||= new T.Vector3(); if (!top) { t.copy(this.look).sub(eye).normalize().multiplyScalar(r.p[3] * give); eye.add(t); eye.x += (r.p[0] + r.jx) * give; eye.y += (r.p[1] + r.jy) * give; eye.z += r.p[2] * give; t.set(this.look.x + r.p[0] * give, this.look.y + r.p[1] * give, this.look.z + r.p[2] * give); } else t.copy(this.look);
-    this.camera.lookAt(t); this.camera.updateMatrixWorld(); const near = this.nearLimit(); if (abs(near - this.camera.near) > near * 0.02) { this.camera.near = near; this.camera.updateProjectionMatrix(); }
+    this.camera.lookAt(t); this.camera.updateMatrixWorld();
+    // With a drawer and safe insets the long map lens can lift the eye over 420 m
+    // above the street. Keep the ground and its backdrop in range throughout the flight.
+    const near = this.nearLimit(), far = max(420, eye.y + 80);
+    if (abs(near - this.camera.near) > near * 0.02 || far !== this.camera.far) {
+      this.camera.near = near; this.camera.far = far; this.camera.updateProjectionMatrix();
+    }
   }
   // As far out as nothing in the picture can be nearer than. Depth is finest just behind this limit, so 16 bits of it then go as far as 24 did.
   nearLimit() {
