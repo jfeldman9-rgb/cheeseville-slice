@@ -6,6 +6,10 @@ import { STORES, HOME, LAMPS, LAMP_Y } from './config.js';
 
 const { PI, sin, cos, min, max } = Math, WHITE = new T.Color(0xffffff), OUT = new T.Color(0x241a48), near = new T.Sphere();
 
+// Whether shadows fall on the cheese wheels, the great one too. They never have, so this is false. Foundation A's light lets them, and there it looks right:
+// set it to true once that is in.
+export const SHADED_WHEELS = false;
+
 // The paint for everything in town that moves, in one draw: cogs, traps, wheels.
 export const things = stage => stage.paint('things', town, { receive: true });
 
@@ -51,7 +55,7 @@ export class Wheels {
     const geo = this.geo = w.build(); geo.computeBoundingSphere(); this.paint = things(stage); this.shape = this.paint.shape([{ geo }]); this.dark = stage.shadows.moving.shape([{ geo }]);
     this.stage = stage; this.first = stage.room(cap); this.balls = new Float32Array(cap * 4); this.count = 0; this.instanceMatrix = { needsUpdate: false }; stage.players.push(this);
   }
-  setMatrixAt(i, m) { this.stage.move(this.first + i, m, WHITE, false); near.copy(this.geo.boundingSphere).applyMatrix4(m); near.center.toArray(this.balls, i * 4); this.balls[i * 4 + 3] = near.radius; }
+  setMatrixAt(i, m) { this.stage.move(this.first + i, m, WHITE, SHADED_WHEELS); near.copy(this.geo.boundingSphere).applyMatrix4(m); near.center.toArray(this.balls, i * 4); this.balls[i * 4 + 3] = near.radius; }
   draw(stage) {
     const b = this.balls; for (let i = 0, o = 0; i < this.count; i++, o += 4) { stage.shadows.moving.put(this.dark, this.first + i); if (stage.sees(b[o], b[o + 1], b[o + 2], b[o + 3])) this.paint.put(this.shape, this.first + i); }
   }
@@ -75,7 +79,7 @@ export class GreatWheel {
     this.fade = { box: new T.Box3(), at: this.group.position, size: SIZE, mats: [mat], ghost, least: 0.42, o: 1 };
   }
   draw(stage) {
-    const { joint, ghost } = this; stage.move(joint, ghost.matrixWorld, WHITE, false); stage.shadows.moving.put(this.dark, joint); if (ghost.visible) return;
+    const { joint, ghost } = this; stage.move(joint, ghost.matrixWorld, WHITE, SHADED_WHEELS); stage.shadows.moving.put(this.dark, joint); if (ghost.visible) return;
     near.copy(ghost.geometry.boundingSphere).applyMatrix4(ghost.matrixWorld); if (!stage.sees(near.center.x, near.center.y, near.center.z, near.radius + 0.05)) return;
     this.paint.put(this.shape, joint); if (stage.ink) stage.lines.put(this.line, joint);
   }

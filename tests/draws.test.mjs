@@ -11,7 +11,7 @@ const pen = new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) =>
 globalThis.document = { createElement: () => ({ getContext: () => pen }) };
 
 const T = await import('three'), { Builder, G, STUFF, withLook } = await import('../src/geom.js'), { Stage, Fixed, PIECE, STILL_SHADE, MOVING_SHADE } = await import('../src/batch.js');
-const { World } = await import('../src/world.js'), { Troupe, poseOf, LOOSE } = await import('../src/actors.js'), { createCharacter, ASSET_MANIFEST, FACTORIES, PIVOT } = await import('../src/characters.js'), { SPOTS, SPOT } = await import('../src/config.js');
+const { World } = await import('../src/world.js'), { SHADED_WHEELS } = await import('../src/props.js'), { Troupe, poseOf, LOOSE } = await import('../src/actors.js'), { createCharacter, ASSET_MANIFEST, FACTORIES, PIVOT } = await import('../src/characters.js'), { SPOTS, SPOT } = await import('../src/config.js');
 
 const near = (a, b, d = 1e-4, say = '') => assert.ok(Math.abs(a - b) <= d, `${say} ${a} is not ${b}`), plain = () => new T.MeshToonMaterial({ vertexColors: true });
 const at = (x, y, z, turn = 0, k = 1) => new T.Matrix4().compose(new T.Vector3(x, y, z), new T.Quaternion().setFromEuler(new T.Euler(turn, turn / 2, 0)), new T.Vector3(k, k, k));
@@ -181,7 +181,7 @@ test('what other files reach for in the world is where it always was', () => {
 test('the court turns with its cogs, the Great Wheel rolls, and both keep their shadows', () => {
   const { W, frame } = street(), view = eye(0, 6), shadow = s => { const m = W.stage.shadows.moving; return corners(m, W.stage).filter(c => c.copy === s); }; W.turnCourt(-1); assert.equal(W.courtAngle, -1); W.court.position.y = 0.5; W.great.position.set(3, 1.5, 4); W.great.children.forEach(c => { c.rotation.x += 1; }); frame({}, view);
   const gate = shadow(W.turntable.joint); assert.ok(gate.length > 100); near(Math.max(...gate.map(c => Math.atan2(-c.p[2], c.p[0]))), -1 + 0.62, 0.08); assert.ok(gate.every(c => c.p[1] > 0.5)); near(Math.max(...shadow(W.greatWheel.joint).map(c => c.p[2])), 4 + 1.28, 0.05);
-  const wheel = corners(W.traps.paint, W.stage).filter(c => c.copy === W.greatWheel.joint); assert.ok(wheel.length && wheel.every(c => c.shaded === 0), 'it takes no shadows'); assert.equal(corners(W.traps.paint, W.stage).filter(c => c.copy >= W.turntable.cogs && c.copy < W.turntable.cogs + 4).every(c => c.shaded === 1), true);
+  const wheel = corners(W.traps.paint, W.stage).filter(c => c.copy === W.greatWheel.joint); assert.ok(wheel.length && wheel.every(c => c.shaded === +SHADED_WHEELS), 'shadows fall on it only if asked'); assert.equal(corners(W.traps.paint, W.stage).filter(c => c.copy >= W.turntable.cogs && c.copy < W.turntable.cogs + 4).every(c => c.shaded === 1), true);
 });
 
 test('a house in front of Bella turns see-through on its own and comes back', () => {
