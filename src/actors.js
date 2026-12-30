@@ -73,6 +73,20 @@ function plainer(geo, cell) {
 
 // Where a cat's eyes are on his head, just in front of them, and when there is nobody home behind them: stars go round his head, or he is in a net, or on his back in the air.
 const EYE = { y: 0.262, z: 0.42, gap: 0.15 }, DAZED = new Set(['dizzy', 'bagged', 'flail', 'treading']);
+// The shader clamps tints to white. Red above white carries the hit flash. Use
+// the space above white on green and blue for a blink and an open mouth. Leave
+// the tint alone if the actor is hurt or a scene already put a tint on it.
+function expression(tint, name, kind, now, phase) {
+  if (tint.r !== 1 || tint.g !== 1 || tint.b !== 1) return;
+  const shift = name === 'bella' ? 0 : name === 'indy' ? 1.12 : name === 'pom' ? 2.13 : 0.52;
+  const beat = (now + shift + phase) % 4.73;
+  const blink = ease(clamp01((0.098 - abs(beat - 3.76)) / 0.076));
+  const shut = kind === 'dizzy' || kind === 'lick' || kind === 'flail';
+  tint.g += shut ? 1 : kind === 'bark' ? 0.28 : blink;
+  tint.b += kind === 'bark' ? 1 : kind === 'lick' || kind === 'up' ? 0.74 :
+    kind === 'flail' || kind === 'bagged' ? 0.48 : kind === 'march' && !LOOSE[name] ? 0.38 + 0.12 * sin(now * 12 + phase) : 0;
+}
+
 export class Troupe {
   constructor(scene, name) {
     const spec = FACTORIES[name], parts = createCharacter(name), stage = this.stage = Stage.of(scene), keys = this.keys = Object.keys(parts).filter(k => k !== 'hat'), cat = !!LOOSE[name], width = LINE[name] || 0.022, color = spec.rim;
@@ -125,6 +139,7 @@ export class Troupe {
     q.setFromEuler(e.set(own ? own[0] : (r.pitch || 0) + tip[0], r.yaw - w + tip[1], (r.roll || 0) + tip[2], 'YXZ')); root.compose(v.set(0, 0, 0), q, s.set(k / sqrt(sq), k * sq, k / sqrt(sq)));
     q.setFromEuler(e.set(r.lean || 0, w, 0, 'YXZ')); root.premultiply(outer.compose(v.set(r.x + Math.sin(r.yaw) * dash, own ? own[1] : r.y || 0, r.z + Math.cos(r.yaw) * dash), q, s.set(thin, thin, long))); s.set(1, 1, 1);
     tone.set(tint); if (r.flash) tone.setRGB(1 + r.flash, 1 + r.flash, 1 + r.flash);
+    expression(tone, this.name, ASKED.kind, this.was, me.phase);
     AHEAD.setFromMatrixColumn(root, 2).normalize();
     for (let i = 0; i < keys.length; i++) {
       const m = this.hang(keys[i], pose[keys[i]]), l = this.loose[keys[i]];

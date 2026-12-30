@@ -51,3 +51,27 @@ test('the nose stands clear of the smile and the whisker pads meet under it', ()
     }
   }
 });
+
+test('expressions follow the pose and the game clock, preserving tint and hit flashes', async () => {
+  const { Troupe, poseOf } = await import('../src/actors.js'), { LIGHT } = await import('../src/light.js');
+  const bella = new Troupe(new T.Scene(), 'bella'), was = LIGHT.uTime.value;
+  const paint = (kind, t, tint = 0xffffff, flash = 0) => {
+    LIGHT.uTime.value = t;
+    bella.begin();
+    bella.push({ x: 0, z: 0, yaw: 0, flash }, poseOf(kind, t), tint);
+    bella.end();
+    const i = (bella.first + bella.keys.indexOf('head')) * 16 + 12;
+    return Array.from(bella.stage.data.slice(i, i + 3));
+  };
+  try {
+    const values = Array.from({ length: 301 }, (_, i) => paint('idle', i / 60)[1]);
+    const closed = values.filter(v => v > 1.8).length;
+    assert.ok(closed >= 2 && closed < 12, 'a brief blink in five seconds');
+    const mid = values.findIndex(x => x > 1.8) / 60;
+    assert.deepEqual(paint('idle', mid), paint('idle', mid), 'paused');
+    assert.deepEqual(paint('dizzy', 6), [1, 2, 1]);
+    assert.equal(paint('bark', 7)[2], 2);
+    assert.deepEqual(paint('bark', 7, 0xffffff, 1), [2, 2, 2]);
+    assert.deepEqual(paint('bark', 7, 0xff0000), [1, 0, 0]);
+  } finally { LIGHT.uTime.value = was; }
+});

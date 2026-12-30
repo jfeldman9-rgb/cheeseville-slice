@@ -12,18 +12,28 @@ import * as T from 'three';
 import { material } from './light.js';
 import { RIM, LAMP_ON } from './sky.js';
 
-// An instance colour above 1 means "just hit": it flashes white. A model on its own is told through uHit.
-const VERTEX = 'varying float vHit; uniform float uTime, uHit;';
-const TINT = `vHit = uHit;
+// Actors use values above white for hit strength, a blink and an open mouth.
+// A skinned model supplies its own expressions, and receives the flash via uHit.
+const VERTEX = 'varying float vHit; varying vec2 vFace; uniform float uTime, uHit;';
+const TINT = `vHit = uHit; vFace = vec2(0.);
   #ifdef USE_INSTANCING_COLOR
-    vHit = clamp(instanceColor.r - 1., 0., 1.); vColor.rgb = color * min(instanceColor.rgb, vec3(1.));
+    vHit = clamp(instanceColor.r - 1., 0., 1.);
+    vFace = clamp(instanceColor.gb - (1. + vHit), 0., 1.);
+    vColor.rgb = color * min(instanceColor.rgb, vec3(1.));
   #endif
   #ifdef position
+    if (look.z > .995) {
+      float x = (look.x - .5) * 2.4;
+      bPosition.y = mix(position.y, .253 + .032 * (1. - x * x), .88 * vFace.x);
+      bPosition.z -= .01 * vFace.x;
+    } else if (look.z > .965) {
+      bPosition.y -= .037 * vFace.y * (1. - smoothstep(.12, .55, look.w));
+    }
     // Only batch.js lets a corner be moved. Loose cloth stirs more the further it is from the neck, in and out from the body.
     float loose = step(.495, look.z) * step(look.z, .525), hang = clamp(-position.y * 1.9, 0., 1.), gust = uTime * 3.3 + instanceMatrix[3].x * 1.9 + instanceMatrix[3].z * 1.3;
     bPosition += normalize(vec3(position.x, 0., position.z - .121)) * (loose * hang * hang * (.028 * sin(gust + position.x * 8.) + .014 * sin(gust * 2.1 - position.y * 13. + position.x * 5.)));
   #endif`;
-const PARS = `varying float vHit; uniform vec3 uRim, uOn, uFur; uniform float uHero, uLift, uGrain;
+const PARS = `varying float vHit; varying vec2 vFace; uniform vec3 uRim, uOn, uFur; uniform float uHero, uLift, uGrain;
 #ifdef USE_ROUGHNESSMAP
   uniform sampler2D roughnessMap;
 #endif
@@ -60,7 +70,7 @@ vec3 eyeColor(vec2 p, vec3 iris, vec3 n, vec3 viewDir) {
   c += vec3(1., .99, .88) * disc(spot - vec2(.32, .065), .082, px);
   c += vec3(1., .83, .6) * disc(q - vec2(.39, -.38), .087, px);
   c += .2 * uShine * pow(max(dot(n, normalize(viewDir + uMoonDir)), 0.), 96.);
-  return mix(ink, c, disc(p + vec2(0., .022), .93, px));
+  return mix(ink, c, disc(p + vec2(0., .022), .93, px) * (1. - smoothstep(.35, .86, vFace.x)));
 }
 
 // Two short curls share the crease below the nose. Painting them on the fur
@@ -72,7 +82,16 @@ vec3 smile(vec2 p, vec3 fur) {
   vec2 lip = vec2(t * .46, mix(-.065, -.015, t) - .145 * (4. * t * (1. - t)));
   float line = max(disc(p - lip, .049, px), disc(vec2(p.x, min(0., p.y + .065)), .035, px) * step(p.y, .42));
   float dots = disc(p - vec2(.4, .17), .044, px) + disc(p - vec2(.58, .085), .038, px) + disc(p - vec2(.56, .29), .034, px);
-  return mix(fur, vec3(.012, .005, .015), max(line, .82 * min(1., dots)));
+  vec3 ink = vec3(.012, .005, .015);
+  if (vFace.y > .01) {
+    float gape = .31 * vFace.y;
+    vec2 under = vec2(p.x * .92, p.y + .11 + gape);
+    float open = disc(under, gape, px);
+    vec3 tongue = mix(vec3(.32, .018, .065), vec3(.95, .16, .24), smoothstep(-.32, -.08, under.y));
+    vec3 mouth = mix(ink, tongue, disc(under + vec2(0., gape), gape * .73, px));
+    fur = mix(fur, mouth, open);
+  }
+  return mix(fur, ink, max(line, .82 * min(1., dots)));
 }
 `;
 const BODY = `
