@@ -251,7 +251,7 @@ function goods(k) {
   });
   // The stand for the Great Wheel: two round steps, an inlaid ring, and carved chocks that hold it, turned the way the wheel stands.
   k.at(HOME[0], 0, HOME[1], 0, () => {
-    k.of('block', INK.stone).turn(0, 0, 0, [[1.94, 0], [1.94, 0.09], [1.9, 0.12], [1.72, 0.12]], 24, { hard: 0.6, foot: 0.55 }); k.of('block', INK.pale).turn(0, 0, 0, [[1.72, 0.11], [1.72, 0.2], [1.68, 0.235], [1.5, 0.24]], 24, { hard: 0.6, foot: 0.6 }); k.of('gilt', 0xb06c16).turn(0, 0, 0, [[1.5, 0.235], [1.48, 0.262], [1.32, 0.262], [1.3, 0.235]], 24, { hard: 0.5, low: 1 }); k.of('flag', INK.warm).turn(0, 0, 0, [[1.31, 0.238], [0, 0.24]], 24, { low: 1, high: 1 });
+    k.of('block', INK.stone).turn(0, 0, 0, [[1.94, 0], [1.94, 0.09], [1.9, 0.12], [1.72, 0.12]], 24, { hard: 0.6, foot: 0.55 }); k.of('block', INK.pale).turn(0, 0, 0, [[1.72, 0.11], [1.72, 0.2], [1.68, 0.235], [1.5, 0.24]], 24, { hard: 0.6, foot: 0.6 }); k.of('gilt', 0x8a5210).turn(0, 0, 0, [[1.5, 0.235], [1.48, 0.262], [1.32, 0.262], [1.3, 0.235]], 24, { hard: 0.5, low: 1 }); k.of('flag', INK.warm).turn(0, 0, 0, [[1.31, 0.238], [0, 0.24]], 24, { low: 1, high: 1 });
     k.of('gilt', INK.gold); for (let i = 0; i < 8; i++) { const a = i * PI / 4 + 0.6; k.at(0, 0.243, 0, a, () => k.flat([-0.12, 0, 0.72], [0, 0, 0.5], [0.12, 0, 0.72], [0, 0, 1.22], [0, 1, 0])); }
     k.at(0, 0, 0, 0.6, () => { for (const s of [-1, 1]) for (const x of [-0.27, 0.27]) k.of('beam').vary(INK.oak, 0.08).at(x, 0, 0, PI / 2, () => k.cut([[-s * 0.42, 0.24], [-s * 1.12, 0.24], [-s * 1.12, 0.42], [-s * 0.98, 0.66], [-s * 0.86, 0.6], [-s * 0.62, 0.36]], -0.09, 0.18, { c: 0.028, back: true })); });
     for (let i = 0; i < 8; i++) { const a = i * PI / 4 + 0.98; k.of('block').vary(INK.pale, 0.05).turn(sin(a) * 1.82, 0.1, cos(a) * 1.82, [[0.1, 0], [0.085, 0.05], [0.07, 0.24], [0.1, 0.29], [0.1, 0.34]], 6, { hard: 0.6 }); k.of('gold', INK.gold).turn(sin(a) * 1.82, 0.43, cos(a) * 1.82, [[0.05, 0], [0.09, 0.06], [0.06, 0.14], [0, 0.17]], 6); }
@@ -283,7 +283,7 @@ export class Town {
     const still = this.still = new Fixed();
     // What fadeFor() in world.js thins out: the box to test, the outline that shows instead, and the house on its own.
     this.fade = HOUSES.map((spec, i) => { const b = new Builder(), f = house(b, ...spec, i); f.piece = still.add(b); scene.add(f.edges); return f; });
-    still.add(rest(new Builder())); const land = new Builder(); new Kit(land).of('wild', 0x2c5560).flat([-350, -0.06, 150], [350, -0.06, 150], [350, -0.06, -270], [-350, -0.06, -270], [0, 1, 0]); still.add(land, { casts: false });      // the land all round
+    still.add(rest(new Builder())); const land = new Builder(); new Kit(land).of('wild', 0x2f5a45).flat([-350, -0.06, 150], [350, -0.06, 150], [350, -0.06, -270], [-350, -0.06, -270], [0, 1, 0]); still.add(land, { casts: false });      // the land all round
     trim(still.build(scene, 'town', paint));
     this.fade.forEach((f, i) => { const mat = town(), m = f.ghost = new T.Mesh(still.piece(f.piece), mat); f.mats = [mat]; m.name = `house ${i}, see-through`; m.receiveShadow = true; m.visible = false; scene.add(m); });
     this.banners = banners(); this.textures = [this.banners.material.map]; scene.add(this.banners);
