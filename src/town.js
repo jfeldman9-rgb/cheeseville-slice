@@ -387,8 +387,6 @@ export class Town {
     // The two sides of town, with the houses, are columns of their own: whoever walks up Main Street does not pay for the gardens behind them. The land shows in every picture.
     trim(still.build(scene, 'town', paint)); inSight(still, [...this.fade.map(f => [f.piece, 0]), [others + 1, -1], [others, 1]], { edges: [-8, 8], above: !Kit.rich });
     this.fade.forEach((f, i) => { const mat = town(), m = f.ghost = new T.Mesh(still.piece(f.piece), mat); f.mats = [mat]; m.name = `house ${i}, see-through`; m.receiveShadow = true; m.visible = false; scene.add(m); });
-    // The moon is painted after everything solid, and used to be painted over it: nothing stood in front of it until the clock did. It is far away, so let it lose.
-    const moon = scene.getObjectByName('moon'); if (moon) moon.material.depthTest = true;
     this.banners = banners(); this.textures = [this.banners.material.map]; scene.add(this.banners);
   }
 }

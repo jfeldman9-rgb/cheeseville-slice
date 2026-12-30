@@ -6,7 +6,7 @@ import { hour } from './paint.js';
 import { LIGHT } from './light.js';
 import { AIR } from './sky.js';
 
-const { min, max, sin, cos, PI } = Math, ray = new T.Vector3();
+const { min, max, sin, cos, floor, PI } = Math, ray = new T.Vector3();
 const HOURS = Object.keys(AIR);
 // A colour of the hour from AIR. morning: 0 to 1, how far the day has taken over.
 function airOf(out, key, morning) {
@@ -36,8 +36,9 @@ ${NOISE}
 void main() {
   vec3 d = normalize(vP); float up = max(d.y, 0.), m = max(dot(d, uMoonAt), 0.), north = .5 - .5 * d.z / max(length(d.xz), .001);
   vec3 c = mix(uLow, uTop, 1. - exp(-up * 4.6)); c = mix(c, uTop * .55, smoothstep(.45, 1., up));
-  // The air round the moon is lit: a tight glow, a wide one, and a faint ring of ice far out.
-  float ring = m - .9816; c += uGlow * (exp((m - 1.) * 420.) * .8 + exp((m - 1.) * 40.) * .34 + exp((m - 1.) * 7.) * .13 + exp(-ring * ring * 90000.) * .035) * (1. - .7 * uDawn);
+  // The air round the moon is lit: a tight glow, a wide one, then a halo in the thin ice up there: a pale disc with a rusty rim, and a blue ring further out.
+  float a = acos(min(m, 1.)) * 57.3, r1 = (a - 7.6) / 1.15, r2 = (a - 12.4) / .8; c += uGlow * (exp((m - 1.) * 420.) * .8 + exp((m - 1.) * 40.) * .3 + exp((m - 1.) * 7.) * .13) * (1. - .7 * uDawn);
+  c += uGlow / (1. + uGlow.r * 5.) * ((1. - smoothstep(5.4, 8.4, a)) * .15 + vec3(2., .9, .4) * exp(-r1 * r1) * .16 + vec3(.62, .95, 1.2) * (exp(-r2 * r2) * .1 + (1. - smoothstep(11.2, 13.8, a)) * .05)) * (1. - uDawn);
   // First light climbs from behind the northern mountains.
   c += uGlow * (.18 + uDawn) * exp(-up * 11.) * north * north * .55;
   // The river of stars, from east to west overhead.
@@ -60,29 +61,34 @@ void main() {
   gl_FragColor = vec4(c, disc * uFade);
   ${DONE}
 }`;
-// Rock and snow. Facets are lit from the side, as a painter would do it; the foot of every range stands in mist.
-const ROCKS = `varying vec3 vP, vK, vN; uniform vec3 uTop, uLow, uGlow, uCloud, uHaze, uMist, uMoonAt; uniform float uDawn;
+// Rock, snow, and the firs at the foot of them. The moon lights the ranges as a painter would have it: from a spot in front of them, so that every flank that looks
+// toward the moon shines and every other one is blue. Each range further off is paler and flatter, and all of them stand in mist.
+const ROCKS = `varying vec3 vP, vK, vN; varying float vF; uniform vec3 uTop, uLow, uGlow, uCloud, uHaze, uMist, uMoonAt; uniform float uDawn;
 ${NOISE}
-float rocks(vec2 s, float w) { return mix(texture2D(tGrain, vP.xy * s + vK.y).r, texture2D(tGrain, vP.zy * s + vK.y * 3.).r, w); }
 // Big smooth lumps, worked out rather than read: a stretched picture shows its squares as soon as light falls across it.
-float bit(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
-float lumps(vec3 p) {
-  vec3 i = floor(p), f = p - i, e = vec3(1., 0., 0.); f = f * f * f * (f * (f * 6. - 15.) + 10.);
-  vec4 a = mix(vec4(bit(i), bit(i + e), bit(i + e.yxy), bit(i + e.xxy)), vec4(bit(i + e.yyx), bit(i + e.xyx), bit(i + e.yxx), bit(i + 1.)), f.z); vec2 b = mix(a.xy, a.zw, f.y); return mix(b.x, b.y, f.x);
-}
+float bit(vec2 p) { vec3 q = fract(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float lumps(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * f * (f * (f * 6. - 15.) + 10.); return mix(mix(bit(i), bit(i + vec2(1., 0.)), f.x), mix(bit(i + vec2(0., 1.)), bit(i + 1.), f.x), f.y); }
 void main() {
-  vec3 sx = dFdx(vP), sy = dFdy(vP), side = normalize(vec3(-vP.z, 0., vP.x)), n = cross(sx, sy); n = normalize(n); n = normalize(n + normalize(vN) * 1.1);
-  // Gullies run down the slope and ledges break them up. They tilt the light too, or the big facets would look like folded paper.
-  float w = smoothstep(.3, .7, abs(n.x) / (abs(n.x) + abs(n.z) + .001)), streak = lumps(vP * vec3(.17, .06, .17) + 200. + vK.y * 40.), fine = rocks(vec2(.12, .045), w), slope = n.y;
-  float h = (1. - abs(streak * 2. - 1.)) * 4.2 + (1. - abs(fine * 2. - 1.)) * 1.5; vec3 r1 = cross(sy, n), r2 = cross(n, sx); float det = dot(sx, r1);
-  n = normalize(abs(det) * n - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2) * .8);
-  float lit = clamp(dot(n, normalize(side * -.75 + vec3(0., .55, 0.) - normalize(vec3(vP.x, 0., vP.z)) * .3)) * 1.25 + .12, 0., 1.);
-  float snow = smoothstep(-.035, .05, vK.x - .56 + (streak - .5) * .4 + (fine - .5) * .42 + (slope - .4) * .2), far_ = vK.z;
-  vec3 pale = uMist * 2.1 + uCloud * .3, rock = mix(uLow * .24 + uTop * .55, uHaze + uMist * .32, lit) * (.72 + .5 * fine), ice = mix(uLow * .3 + uMist * .62 + uTop * .6, pale, lit);
-  vec3 c = mix(rock, ice, snow), air = mix(uLow, uHaze, .35);
-  c = mix(c, air, clamp(.18 + .34 * far_ + .8 * exp(-max(vP.y, 0.) * .13), 0., 1.));
-  // Low banks drift in front of them.
-  float bank = puffs(vec2(atan(vP.x, -vP.z) * 9., vP.y * .16 + far_ * 3.)); c = mix(c, air + uMist * .3, smoothstep(.45, .7, bank) * exp(-max(vP.y - 1., 0.) * .17) * .75);
+  float up = vK.x, far_ = vK.z, y = max(vP.y, 0.), round_ = atan(vP.x, -vP.z); vec3 way = normalize(vP - cameraPosition), air = mix(uLow, uHaze, .35), c; float by = exp((dot(way, uMoonAt) - 1.) * 26.) * (1. - .6 * uDawn), slow = puffs(vec2(round_ * 7., y * .05 + far_ * 3.));
+  vec3 veil = air * 1.12 + uMist * .15 + uGlow * by * .3;
+  if (far_ > 2.5) {
+    // A fir is one flat shape. Its rim toward the moon catches a little light, its foot is lost in the mist.
+    float deep = far_ - 3., side = vF * sign(uMoonAt.x / max(-uMoonAt.z, .1) - vP.x / max(-vP.z, .1) + .001);
+    c = uTop * .5 + uLow * vec3(.1, .13, .15) + uMist * vec3(.05, .075, .07) * smoothstep(.1, 1., side) * (.4 + up); c = mix(c, veil, clamp(.06 + .5 * deep + (.55 + .45 * slow) * exp(-y * .34), 0., 1.));
+  } else {
+    vec3 n = cross(dFdx(vP), dFdy(vP)); n = normalize(n); n *= dot(n, way) > 0. ? -1. : 1.; n = normalize(n + normalize(vN) * 1.2);
+    // Ribs and gullies run down from the summit and spread as they go. They tilt the light, or the big facets would look like folded paper.
+    vec2 q = vec2(vF * 5.6, y * .075 + vK.y * 60.); float big = lumps(q), open_ = smoothstep(.02, .4, 1. - up), sharp = 1. - far_ * .55; vec2 s = vec2(vF * 13. + big * 2.4, y * .19 + vK.y * 90.); float small = lumps(s), fine = lumps(vec2(vF * 31. + small * 2., y * .5 + vK.y * 30.));
+    vec3 along = normalize(vec3(-n.z, 0., n.x)); n = normalize(n - along * ((lumps(q + vec2(.3, 0.)) - big) * 1.7 * (.4 + .6 * open_) + (lumps(s + vec2(.3, 0.)) - small) * 1.25 * open_) * sharp);
+    vec2 to = normalize(uMoonAt.xz); vec3 light = normalize(vec3(to.x * 58., 74., to.y * 58.) - vP); float d = dot(n, light), lit = smoothstep(.12, .98, d);
+    // Snow holds on in the gullies and wherever it is not too steep. What the wind has cleared is dark rock with a pale edge.
+    float hold = up - .53 + (big - .5) * .5 + ((small - .5) * .42 + (fine - .5) * .22) * open_ + (n.y - .5) * .75, snow = smoothstep(-.025, .04, hold), dust_ = smoothstep(-.3, .1, hold) * .26;
+    vec3 rock = mix(uLow * .13 + uTop * .6, uHaze * .8 + uMist * .15, lit) * (.62 + .5 * small + .26 * fine), ice = mix(uLow * .42 + uHaze * .55 + uTop * .6, uMist * 1.22 + uCloud * .3, lit * (.8 + .34 * big)); ice *= .8 + .32 * smoothstep(.3, 1., up);
+    c = mix(rock, ice, max(snow, dust_ * lit)); c = mix(c, veil * (.8 + .5 * lit * up), clamp(far_ * 1.05, 0., .86));
+    // The valleys are full of mist, deeper before every range that stands further off; and thin banks of cloud lie across the slopes.
+    float foot = exp(-max(y - 1.5 - 9. * slow * (.5 + far_), 0.) * mix(.2, .11, min(far_, 1.))), at = (y - 11. - 9. * far_ - 5. * sin(round_ * 5. + vK.y * 6.)) / 4.5, bank = smoothstep(.46, .66, puffs(vec2(round_ * 5. + vK.y * 3., y * .13))) * exp(-at * at) * .55;
+    c = mix(c, veil, clamp(foot * .96 + bank, 0., 1.)); c += uGlow * by * (.05 + .1 * far_);
+  }
   gl_FragColor = vec4(c, 1.);
   ${DONE}
 }`;
@@ -103,26 +109,46 @@ void main() {
 }`;
 const VERT = 'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }';
 
-// Mountains: spires with ridges. [degrees from north, metres away, height, half-width, how many ridges]. The gap in the middle is the pass, and the moon stands in it.
-const PEAKS = [
-  [-10.5, 96, 27, 17, 7], [11.5, 98, 29, 18, 6], [-19, 108, 36, 24, 8], [21, 110, 34, 23, 7], [-30, 92, 24, 18, 6], [32, 95, 27, 20, 7], [-41, 112, 40, 27, 8], [44, 108, 37, 25, 7], [-55, 98, 29, 22, 6], [58, 100, 31, 23, 7], [-70, 110, 35, 27, 7], [74, 108, 33, 26, 8],
-  [-3.5, 124, 13, 17, 6], [5, 128, 12, 18, 7], [-14.5, 134, 40, 27, 7], [16, 138, 42, 28, 8], [-25, 138, 44, 30, 7], [27.5, 134, 41, 28, 6], [-36, 140, 46, 31, 8], [38.5, 138, 45, 30, 7], [-49, 136, 42, 31, 7], [51, 140, 46, 31, 6], [-63, 138, 44, 32, 7], [66, 136, 42, 31, 8],
-  ...Array.from({ length: 15 }, (_, i) => [88 + i * 13.2, 106 + (i * 37) % 26, 25 + (i * 17) % 17, 25 + (i * 7) % 8, 6 + i % 3]),
+// The Gate mountains. Nobody ever gets behind them, so a massif is only the face it turns to the town: ribs that run down from the summit, gullies between them, and
+// two crests that go off to the left and the right, one long and one steep, with horns and shoulders on them. Those make the skyline.
+// [degrees from north, metres away, height, half-width, ribs, rows]. The low one in the middle is the pass, and the title shows the moon in it.
+const HILLS = [
+  [-10, 108, 18, 18, 4, 9], [12.6, 104, 27, 19, 4, 11], [-21, 98, 25, 23, 4, 10], [22.5, 100, 23, 21, 4, 9], [-34, 106, 37, 31, 5, 12], [35, 108, 35, 30, 5, 12], [-48, 98, 27, 25, 4, 9], [49, 100, 28, 26, 4, 9], [-63, 108, 37, 31, 5, 10], [64, 106, 34, 30, 5, 10],
+  [-3.6, 128, 10, 19, 3, 6], [5, 132, 10.5, 18, 3, 6], [-15.5, 146, 35, 30, 4, 11], [16.5, 148, 33, 29, 4, 11], [-26.5, 152, 45, 33, 5, 12], [27.5, 150, 44, 33, 5, 12], [-42, 148, 41, 33, 4, 10], [42, 150, 45, 35, 4, 10], [-55, 150, 46, 36, 4, 9], [56, 146, 41, 34, 4, 9], [-71, 146, 43, 36, 4, 7], [72, 148, 44, 36, 4, 7],
+  ...Array.from({ length: 11 }, (_, i) => [88 + i * 18.4, 108 + (i * 37) % 34, 27 + (i * 17) % 15, 32 + (i * 7) % 7, 3, 5]),
 ];
+const toss = (a, b) => { const v = sin(a * 127.1 + b * 311.7) * 43758.5453; return v - floor(v); };
 function range() {
-  const pos = [], kind = [], idx = [], rnd = (a, b) => { const v = sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); }, RINGS = 6, SIDES = 22;
-  PEAKS.forEach(([deg, r, h, w, ridges], i) => {
-    const a = deg * PI / 180, x = sin(a) * r, z = -cos(a) * r, first = pos.length / 3, turn = rnd(i, 1) * 6.28, far = (r - 90) / 50;
-    for (let j = 0; j < RINGS; j++) for (let k = 0; k < SIDES; k++) {
-      // Down from the summit the slope eases, and the ridges stand further out than the gullies between them.
-      const f = (j + 0.72 * (j > 0 ? rnd(i * 31 + k, j) - 0.5 : 0) * 0.5) / (RINGS - 1), an = k / SIDES * PI * 2 + turn, ridge = 1 - Math.abs(sin(an * ridges / 2 + rnd(i, 2) * 3)), out = w * f ** 1.22 * (0.72 + 0.5 * ridge * (0.35 + f)) * (1 + 0.22 * (rnd(i * 17 + k, j + 5) - 0.5));
-      const drop = 1 - f + (j ? 0.1 * (rnd(i * 13 + k, j + 9) - 0.5) + 0.07 * ridge * (1 - f) : 0), y = h * drop - 1.2;
-      pos.push(x + sin(an) * out, y, z + cos(an) * out); kind.push(max(0, min(1, drop)) * 0.5, rnd(i, 7), far * 0.5);
-      if (j) { const n = (k + 1) % SIDES, p = first + (j - 1) * SIDES, q = first + j * SIDES; idx.push(p + k, q + k, q + n, p + k, q + n, p + n); }
+  // `color` holds how far up a corner is, a number of its mountain, and how far off that stands: 0 to 1, and 3 to 4 for a fir. None of the first goes over a half: view.js takes anything redder for the snow caps
+  // of an older range. `fall` counts round the summit, so that ribs and gullies can follow the slope; on a fir it goes from -1 on the left to 1 on the right.
+  const pos = [], kind = [], fall = [], idx = [], put = (x, y, z, up, own, far, f) => { pos.push(x, y, z); kind.push(max(0, min(1, up)) * 0.5, own, far * 0.5); fall.push(f); return pos.length / 3 - 1; };
+  HILLS.forEach(([deg, r, h, w, ribs, rows], i) => {
+    const a = deg * PI / 180, rx = cos(a), rz = sin(a), cx = rz * r, cz = -rx * r, K = rows > 7 ? 4 : 2, cols = (ribs - 1) * K, first = pos.length / 3, far = r < 120 ? (r - 96) / 200 : 0.52 + (r - 126) / 200, steep = toss(i, 3) < 0.5 ? -1 : 1, lean = (toss(i, 4) - 0.5) * 0.3 * w;
+    // Every rib has a length, a sag and two horns of its own.
+    const rib = Array.from({ length: ribs }, (_, k) => { const end = k === 0 || k === ribs - 1, t = n => toss(i * 7 + k, n); return { long: end ? ((k === 0) === (steep < 0) ? 0.86 + 0.16 * t(1) : 1.26 + 0.3 * t(1)) : 0.72 + 0.4 * t(1), sag: 0.95 + 0.5 * t(2), horns: [[0.2 + 0.14 * t(3), 0.05 + 0.1 * t(4), 0.1], [0.46 + 0.2 * t(5), 0.05 + 0.11 * t(6), 0.13]], bend: (t(7) - 0.5) * 0.5 }; });
+    for (let j = 0; j <= rows; j++) for (let c = 0; c <= cols; c++) {
+      const q = c / K, k = min(ribs - 2, floor(q)), t = q - k, A = rib[k], B = rib[k + 1], mix = n => A[n] + (B[n] - A[n]) * t, crest = 1 - Math.abs(sin(t * PI)) ** 0.8, f = j / rows, own = t < 0.5 ? A : B, edge = c === 0 || c === cols;
+      let y = (1 - f) ** mix('sag') * (1 - 0.24 * (1 - crest) * sin(min(1, f * 1.4) * PI)); for (const [at, tall, wide] of own.horns) y += tall * crest * max(0, 1 - Math.abs(f - at) / wide); if (j && j < rows) y += (toss(i * 91 + c, j) - 0.5) * (edge ? 0.055 : 0.04);
+      const an = (q / (ribs - 1) - 0.5) * 3.5 + mix('bend') * f + (j && !edge ? (toss(i * 53 + c, j + 40) - 0.5) * 0.12 : 0), out = w * f ** (0.9 + 0.25 * crest) * mix('long') * (0.86 + 0.24 * crest), side = sin(an) * out + lean * (1 - f), fore = max(-0.2, cos(an)) * out * 0.8;
+      put(cx + rx * side - rz * fore, h * y - 1.2, cz + rz * side + rx * fore, y, toss(i, 7), far, an);
+      if (j && c) { const p = first + (j - 1) * (cols + 1) + c, q2 = p + cols + 1; if (j > 1) idx.push(p - 1, q2, p); idx.push(p - 1, q2 - 1, q2); }
     }
   });
-  // `color` holds how far up the mountain a corner is, a number of its own, and how far off it stands. None of it goes over a half: view.js takes anything redder for the snow caps of an older range.
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new T.Float32BufferAttribute(kind, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  // Behind all of them the main chain: one long ragged line, too far off to show more than its shape.
+  let last = -1; for (let k = 0, deg = -180; deg < 180.01; k++, deg += Math.abs(deg + 0.5) < 62 ? 1.15 : 4) {
+    const a = deg * PI / 180, wave = 0.5 + 0.5 * sin(deg * 0.19 + 1.3), tooth = 1 - Math.abs((deg / 7.3 + 40.35) % 1 * 2 - 1), small = 1 - Math.abs((deg / 2.9 + 40.7) % 1 * 2 - 1), pass = 1 - Math.exp(-(((deg - 0.8) / 7) ** 2)), y = 9 + pass * (17 + 15 * wave + 15 * tooth ** 1.3 + 5 * small + 5 * (toss(k, 1) - 0.5)), R = 226 + 8 * toss(k, 2);
+    const p = put(sin(a) * R, y, -cos(a) * R, 0.86, 0.3, 1.02, deg * 0.4); put(sin(a) * (R - 9), y * 0.55, -cos(a) * (R - 9), 0.5, 0.3, 1.02, deg * 0.4 + 0.3 * toss(k, 3)); put(sin(a) * (R - 22), -1.2, -cos(a) * (R - 22), 0, 0.3, 1.02, deg * 0.4); if (last >= 0) for (const e of [0, 1]) idx.push(last + e, last + e + 1, p + e + 1, last + e, p + e + 1, p + e); last = p;
+  }
+  // Firs, black against the mist, in a ragged belt outside the walls. Where the road goes out they stand back, and close in again behind it.
+  for (let i = 0; i < 300; i++) {
+    const t = n => toss(i + 700, n), deg = i < 240 ? -82 + (i * 0.61803 % 1) * 164 : 82 + (i * 0.61803 % 1) * 196, a = deg * PI / 180, thick = 0.5 + 0.5 * sin(deg * 0.31 + 0.6) * sin(deg * 0.13 + 2), r = 41 + 27 * t(1), x = sin(a) * r, z = -cos(a) * r; if (t(2) > 0.22 + 0.95 * thick || z < 0 && Math.abs(x) < 7.5 && r < 61) continue;
+    const h = (Math.abs(x) < 7.5 && z < 0 ? 5 : 5.8 + 2.6 * thick) + 3.6 * t(3) ** 2, w = h * (0.17 + 0.05 * t(4)), far = 3 + (r - 41) / 27 * 0.8, tiers = 5, rx = cos(a), rz = sin(a), at = (u, y) => put(x + rx * u, y, z + rz * u, y / h, t(7), far, u / w), tilt = (t(5) - 0.5) * 0.5;
+    for (let k = 0; k < tiers; k++) {
+      // One tier of branches: a point, and two arms that droop below the notch between them.
+      const f = k / tiers, y0 = h * (0.1 + 0.9 * f ** 0.92), y1 = h * min(1, 0.1 + 0.9 * ((k + 1.75) / tiers) ** 0.92), wide = w * (1 - f) ** 0.82 + 0.1, L = wide * (0.8 + 0.4 * toss(i, k + 20)), R = wide * (0.8 + 0.4 * toss(i, k + 30)), lean = tilt * f, top = at(lean + tilt * 0.2, y1), mid = at(lean, y0 + 0.05 * h), l = at(lean - L, y0 - 0.035 * h * toss(i, k + 40)), q = at(lean + R, y0 - 0.035 * h * toss(i, k + 50)); idx.push(top, l, mid, top, mid, q);
+    }
+  }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new T.Float32BufferAttribute(kind, 3)); g.setAttribute('fall', new T.Float32BufferAttribute(fall, 1)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 
 export class Backdrop {
@@ -135,17 +161,17 @@ export class Backdrop {
     // Stars: most are faint, a few are bright, and they twinkle, more so near the horizon.
     const st = [], sk = []; for (let i = 0; i < 620; i++) { const a = i * 2.39996, y = 0.05 + 0.93 * ((i * 0.61803 + 0.13) % 1) ** 1.5, r = Math.sqrt(1 - y * y), s = (i * 0.7549 + 0.3) % 1; st.push(sin(a) * r * 300, y * 300, -cos(a) * r * 300); sk.push(0.8 + 2.3 * s ** 7, 0.22 + 0.78 * s ** 3, i % 7 / 7); }
     const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.Float32BufferAttribute(st, 3)); sg.setAttribute('star', new T.Float32BufferAttribute(sk, 3));
-    this.stars = add('stars', new T.Points(sg, new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, fog: false, blending: T.AdditiveBlending, uniforms: { uTime, uFade: u.uFade, uSharp: this.sharp = { value: 1 } },
+    this.stars = add('stars', new T.Points(sg, new T.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending, uniforms: { uTime, uFade: u.uFade, uSharp: this.sharp = { value: 1 } },
       vertexShader: `attribute vec3 star; varying vec4 vC; uniform float uTime, uFade, uSharp; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_PointSize = max(1.6, star.x * 1.7) * uSharp;
         float low = 1. - smoothstep(20., 150., position.y), tw = 1. - (.25 + .45 * low) * (.5 + .5 * sin(uTime * (1.7 + star.z * 3.) + star.z * 40.)); vC = vec4(mix(vec3(1., .86, .66), vec3(.7, .82, 1.), star.z), star.y * tw * uFade * smoothstep(12., 55., position.y)); }`,
       fragmentShader: `varying vec4 vC; void main() { float r = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(vC.rgb * 1.5, vC.a * (1. - smoothstep(.2, 1., r)));
         ${DONE}
       }` })), -3); this.stars.intersectsFrustum = skyward;
-    // The moon turns its face to the gate. `color` is a real colour on the material, because view.js brightens it like any other lamp.
-    const mm = new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, fog: false, vertexShader: 'varying vec2 vQ; void main() { vQ = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: MOONLIT, uniforms: { tGrain, uTime, uFade: this.moonFade = { value: 1 }, uColor: { value: null } } });
+    // The moon turns its face to the gate. Wherever view.js hangs it, it is as deep as a picture goes, so that every ridge, roof and tower stands in front of it. `color` is a real colour on the material, because view.js brightens it like any other lamp.
+    const mm = new T.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, vertexShader: 'varying vec2 vQ; void main() { vQ = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position.z = gl_Position.w * .99999; }', fragmentShader: MOONLIT, uniforms: { tGrain, uTime, uFade: this.moonFade = { value: 1 }, uColor: { value: null } } });
     mm.color = mm.uniforms.uColor.value = new T.Color(0.5, 0.43, 0.3); const moon = new T.Mesh(new T.PlaneGeometry(2, 2), mm); moon.position.copy(MOON); moon.scale.setScalar(MOON_R); this.moonDisc = add('moon', moon, -3); moon.updateMatrixWorld();
     boxed(moon, [new T.Box3().setFromObject(moon)]);
-    this.far = add('mountains', new T.Mesh(range(), paint(ROCKS, { side: T.DoubleSide, vertexShader: 'attribute vec3 color; varying vec3 vP, vK, vN; void main() { vP = position; vN = normal; vK = color * vec3(2., 1., 2.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }' })), -1); this.far.intersectsFrustum = skyward;
+    this.far = add('mountains', new T.Mesh(range(), paint(ROCKS, { side: T.DoubleSide, vertexShader: 'attribute vec3 color; attribute float fall; varying vec3 vP, vK, vN; varying float vF; void main() { vP = position; vN = normal; vF = fall; vK = color * vec3(2., 1., 2.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }' })), -1); this.far.intersectsFrustum = skyward;
     // One big flat picture under the town, a hand above the bare land in town.js. It is drawn wherever the walls end, so no view ever looks into nothing.
     boxed(this.field = add('meadow', new T.Mesh(new T.PlaneGeometry(300, 300).rotateX(-PI / 2).translate(0, -0.03, 0), paint(FIELD)), 1), [block(-150, 150, -1, 0, -150, -18.8), block(-150, 150, -1, 0, 22, 150), block(-150, -17.9, -1, 0, -19, 22.2), block(17.9, 150, -1, 0, -19, 22.2)]);
   }
