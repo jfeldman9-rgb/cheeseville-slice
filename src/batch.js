@@ -115,6 +115,8 @@ export class Medley {
 const PLAIN = [0, 0, 0, 255];        // the `look` of a shape that has none: plain, rough and open to the sky
 
 // Everyone who has something to draw joins the stage and gets a draw(stage) call for every picture. There they put() their shapes into a Medley.
+// It makes ready for one picture at a time. A picture drawn from inside another (a mirror in some mesh's onBeforeRender, say) would change what the
+// outer one shows, so draw such a picture first and then the main one.
 const stages = new WeakMap();
 export class Stage {
   static of(scene) { let s = stages.get(scene); if (!s) stages.set(scene, s = new Stage(scene)); return s; }
@@ -136,6 +138,8 @@ export class Stage {
     for (let r = 0; r < 3; r++) { d[o++] = e[r]; d[o++] = e[r + 4]; d[o++] = e[r + 8]; d[o++] = e[r + 12]; }
     d[o++] = tint.r; d[o++] = tint.g; d[o++] = tint.b; d[o] = shaded ? 1 : 0;
   }
+  // Graphics memory all of this takes, in bytes.
+  bytes() { return this.medleys.reduce((n, m) => n + m.data.byteLength, this.data.byteLength); }
   // Can the camera see any of this ball? For use in draw().
   sees(x, y, z, r) { ball.center.set(x, y, z); ball.radius = r; return this.eye.intersectsSphere(ball); }
   ready(camera) {
