@@ -1,49 +1,89 @@
 // People and cats: fur, cloth, gold, eyes and helmets, shaped by the moon on one side and lanterns on the other.
 // They are lit apart from the town, a little kinder, so they always read against the street.
+//
+// One shader for the sculpted characters and for finished models. A sculpted one says what each corner is made of in `look`; a model brings maps
+// instead: colour, and one packed picture with openness in red, roughness in green and metal in blue, on whichever UV set the file says, and
+// a normal map if it has one. Smoothness is also how this shader knows a surface: up to 0.2 is fur, about 0.44 is cloth, above 0.6 is polished,
+// and exactly 0.51 is a cape that hangs loose.
 import * as T from 'three';
 import { material } from './light.js';
 import { RIM, LAMP_ON } from './sky.js';
 
-// An instance colour above 1 means "just hit": it flashes white.
-const VERTEX = 'varying float vHit;';
-const TINT = `vHit = 0.;
+// An instance colour above 1 means "just hit": it flashes white. A model on its own is told through uHit.
+const VERTEX = 'varying float vHit; uniform float uTime, uHit;';
+const TINT = `vHit = uHit;
   #ifdef USE_INSTANCING_COLOR
     vHit = clamp(instanceColor.r - 1., 0., 1.); vColor.rgb = color * min(instanceColor.rgb, vec3(1.));
+  #endif
+  #ifdef position
+    // Only batch.js lets a corner be moved. Loose cloth stirs more the further it is from the neck, in and out from the body.
+    float loose = step(.495, look.z) * step(look.z, .525), hang = clamp(-position.y * 1.9, 0., 1.), gust = uTime * 3.3 + instanceMatrix[3].x * 1.9 + instanceMatrix[3].z * 1.3;
+    bPosition += normalize(vec3(position.x, 0., position.z - .121)) * (loose * hang * hang * (.028 * sin(gust + position.x * 8.) + .014 * sin(gust * 2.1 - position.y * 13. + position.x * 5.)));
   #endif`;
-const PARS = 'varying float vHit; uniform vec3 uRim, uOn; uniform float uHero, uLift;\n';
+const PARS = `varying float vHit; uniform vec3 uRim, uOn; uniform float uHero, uLift, uGrain;
+#ifdef USE_ROUGHNESSMAP
+  uniform sampler2D roughnessMap;
+#endif
+#ifdef USE_NORMALMAP
+  uniform sampler2D normalMap; uniform vec2 normalScale;
+  // Lean a normal the way the map says. The map's own axes come from how the picture runs across the screen, so a model needs no tangents.
+  vec3 leaned(vec3 n, vec3 p, vec2 uv, vec3 m) {
+    vec3 a = cross(dFdy(p), n), b = cross(n, dFdx(p)); vec2 s = dFdx(uv), t = dFdy(uv); vec3 x = a * s.x + b * t.x, y = a * s.y + b * t.y; float k = max(dot(x, x), dot(y, y));
+    return k > 0. ? normalize((x * m.x + y * m.y) * inversesqrt(k) + n * m.z) : n;
+  }
+#endif
+`;
 const BODY = `
   #include <map_fragment>
   #include <color_fragment>
-  vec3 alb = diffuseColor.rgb, n = normalize(vWN), v = normalize(cameraPosition - vWP), l = uMoonDir; float me = vLook.y, sm = vLook.z, k = morning(vWP), open_;
+  vec3 alb = diffuseColor.rgb, n = normalize(vWN), v = normalize(cameraPosition - vWP), l = uMoonDir; float me = vLook.y, sm = vLook.z, ao = vLook.w, k = morning(vWP), open_;
   #ifdef DOUBLE_SIDED
     n *= gl_FrontFacing ? 1. : -1.;
   #endif
-  // Fur and cloth are never quite smooth.
-  float soft_ = (1. - me) * (1. - smoothstep(.45, .6, sm)), fur = soft_ * (1. - smoothstep(.2, .4, sm)), fuzz = texture2D(tGrain, vec2(vLP.x + vLP.z * .7, vLP.y * .5) * 2.6).g - .5, strand = texture2D(tGrain, vec2(vLP.y * .9 + .2, (vLP.x + vLP.z) * 3.1)).b - .5;
-  n = normalize(n + (vec3(fuzz, strand * .6, -fuzz) * .5 * fur)); alb *= 1. + (fuzz * .45 + strand * .4) * fur;
-  float nv = max(dot(n, v), .02), nl = dot(n, l), sh = mix(.42, 1., townShadow()), up = n.y * .5 + .5, feet = .5 + .5 * smoothstep(-.05, .6, vWP.y), rough = max(.14, 1. - sm);
+  #ifdef USE_ROUGHNESSMAP
+    vec4 orm = texture2D(roughnessMap, vRoughnessMapUv); ao *= orm.r; sm = 1. - orm.g; me = orm.b;
+  #endif
+  #ifdef USE_NORMALMAP
+    vec3 dent = texture2D(normalMap, vNormalMapUv).xyz * 2. - 1.; n = leaned(n, vWP, vNormalMapUv, vec3(dent.xy * normalScale, dent.z));
+  #endif
+  // Fur is drawn in strands that run down the body, cloth has a faint weave, and both are never quite smooth.
+  vec3 at = vLP * uGrain; float soft_ = (1. - me) * (1. - smoothstep(.55, .7, sm)), fur = (1. - me) * (1. - smoothstep(.18, .32, sm)), cloth = soft_ - fur, fuzz = texture2D(tGrain, vec2(at.x + at.z * .7, at.y * .5) * 2.4).g - .5, strand = texture2D(tGrain, vec2(at.y * .8 + .2, (at.x + at.z) * 2.6)).b - .5;
+  n = normalize(n + vec3(strand * .7 + fuzz * .2, fuzz * .2, -strand * .5) * .24 * fur); alb *= 1. + (strand * .26 + fuzz * .1) * fur;
+  // One shadow for everything: the town's, everyone else's, and what her own head throws on her cape.
+  float both = moonlight(), sh = mix(.36, 1., both), nv = max(dot(n, v), .02), nl = dot(n, l), up = n.y * .5 + .5, shut = ao * mix(.42, 1., smoothstep(-.02, .5, vWP.y)), rough = max(.14, 1. - sm);
   vec4 lamp = lantern(vWP, vec3(0.), open_); float lit = min(lamp.w, 1.1) * (1. - .75 * k), nk = dot(n, lamp.xyz);
   // Cats and Poms get more of the night's light than Bella, so that they come out lighter than the street they run on, and she darker.
   float lift = mix(uLift, 1., k) * sqrt(stage(vWP.xz)); vec3 sky = mix(uFig, uFig2, k) * lift, moon = mix(uFigMoon, uFigMoon2, k) * lift, lampc = mix(uOn, vec3(1., .86, .7), .25);
-  vec3 key = moon * 1.75 * sh * clamp((nl + .3) / 1.3, 0., 1.), warmth = lampc * lit * clamp((nk + .25) / 1.25, 0., 1.) * 2.1 / (1. + 2.2 * lum(alb));
-  c = alb * (1. - me * .82) * (sky * mix(.26, .74, up) * feet + key + warmth + lampc * lit * .2);
-  // Red cloth and gold keep their colour in the dark.
-  c += alb * smoothstep(.25, .6, alb.r - alb.b) * (.1 + .12 * uHero) * (1. - .8 * smoothstep(.2, .6, alb.g)) * uRimK * soft_;
-  vec3 f0 = mix(vec3(.045), alb, me), h = normalize(l + v), hl = normalize(lamp.xyz + v);
-  vec3 glint = f0 * uShine * shine(max(dot(n, h), 0.), max(dot(l, h), 0.), rough) * max(nl, 0.) * sh * 1.4 + f0 * lampc * shine(max(dot(n, hl), 0.), max(dot(lamp.xyz, hl), 0.), rough) * max(nk, 0.) * lit * 2.6;
-  if (sm > .5) glint += mirror(reflect(-v, n), rough, .35 + .65 * min(1., lit)) * bend(f0, nv, sm) * feet * 1.25;
-  // Satin and fur light up where they turn away from you.
-  float away = 1. - nv; c += soft_ * away * away * away * (alb * 1.6 + .03) * (sky * up + moon * sh) * .75;
-  // The moon's edge, only on the moon's side and never underneath, and a warm one toward the nearest flame.
-  float edge = mix(pow(away, 2.8), smoothstep(.46, .8, away), .4 + .6 * uHero) * (.45 + .55 * open_), side = smoothstep(-.25, .5, dot(n, normalize(vec3(l.x * .9, .5, -.55)))) * smoothstep(-.7, .1, n.y);
-  c += mix(uRim, vec3(.72, .84, 1.), .5) * edge * side * uRimK * mix(1.3, 3.2, uHero) * (.5 + .5 * sh) * (1. - .6 * k);
-  c += lampc * edge * smoothstep(0., .7, nk) * lit * mix(.7, 1.3, uHero);
+  // Light creeps round soft things and stops short on hard ones, and turns to shade along a clear line.
+  float wrap = mix(.08, .3, soft_), day = clamp((nl + wrap) / (1. + wrap), 0., 1.); day = mix(day, day * day * (3. - 2. * day), .7);
+  vec3 body = alb * (1. - me * .84), key = moon * 2.35 * sh * day * mix(.6, 1., ao), fill = sky * mix(.15, .5, up) * shut, warm = lampc * lit * smoothstep(-.35, 1., nk) * 2.7 / (1. + 1.9 * lum(alb)) * mix(.5, 1., ao);
+  // The lit street throws lantern light back up under chins, arms and capes.
+  vec3 bounce = lampc * (.05 + .5 * lit) * (1. - up) * mix(.35, 1., ao); warm *= mix(1., .62, uHero * fur);
+  c = body * (key + fill + warm + bounce);
+  // Cloth keeps its colour in the dark.
+  c += alb * cloth * (.07 + .1 * uHero) * uRimK * ao;
+  vec3 f0 = mix(vec3(.045), alb, me), h = normalize(l + v), hl = normalize(lamp.xyz + v), t = normalize(vec3(.001, 1., 0.) - n * n.y);
+  // A band of moonlight lies across the strands, as on combed hair. Satin takes a broader one along its folds.
+  float lie = dot(normalize(t + n * (strand * .55 - .1)), h), comb = pow(max(0., 1. - lie * lie), 22.) * smoothstep(-.1, .55, nl) * sh * ao, gloss = pow(max(dot(n, h), 0.), 16.) * sh * ao;
+  c += (fur * comb * (alb * 1.5 + .05 * uHero) * 1.25 + cloth * gloss * (alb * 1.1 + .03)) * moon * 1.5;
+  float away = 1. - nv; c += soft_ * away * away * away * (alb * 1.5 + .02) * (sky * up + moon * sh) * shut;
+  vec3 glint = f0 * uShine * shine(max(dot(n, h), 0.), max(dot(l, h), 0.), rough) * max(nl, 0.) * sh * 1.5 + f0 * lampc * shine(max(dot(n, hl), 0.), max(dot(lamp.xyz, hl), 0.), rough) * max(nk, 0.) * lit * 2.8;
+  if (sm > .5) glint += mirror(reflect(-v, n), rough, .35 + .65 * min(1., lit)) * bend(f0, nv, sm) * mix(.3, 1., shut) * 1.35 * (1. - soft_);
+  // The moon's edge: thin, only on its own side, never underneath. On the other side a warm one toward the nearest flame, and what is left turns dark, so that nobody melts into the stones.
+  float edge = smoothstep(mix(.54, .58, uHero), mix(.78, .78, uHero), away) * (.4 + .6 * open_) * mix(.3, 1., ao), side = smoothstep(-.15, .5, dot(n, normalize(vec3(l.x * .9, .55, -.6)))) * smoothstep(-.6, .1, n.y), flame = smoothstep(.05, .7, nk) * lit;
+  c *= 1. - .5 * smoothstep(.45, .85, away) * (1. - side) * (1. - min(1., flame)) * soft_;
+  c += mix(uRim, vec3(.72, .84, 1.), .45) * edge * side * uRimK * mix(1.2, 2.3, uHero) * mix(.5, 1., both) * (1. - .6 * k);
+  c += lampc * edge * flame * mix(.9, 1.5, uHero);
   // Fur, cloth and bright edges stay under the glow, or they lay a haze over whoever wears them. Gold and steel may still glint.
-  c = below(c) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
-  c += alb * vLook.x * 1.4; c = mix(c, vec3(1.7), vHit * .92);`;
+  c = below(c + alb * vLook.x * 1.4) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
+  c = mix(c, vec3(1.7), vHit * .92);`;
 
-// name: bella, indy, pom, or any cat. rim: the moon's edge. on: what a lantern turns them.
-export function figure(name, o = {}) {
+const LIFT = { bella: 0.92, indy: 0.95, pom: 1.12, cat: 1.2 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };
+// Daisy's side is edged in violet. Friends keep the moon's own blue.
+const EDGE = { cat: 0xb06bff };
+// name: bella, indy, pom, or any cat. rim: the moon's edge. on: what a lantern turns them. grain: metres in one unit of a model's own corners.
+export function figure(name, { grain = 1, ...o } = {}) {
   const who = name === 'bella' || name === 'indy' || name === 'pom' ? name : 'cat';
-  return material('figure', { vertex: VERTEX, tint: TINT, pars: PARS, body: BODY, uniforms: { uRim: { value: new T.Color(RIM[who]) }, uOn: { value: new T.Color(LAMP_ON[who]) }, uHero: { value: who === 'bella' ? 1 : who === 'indy' ? 0.6 : 0 }, uLift: { value: who === 'cat' ? 1.5 : who === 'pom' ? 1.25 : 1 } } }, { vertexColors: true, ...o });
+  const uniforms = { uRim: { value: new T.Color(EDGE[who] ?? RIM[who]) }, uOn: { value: new T.Color(LAMP_ON[who]) }, uHero: { value: HERO[who] }, uLift: { value: LIFT[who] }, uHit: { value: 0 }, uGrain: { value: grain } };
+  const m = material('figure', { vertex: VERTEX, tint: TINT, pars: PARS, body: BODY, uniforms }, { vertexColors: true, ...o }); m.userData.uniforms = uniforms; return m;
 }
