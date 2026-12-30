@@ -46,9 +46,10 @@ const BODY = `
   #ifdef USE_NORMALMAP
     vec3 dent = texture2D(normalMap, vNormalMapUv).xyz * 2. - 1.; n = leaned(n, vWP, vNormalMapUv, vec3(dent.xy * normalScale, dent.z));
   #endif
-  // Fur is drawn in strands that run down the body, cloth has a faint weave, and both are never quite smooth.
-  vec3 at = vLP * uGrain; float soft_ = (1. - me) * (1. - smoothstep(.55, .7, sm)), fur = (1. - me) * (1. - smoothstep(.18, .32, sm)), cloth = soft_ - fur, fuzz = texture2D(tGrain, vec2(at.x + at.z * .7, at.y * .5) * 2.4).g - .5, strand = texture2D(tGrain, vec2(at.y * .8 + .2, (at.x + at.z) * 2.6)).b - .5;
-  n = normalize(n + vec3(strand * .7 + fuzz * .2, fuzz * .2, -strand * .5) * .24 * fur); alb *= (1. + (strand * .26 + fuzz * .1) * fur) * mix(vec3(1.), uFur, fur);
+  // Fur is drawn in fine strands that run down from the crown of the head, a little wavy and in clumps. The sheet is read at a sharpness worked out here, because the angle jumps where a full turn ends.
+  vec3 at = vLP * uGrain; float soft_ = (1. - me) * (1. - smoothstep(.55, .7, sm)), fur = (1. - me) * (1. - smoothstep(.18, .32, sm)), cloth = soft_ - fur; vec4 spots = texture2D(tGrain, vec2(at.x + at.z * .7, at.y * .5) * 2.4);
+  float fuzz = spots.g - .5, clump = spots.r - .5, strand = textureLod(tGrain, vec2(at.y * 2.2 + clump * .16, atan(at.x, at.z + .0001) * .95493 + clump * .07), log2(length(fwidth(at)) * max(122. / (length(at.xz) + .02), 282.))).b - .5;
+  n = normalize(n + vec3(strand * .7 + fuzz * .2, fuzz * .2, -strand * .5) * .3 * fur); alb *= (1. + (strand * .34 + clump * .42 + fuzz * .1) * fur) * mix(vec3(1.), uFur, fur);
   // One shadow for everything: the town's, everyone else's, and what her own head throws on her cape.
   float both = moonlight(), sh = mix(.36, 1., both), nv = max(dot(n, v), .02), nl = dot(n, l), up = n.y * .5 + .5, shut = ao * mix(.42, 1., smoothstep(-.02, .5, vWP.y)), rough = max(.14, 1. - sm);
   vec4 lamp = lantern(vWP, vec3(0.), open_); float lit = min(lamp.w, 1.1) * (1. - .75 * k), nk = dot(n, lamp.xyz);
@@ -62,6 +63,8 @@ const BODY = `
   c = body * (key + fill + warm + bounce);
   // Gold is gold from every side, also from behind, where all it could mirror is the night.
   c += alb * me * (sky * (.25 + .6 * up) + moon * (.25 + .5 * sh) + lampc * .3 * lit) * mix(vec3(1.), vec3(1.25, 1.02, .72), step(alb.b * 1.6, alb.r)) * mix(.5, 1., ao);
+  // Black fur is never quite black: it holds a little of the sky all the way down. Without this her chin, arms and chest run into one dark shape, because the grade sends whatever is that dark to black.
+  c += sky * vec3(.98, .84, 1.08) * (.125 * uHero * fur * mix(.36, 1., up) * shut * (1. + strand * .3));
   // Cloth keeps its colour in the dark.
   c += alb * cloth * (.07 + .1 * uHero) * uRimK * ao;
   vec3 f0 = mix(vec3(.045), alb, me), h = normalize(l + v), hl = normalize(lamp.xyz + v), t = normalize(vec3(.001, 1., 0.) - n * n.y);
@@ -80,7 +83,7 @@ const BODY = `
   c = below(c + alb * vLook.x * 1.4) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
   c = mix(c, vec3(1.7), vHit * .92);`;
 
-const LIFT = { bella: 1.02, indy: 1.02, pom: 1.2, cat: 1.34 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };
+const LIFT = { bella: 1.02, indy: 1.02, pom: 1.3, cat: 1.42 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };
 // Daisy's side is edged in violet, and brighter, because they come out of the dark. Friends keep the moon's own blue.
 const EDGE = { cat: 0xb06bff }, GLEAM = { cat: 1.6 };
 // name: bella, indy, pom, or any cat. grain: metres in one unit of a model's own corners. fur: what a model's fur is multiplied by, for one that comes in neutral grey.

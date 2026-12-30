@@ -104,20 +104,22 @@ function eye(b, s, { iris, r = 0.1, gap = 0.155, y = 0.255, z = 0.302, white = 0
   const a = s * turn * DEG, out = [sin(a), 0.04, cos(a)], side = [cos(a), 0, -sin(a)], up = [0, 1, 0], mid = add([s * gap, y, z], out, -0.054), glow = lin(iris), deep = mix3(glow, lin(0x7a2c06), 0.6), light = mix3(glow, [1, 0.9, 0.5], 0.22), ink = lin(0x0e0816), pale = lin(white);
   const at = (q, w, h) => { const k = r * q * 1.08; let v = h * k * 1.12; if (squint && v > 0) v *= 1 - squint * (0.55 - 0.45 * s * w * -1); return add(add(add(mid, side, w * k), up, v), out, r * 0.44 * Math.sqrt(max(0, 1 - q * q * 0.9))); };
   const rows = crowd ? [0, 0.58, 0.64, 0.86, 0.9, 1.1] : [0, 0.56, 0.61, 0.74, 0.86, 0.9, 1, 1.1]; b.fine = true;
-  b.join(skin(crowd ? 9 : 13, rows, (u, v) => add(at(min(1, v), sin(u * TAU), cos(u * TAU)), up, r * 0.13 * max(0, 1 - v / 0.86)).map((c, k) => v > 1 ? c - out[k] * r * 0.4 + (add(at(1, sin(u * TAU), cos(u * TAU)), mid, -1)[k]) * 0.06 : c), (p, n, u, v) => {
+  b.join(skin(crowd ? 9 : 16, rows, (u, v) => add(at(min(1, v), sin(u * TAU), cos(u * TAU)), up, r * 0.13 * max(0, 1 - v / 0.86)).map((c, k) => v > 1 ? c - out[k] * r * 0.4 + (add(at(1, sin(u * TAU), cos(u * TAU)), mid, -1)[k]) * 0.06 : c), (p, n, u, v) => {
     const h = cos(u * TAU), w = abs(sin(u * TAU)); if (v < 0.6) return [ink, 1, 'eye']; if (v > 0.88) return [ink, 0.5, 'fur'];
     const g = mix3(light, deep, soft(-0.7, 0.75, h)); return v < 0.63 ? [mix3(g, ink, 0.4), 1, made] : v < 0.7 ? [g, 1, made] : v < 0.8 ? [mix3(g, pale, soft(0.8, 0.95, w) * 0.8), 1, made] : [mix3(mix3(g, deep, 0.35), pale, soft(0.62, 0.86, w) * soft(0.75, 0.2, h)), h > 0.4 ? 0.5 : 1, 'hide'];
   }, { flip: true }));
   // The light in her eye. Two for heroes.
-  const spark = (w, h, k) => b.join(skin(5, 1, (u, v) => add(add(add(mid, side, w * r + sin(u * TAU) * k * r * v), up, h * r + cos(u * TAU) * k * r * v), out, r * 0.5), plain(0xffffff), { made: 'glint', flip: true }));
+  const spark = (w, h, k) => b.join(skin(crowd ? 5 : 9, 1, (u, v) => add(add(add(mid, side, w * r + sin(u * TAU) * k * r * v), up, h * r + cos(u * TAU) * k * r * v), out, r * 0.5), plain(0xffffff), { made: 'glint', flip: true }));
   spark(-s * 0.2, 0.36, 0.25); if (!crowd) spark(s * 0.2, -0.16, 0.12); b.fine = false;
 }
 // A pointed ear: a shell of fur with a hollow of paler skin in front.
 function ear(b, s, { x, y = 0.45, wide, tall, tilt, inner, fur, tip, edge = null, steps = 7, rows = 4, z = -0.03, cup = 0.5 }) {
+  // A shell with a hollow front. across: -1 to 1, up: 0 to 1. The skin inside follows the hollow, a finger's width in front of it.
   const a = -s * tilt, base = [s * x, y, z], turn = ([X, Y, Z]) => add(base, [X * cos(a) - Y * sin(a), X * sin(a) + Y * cos(a), Z]), w = t => wide * (0.78 + 0.75 * t * (1 - t)) * (1 - t ** 2.4), F = lin(fur), E = lin(tip);
-  b.join(skin(steps, rows, (u, v) => { const k = u * TAU, c = cos(k); return turn([sin(k) * w(v), tall * v, (c > 0 ? c * 0.1 : c * 0.55) * w(v) - 0.05 * sin(v * PI) - v * v * 0.03]); }, (p, n, u, v) => [mix3(F, E, v * 0.7), 0.6 + 0.4 * v]));
-  const I = lin(inner), D = mix3(I, lin(0x3a1030), 0.55), lip = edge && lin(edge); b.fine = true;
-  b.join(skin(4, rows, (u, v) => { const X = (u * 2 - 1), t = 0.05 + v * 0.86; return turn([X * w(t) * 0.8, tall * t, 0.1 * w(t) + 0.012 - (1 - X * X) * w(t) * cup * 0.45 - 0.05 * sin(t * PI) - t * t * 0.03]); }, (p, n, u, v) => { const m = abs(u * 2 - 1); return [lip && m > 0.9 ? lip : mix3(D, I, 0.25 + 0.75 * max(m, v)), 0.62 + 0.38 * m, 'hide']; }, { closed: false, flip: true })); b.fine = false;
+  const lean = v => -0.05 * sin(v * PI) - v * v * 0.03, hollow = (across, v) => -Math.sqrt(max(0, 1 - across * across)) * cup * 0.42 * w(v) + lean(v);
+  b.join(skin(steps, rows, (u, v) => { const k = u * TAU, c = cos(k); return turn([sin(k) * w(v), tall * v, c > 0 ? hollow(sin(k), v) : c * 0.55 * w(v) + lean(v)]); }, (p, n, u, v) => [mix3(F, E, v * 0.7), 0.6 + 0.4 * v]));
+  const I = lin(inner), D = mix3(I, lin(0x3a1030), 0.5), lip = edge && lin(edge); b.fine = true;
+  b.join(skin(4, rows, (u, v) => { const X = (u * 2 - 1) * 0.82, t = 0.04 + v * 0.88; return turn([X * w(t), tall * t, hollow(X, t) + 0.014]); }, (p, n, u, v) => { const m = abs(u * 2 - 1); return [lip && m > 0.9 ? lip : mix3(D, I, 0.25 + 0.75 * max(m * 0.8, v)), 0.6 + 0.4 * max(m, v), 'hide']; }, { closed: false, flip: true })); b.fine = false;
 }
 function muzzle(b, { fur, nose = BLACK, crowd, z = 0.29, wide = 0.115, line = true }) {
   const F = lin(fur), D = mix3(F, lin(BLACK), 0.4); b.fine = true;
@@ -144,11 +146,11 @@ function tunic(b, { color, trim = GOLD, belt = 0x2a1f3d, stripe = null, wide = 1
   b.join(egg(8, 3, [0, 0.291, w(0.281) * 0.92], [0.036, 0.036, 0.014], plain(trim), { made: 'gold' })); sign?.(b, w(0.25)); b.fine = false;
 }
 // A cat's face in gold thread.
-const catSign = (b, r) => b.join(skin(8, 1, (u, v) => { const a = u * TAU, k = [1, 1.0, 0.9, 1.0, 1.0, 1.0, 0.9, 1.0][round(u * 8) % 8], up = round(u * 8) % 8 === 1 || round(u * 8) % 8 === 7 ? 1.5 : 1; return [sin(a) * 0.058 * k * v, 0.415 + cos(a) * 0.05 * k * up * v, r * 0.92 + 0.012 - 0.01 * abs(sin(a)) * v - 0.03 * max(0, cos(a)) * v]; }, plain(GOLD), { made: 'gold', flip: true }));
-function limb(b, { fur, paw, sleeve = null, trim = null, crowd, s = 1 }) {        // an arm, hanging from the shoulder
+const catSign = (b, r) => b.join(skin(8, 1, (u, v) => { const a = u * TAU, k = [0.62, 1.12, 1.02, 1, 0.92, 1, 1.02, 1.12][round(u * 8) % 8], up = round(u * 8) % 8 === 1 || round(u * 8) % 8 === 7 ? 1.75 : 1; return [sin(a) * 0.058 * k * v, 0.415 + cos(a) * 0.05 * k * up * v, r * 0.92 + 0.012 - 0.01 * abs(sin(a)) * v - 0.03 * max(0, cos(a)) * v]; }, plain(GOLD), { made: 'gold', flip: true }));
+function limb(b, { fur, paw, sleeve = null, trim = null, crowd, s = 1, out = 0, big = 1 }) {        // an arm, hanging from the shoulder. out: how much further from the middle, for round bellies
   const F = lin(fur), W = lin(paw), K = sleeve && lin(sleeve), rows = K ? [0, 0.16, 0.55, 0.555, 0.8, 0.94, 1] : [0, 0.12, 0.36, 0.62, 0.82, 0.95, 1], n = crowd ? 6 : 9;
-  b.join(tube(n, rows, along([[0, 0.045, -0.01], [s * 0.022, -0.045, 0], [s * 0.028, -0.13, 0.025], [s * 0.012, -0.245, 0.06]]), t => { const e = Math.sqrt(clamp(1 - ((t - 0.5) / 0.5) ** 6)); return (K && t < 0.553 ? 0.078 + t * 0.03 : mix(0.06, 0.08, soft(0.4, 0.85, t))) * max(e, 0.02); }, (p, m, u, t) => K && t < 0.553 ? [mix3(mix3(K, lin(0x0d0820), 0.35), K, soft(-0.4, 0.5, m[1] + m[0] * s * 0.5)), mix(0.6, 1, soft(0, 0.2, t)), 'cloth'] : [mix3(F, W, soft(0.6, 0.85, t)), mix(0.62, 1, soft(0.5, 0.7, t))]));
-  if (!crowd) { b.fine = true; for (const i of [-1, 0, 1]) b.join(egg(5, 3, [s * 0.012 + i * 0.036, -0.268, 0.09 - abs(i) * 0.012], [0.024, 0.028, 0.032], (p, m) => [W, mix(0.5, 1, soft(-0.2, 0.7, m[2]))])); if (trim) b.join(tube(n, 2, t => [s * 0.026, -0.125 - t * 0.03, 0.02 + t * 0.008], () => 0.097, plain(trim), { made: 'gold' })); b.fine = false; }
+  b.join(tube(n, rows, along([[s * (out * 0.35 - 0.085), 0.035, -0.012], [s * (out + 0.012), -0.03, 0], [s * (out + 0.028), -0.13, 0.025], [s * (out + 0.012), -0.245, 0.06]]), t => { const e = Math.sqrt(clamp(1 - ((t - 0.5) / 0.5) ** 6)); return (K && t < 0.553 ? 0.078 + t * 0.03 : mix(0.06, 0.08, soft(0.4, 0.85, t))) * max(e, 0.02) * big; }, (p, m, u, t) => K && t < 0.553 ? [mix3(mix3(K, lin(0x0d0820), 0.35), K, soft(-0.4, 0.5, m[1] + m[0] * s * 0.5)), mix(0.6, 1, soft(0, 0.2, t)), 'cloth'] : [mix3(F, W, soft(0.6, 0.85, t)), mix(0.62, 1, soft(0.5, 0.7, t))]));
+  if (!crowd) { b.fine = true; for (const i of [-1, 0, 1]) b.join(egg(5, 3, [s * 0.012 + i * 0.037, -0.258, 0.086 - abs(i) * 0.014], [0.028, 0.034, 0.03], (p, m) => [W, mix(0.5, 1, soft(-0.2, 0.7, m[2]))])); if (trim) b.join(tube(n, 2, t => [s * 0.026, -0.125 - t * 0.03, 0.02 + t * 0.008], () => 0.097, plain(trim), { made: 'gold' })); b.fine = false; }
 }
 function leg(b, { fur, paw, crowd }) {
   const F = lin(fur), W = lin(paw), D = mix3(F, lin(BLACK), 0.4);
@@ -241,7 +243,7 @@ function bella() {
   // Her shape against the street is her fur: long locks fall down the back of her head to the cape, and four plump tufts sweep up and out at each cheek.
   h.fine = true; mane(h, [{ el: 24, from: 104, to: 256, n: 7, long: 0.27, wide: 0.2, off: 5, curl: 0.12, tip: 0x453d5e }], f); h.fine = false;           // these lie flat, and change neither her outline nor her shadow
   mane(h, [{ el: 0, from: 92, to: 268, n: 8, long: 0.27, wide: 0.2, off: 13, curl: 0.2, tip: 0x4c4367 }, { el: -24, from: 80, to: 280, n: 9, long: 0.22, wide: 0.2, off: 26 }], f);
-  for (const s of [-1, 1]) for (const [az, el, long, wide, back] of [[84, 14, 0.27, 0.19, 0.35], [78, -9, 0.32, 0.22, 0.25], [70, -33, 0.27, 0.2, 0.15], [112, 2, 0.24, 0.2, 0.8]]) { const { at, out } = spot(s * az, el); h.join(tuft(add(at, out, -0.05), [s, el / 90 - 0.12, -back], [s * 0.1, 1, 0], long, wide, { root: FUR, tip: TIP, late: 1.7 })); }
+  for (const s of [-1, 1]) for (const [az, el, long, wide, back] of [[88, 17, 0.26, 0.25, 0.75], [82, -3, 0.3, 0.27, 0.62], [76, -22, 0.29, 0.26, 0.5], [68, -41, 0.23, 0.22, 0.35]]) { const { at, out } = spot(s * az, el); h.join(tuft(add(at, out, -0.05), [s, el / 90 - 0.12, -back], [s * 0.1, 1, 0], long, wide, { root: FUR, tip: TIP, late: 1.7 })); }
   for (const s of [-1, 1]) { ear(h, s, { x: 0.232, y: 0.43, wide: 0.118, tall: 0.27, tilt: 0.34, inner: 0xd9708f, fur: FUR, tip: 0x453d5c, rows: 5, steps: 9 }); eye(h, s, { iris: 0xffa51f, r: 0.112, gap: 0.158 }); brow(h, s, 0x6f6292, { y: 0.405, x: 0.1 }); h.join(lock([s * 0.17, 0.47, 0.06], [s * 0.5, 1, 0.1], [0, 0, 1], 0.09, 0.07, { ...f, steps: 2 })); }
   muzzle(h, { fur: 0x3a3449 }); crown(h, 0.535, 0xe3173d, { r: 0.205, tall: 0.18 });
   bow(h, [-0.275, 0.53, 0.09], 0xf01f49, 1.05);
@@ -280,27 +282,30 @@ function pom() {
 }
 const EARS = { x: 0.225, y: 0.42, wide: 0.115, tall: 0.27, tilt: 0.3 };
 // Daisy's soldiers: pale grey cats in purple, so they stand out against dark stone, with eyes that burn a little.
+// Their purple leans to red, because the night's grade turns violet into blue.
 function cat(o = {}) {
-  const c = { fur: 0xa598c2, top: 0xc0b4da, under: 0x4c3d68, dark: 0x574677, tip: 0xd3c9e8, iris: 0xffc23c, wide: 1, tunic: 0x7a22b8, cape: 0x6a1cab, lining: 0x240a40, ears: EARS, ...o }, p = parts(), h = p.head, w = c.wide, crowd = true;
+  const c = { fur: 0xa598c2, top: 0xc0b4da, under: 0x4c3d68, dark: 0x574677, tip: 0xd3c9e8, iris: 0xffc23c, wide: 1, tunic: 0x9a20ae, cape: 0x8c1aa0, lining: 0x300a3c, ears: EARS, ...o }, p = parts(), h = p.head, w = c.wide, crowd = true;
   tunic(p.body, { color: c.tunic, belt: 0x2b1440, wide: w, crowd, sign: catSign }); skull(h, { fur: c.fur, top: c.top, under: c.under, crowd });
   mane(h, [1, -1].flatMap(s => [[2, 0.13], [-16, 0.16], [-34, 0.13]].map(([el, long], i) => ({ el, from: s * (84 - i * 7), to: s * (84 - i * 7), n: 1, long, wide: 0.12, off: 40, curl: 0.3 }))), { root: c.fur, tip: c.tip, shut: 0.75, steps: 3 });
   h.fine = true; mane(h, [{ el: 10, from: 130, to: 230, n: 3, long: 0.17 }, { el: -14, from: 118, to: 242, n: 4, long: 0.15 }].map(r => ({ ...r, wide: 0.075, off: 4, curl: 0 })), { root: c.dark, tip: c.dark, shut: 1, steps: 2, deep: 0.3 }); for (const i of [-1, 0, 1]) h.join(lock([i * 0.06, 0.45 + (i ? 0 : 0.01), 0.285], [i * 0.2, 1, -0.75], [0, 0.5, 1], 0.11, 0.045, { root: c.dark, tip: c.dark, steps: 2, deep: 0.3, curl: -0.15, shut: 1 })); h.fine = false;
   for (const s of [-1, 1]) { ear(h, s, { ...c.ears, inner: 0xf09abb, fur: c.fur, tip: c.tip, steps: 6, rows: 3 }); eye(h, s, { iris: c.iris, r: 0.106, gap: 0.15, crowd, made: 'ember', squint: c.kind ? 0 : 0.5 }); if (!c.kind) brow(h, s, 0x46315f, { y: 0.35, x: 0.055, long: 0.17, wide: 0.055, rise: 0.42, z: 0.286 }); }
   muzzle(h, { fur: 0xfbf4ff, nose: 0xf0789f, crowd, line: false });
-  for (const [k, s] of [['armL', 1], ['armR', -1]]) limb(p[k], { fur: c.fur, paw: c.top, sleeve: c.tunic, s, crowd }); for (const k of ['legL', 'legR']) leg(p[k], { fur: c.fur, paw: c.top, crowd });
+  for (const [k, s] of [['armL', 1], ['armR', -1]]) limb(p[k], { fur: c.fur, paw: c.top, sleeve: c.tunic, s, crowd, out: w > 1 ? (w - 1) * 0.33 : 0, big: w > 1 ? 1.25 : 1 }); for (const k of ['legL', 'legR']) leg(p[k], { fur: c.fur, paw: c.top, crowd });
   tail(p.tail, { path: [[0, -0.02, 0], [0.17 * w, -0.03, -0.12], [0.3 * w, 0.1, -0.14], [0.29 * w, 0.27, -0.1], [0.36 * w, 0.4, -0.08]], wide: 0.05, fur: c.fur, tip: c.dark, bands: c.dark, steps: 5, rows: 9 });
   cape(p.cape, { color: c.cape, lining: c.lining, wide: 0.41 * w, neck: 0.165 * w, long: 0.47, steps: 14, rows: 3, folds: 5, open: 92 }); c.extra?.(p); return p;
 }
 const grunt = () => cat({ extra: p => { bareHead(p.head, 0x6a5490, 0xb9a9d6); helmet(p.hat, { shell: 0x8f8ca8, band: 0x351652, gem: 0xb04cff, badge: 'cat', cups: EARS, crowd: true }); } });
 // Zoomies are lean and long-eared, in goggles.
-const zoomie = () => cat({ fur: 0xb8a6d2, top: 0xd2c4e8, dark: 0x8450c0, iris: 0x8dff70, wide: 0.84, tunic: 0xa22fd4, cape: 0x9426cf, ears: { x: 0.215, y: 0.42, wide: 0.11, tall: 0.43, tilt: 0.42 }, extra: p => {
+const zoomie = () => cat({ fur: 0xb8a6d2, top: 0xd2c4e8, dark: 0x8450c0, iris: 0x8dff70, wide: 0.84, tunic: 0xc22fc4, cape: 0xac26bc, ears: { x: 0.215, y: 0.42, wide: 0.11, tall: 0.43, tilt: 0.42 }, extra: p => {
   bareHead(p.head, 0x9a63d6, 0xd9b8ff); const b = p.hat; b.join(turned(12, [[0.372, 0.33], [0.392, 0.345], [0.388, 0.42], [0.362, 0.435]], plain(0x4b1d7a), { made: 'hide', deep: 0.96 }));
   for (const s of [-1, 1]) { b.join(tube(8, 2, t => [s * (0.135 + t * 0.012), 0.405, 0.325 + t * 0.055], t => 0.105 - t * 0.012, plain(GOLD), { made: 'gold' })); b.fine = true; b.join(egg(8, 3, [s * 0.146, 0.405, 0.365], [0.085, 0.085, 0.03], (q, n) => [mix3(lin(0x5a2a9a), lin(0xd9a4ff), soft(-0.3, 0.6, n[1] + n[0] * 0.4)), 1], { made: 'gem' })); b.fine = false; b.join(lock([s * 0.09, 0.38, -0.36], [s * 0.35, -0.25, -1], [0, 1, 0], 0.32, 0.09, { root: 0x7a35b8, tip: 0xd48cff, made: 'cloth', curl: 0.2 })); }
 } });
-// Big Chonk: twice the cat, horns on his helmet, a shield of a belly.
-const chonk = () => cat({ fur: 0x8d7dae, top: 0xab9cc8, under: 0x3d2f57, dark: 0x4a3868, tip: 0xbfb0da, wide: 1.72, tunic: 0x6f21a8, cape: 0x5f1a9a, ears: { x: 0.24, y: 0.42, wide: 0.12, tall: 0.21, tilt: 0.36 }, extra: p => {
+// Big Chonk: twice the cat, with horns on his helmet and a round wooden shield on his arm.
+const chonk = () => cat({ fur: 0x8d7dae, top: 0xab9cc8, under: 0x3d2f57, dark: 0x4a3868, tip: 0xbfb0da, wide: 1.72, tunic: 0x9420a0, cape: 0x801892, ears: { x: 0.24, y: 0.42, wide: 0.12, tall: 0.21, tilt: 0.36 }, extra: p => {
   bareHead(p.head, 0x574377, 0x9a86bd); helmet(p.hat, { shell: 0x74718c, band: 0x2a1040, gem: 0xb04cff, badge: 'cat', crowd: true });
   for (const s of [-1, 1]) p.hat.join(tube(7, 5, along([[s * 0.33, 0.48, 0], [s * 0.47, 0.52, 0.02], [s * 0.55, 0.64, 0.05], [s * 0.54, 0.78, 0.09]]), t => 0.066 * (1 - t) + 0.004, (q, n, u, t) => [mix3(lin(0xb98a55), lin(0xfff3d2), soft(0, 0.7, t)), mix(0.6, 1, t)], { made: 'hide' }));
+  const f = unit([0.5, 0.06, 0.86]), side = unit(cross([0, 1, 0], f)), up = cross(f, side), wood = lin(0xa8682f), dark = lin(0x5b3016), ring = [[0, 0.085, 'steel'], [0.062, 0.062, 'steel'], [0.068, 0.036, 'steel'], [0.072, 0.034, 'hide'], [0.19, 0.022, 'hide'], [0.194, 0.04, 'steel'], [0.232, 0.03, 'steel'], [0.236, -0.004, 'steel'], [0.1, -0.03, 'hide']];
+  p.armL.join(skin(11, ring.length - 1, (u, v) => { const [r, d] = ring[round(v * 8)], a = u * TAU; return add(add(add([0.36, -0.15, 0.13], side, sin(a) * r), up, cos(a) * r), f, d); }, (q, n, u, v) => { const k = round(v * 8), m = ring[k][2]; return [m === 'steel' ? lin(0x9a97b4) : k === 8 ? dark : mix3(dark, wood, k === 4 ? 0.7 : 1), 1, m]; }));
 } });
 const daisy = () => cat({ kind: true, fur: 0xf4eefc, top: 0xffffff, under: 0xa79ac0, dark: 0xe2d6f2, tip: 0xffffff, iris: 0x4fd07a, extra: p => { bareHead(p.head, 0xe2d6f2, 0xffffff); crown(p.head, 0.545, 0xa63cff, { points: 6 }); } });
 
