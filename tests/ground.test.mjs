@@ -65,3 +65,13 @@ test('the game never waits for the ground: it starts on plain stone, and Safari 
   for (const f of ['ground', 'court', 'mat-street']) assert.ok(!/^(?!.*\basync\b)(?!\/\/)\S.*\bawait\b/m.test(fs.readFileSync(file(`src/${f}.js`), 'utf8')), `${f}.js waits at its top level`);
   const { PAVING } = await import('../src/mat-street.js'); new World(new T.Scene()); for (const k of ['tPlan', 'tShade', 'tFace']) assert.equal(PAVING[k].value.image.width, 1, `${k} before its pictures are there`); assert.equal(PAVING.tLamps.value.image.width, BOX.w);
 });
+
+test('the pictures take their places together, or not at all', async () => {
+  const { PAVING } = await import('../src/mat-street.js'), wide = g => g.textures.map(t => t.image.width);
+  try { for (const [name, lost, want] of [['whole', null, [PLAN[0], SHADE[0], FACE]], ['torn', 'gate_plan', [1, 1, 1]]]) {
+    // A browser's Image, near enough. The question mark makes Node read ground.js afresh, now that there is one.
+    globalThis.Image = class { set src(v) { this.width = v.includes('gate_plan') ? PLAN[0] : v.includes('gate_shade') ? SHADE[0] : FACE; setTimeout(() => lost && v.includes(lost) ? this.onerror() : this.onload()); } };
+    const { Ground } = await import(`../src/ground.js?${name}`), g = new Ground(new T.Scene()), first = g.textures.map(t => t.version); assert.deepEqual(wide(g), [1, 1, 1], name); await g.dressed; assert.deepEqual(wide(g), want, name);
+    g.textures.forEach((t, i) => { assert.equal(Object.values(PAVING).some(u => u.value === t), true, 'the paint still reads the same texture'); assert.equal(t.version > first[i], !lost, 'and sends it to the chip again'); });
+  } } finally { delete globalThis.Image; }
+});
