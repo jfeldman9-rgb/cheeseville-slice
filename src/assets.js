@@ -13,6 +13,7 @@ export const ASSET_MANIFEST = {
     url: 'assets/models/chr_bella.glb',            // or { phone: '...', desktop: '..._hero.glb' }, one for each tier in tiers.js
     kind: 'skinned', flag: 'bella', standIn: 'bella',      // on with ?bella=glb; the stand-in from characters.js plays on if anything goes wrong
     tall: 2.24,                                    // metres in the game, from her feet to the tips of her crown
+    fur: [1.7, 1.5, 2.3],                          // v3's fur is neutral grey, and this gives it the violet of the approved sheet. Leave it out for a painted model, whose fur has its colour
     drop: /_outline$/,                             // the ink hull
     attach: ['attach_crown'],
     spring: { bones: ['cape_C1', 'tail_1'], most: 0.14 },  // radians. The clips already move cape, tail and bow, so this is only a little drag in turns
@@ -50,8 +51,10 @@ const { max } = Math;
 export async function loadModel(entry, { renderer, tier = 'phone', patience = 8000 }) {
   let ktx2 = null, clock = 0; const late = new Promise((_, no) => { clock = setTimeout(() => no(Error(`not there after ${patience / 1000} s`)), patience); });
   const work = async () => {
+    // First the file itself: a whole GLB says how long it is. The loader would fill the console with a line for every picture it cannot find in half a file.
+    const url = fileFor(entry, tier), got = await fetch(url); if (!got.ok) throw Error(`${url} is not there (${got.status})`); const data = await got.arrayBuffer(), head = new DataView(data); if (data.byteLength < 20 || head.getUint32(0, true) !== 0x46546c67 || head.getUint32(8, true) !== data.byteLength) throw Error(`${url} is not a whole model`);
     const [{ GLTFLoader }, { KTX2Loader }, { MeshoptDecoder }] = await Promise.all([import('../vendor/addons/loaders/GLTFLoader.js'), import('../vendor/addons/loaders/KTX2Loader.js'), import('../vendor/addons/libs/meshopt_decoder.module.js')]);
-    ktx2 = new KTX2Loader().setWorkerLimit(2).detectSupport(renderer); const gltf = await new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder).loadAsync(fileFor(entry, tier)), wrong = faults(gltf, entry); if (wrong.length) throw Error(wrong.join(', ')); return gltf;
+    ktx2 = new KTX2Loader().setWorkerLimit(2).detectSupport(renderer); const gltf = await new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder).parseAsync(data, ''), wrong = faults(gltf, entry); if (wrong.length) throw Error(wrong.join(', ')); return gltf;
   };
   try { return await Promise.race([work(), late]); } finally { clearTimeout(clock); ktx2?.dispose(); }          // its workers are only needed once
 }

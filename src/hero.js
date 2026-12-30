@@ -61,7 +61,8 @@ export class Puppet {
     const s = survey(gltf, entry), rig = gltf.scene; rig.updateMatrixWorld(true); this.entry = entry; this.rig = rig; this.group = new T.Group(); this.group.add(rig); this.bones = s.bones;
     const lead = s.meshes.find(m => m.isSkinnedMesh); this.mesh = weld(s.meshes); this.paint = s.look; this.hulls = []; lead.parent.add(this.mesh);
     rig.traverse(o => { if (o.isMesh && o !== this.mesh) this.hulls.push(o); }); for (const o of this.hulls) o.removeFromParent(); this.hulls = this.hulls.filter(o => entry.drop?.test(o.name) || entry.drop?.test(o.parent?.name || ''));
-    this.mixer = new T.AnimationMixer(rig); this.clips = new Map(); for (const [name, clip] of s.clips) { const a = this.mixer.clipAction(clip); a.play(); a.paused = true; a.weight = 0; this.clips.set(name, a); }
+    // The mixer tells clips apart by id only, and tools/shots.mjs, where every roll of the dice is the same, gives them all one. So they get their names.
+    this.mixer = new T.AnimationMixer(rig); this.clips = new Map(); for (const [name, clip] of s.clips) { clip.uuid = name; const a = this.mixer.clipAction(clip); a.play(); a.paused = true; a.weight = 0; this.clips.set(name, a); }
     this.length = n => this.clips.get(n).getClip().duration; this.now = null; this.unit = new T.Vector3().setFromMatrixScale(M.copy(this.mesh.skeleton.boneInverses[0])).x;
     // However tall it was made and wherever its feet are, it stands `tall` metres high on the ground.
     this.pose('idle', 0, true); const b = this.bounds(); this.scale = entry.tall / (b.max - b.min); this.lift = -b.min; rig.position.y += this.lift; rig.updateMatrixWorld(true); this.made = b.max - b.min;
@@ -84,7 +85,7 @@ export class Hero {
     const { view } = this; this.state = 'loading';
     try {
       const p = this.puppet = new Puppet(await loadModel(ENTRY, { renderer: view.renderer, tier: view.tier.name })), { mesh, paint, group } = p, r = view.renderer;
-      const { map, roughnessMap, normalMap, normalScale, side } = paint, m = this.paint = figure('bella', { vertexColors: false, map, roughnessMap, normalMap, normalScale, side, grain: p.unit * p.scale }); for (const t of this.maps = [map, roughnessMap, normalMap].filter(Boolean)) t.anisotropy = 4;
+      const { map, roughnessMap, normalMap, normalScale, side } = paint, m = this.paint = figure('bella', { vertexColors: false, map, roughnessMap, normalMap, normalScale, side, grain: p.unit * p.scale, fur: ENTRY.fur }); for (const t of this.maps = [map, roughnessMap, normalMap].filter(Boolean)) t.anisotropy = 4;
       mesh.material = m; mesh.castShadow = mesh.receiveShadow = mesh.userData.moves = true; mesh.frustumCulled = false; group.visible = false; view.scene.add(group); view.shadows.adopt(group);
       // The ink hull, if the page asks for ink and the file has one.
       if (!view.noHull) for (const h of p.hulls) { h.material = new T.MeshBasicMaterial({ color: 0x120a1c }); h.frustumCulled = false; mesh.parent.add(h); }

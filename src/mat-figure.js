@@ -20,7 +20,7 @@ const TINT = `vHit = uHit;
     float loose = step(.495, look.z) * step(look.z, .525), hang = clamp(-position.y * 1.9, 0., 1.), gust = uTime * 3.3 + instanceMatrix[3].x * 1.9 + instanceMatrix[3].z * 1.3;
     bPosition += normalize(vec3(position.x, 0., position.z - .121)) * (loose * hang * hang * (.028 * sin(gust + position.x * 8.) + .014 * sin(gust * 2.1 - position.y * 13. + position.x * 5.)));
   #endif`;
-const PARS = `varying float vHit; uniform vec3 uRim, uOn; uniform float uHero, uLift, uGrain;
+const PARS = `varying float vHit; uniform vec3 uRim, uOn, uFur; uniform float uHero, uLift, uGrain;
 #ifdef USE_ROUGHNESSMAP
   uniform sampler2D roughnessMap;
 #endif
@@ -48,12 +48,12 @@ const BODY = `
   #endif
   // Fur is drawn in strands that run down the body, cloth has a faint weave, and both are never quite smooth.
   vec3 at = vLP * uGrain; float soft_ = (1. - me) * (1. - smoothstep(.55, .7, sm)), fur = (1. - me) * (1. - smoothstep(.18, .32, sm)), cloth = soft_ - fur, fuzz = texture2D(tGrain, vec2(at.x + at.z * .7, at.y * .5) * 2.4).g - .5, strand = texture2D(tGrain, vec2(at.y * .8 + .2, (at.x + at.z) * 2.6)).b - .5;
-  n = normalize(n + vec3(strand * .7 + fuzz * .2, fuzz * .2, -strand * .5) * .24 * fur); alb *= 1. + (strand * .26 + fuzz * .1) * fur;
+  n = normalize(n + vec3(strand * .7 + fuzz * .2, fuzz * .2, -strand * .5) * .24 * fur); alb *= (1. + (strand * .26 + fuzz * .1) * fur) * mix(vec3(1.), uFur, fur);
   // One shadow for everything: the town's, everyone else's, and what her own head throws on her cape.
   float both = moonlight(), sh = mix(.36, 1., both), nv = max(dot(n, v), .02), nl = dot(n, l), up = n.y * .5 + .5, shut = ao * mix(.42, 1., smoothstep(-.02, .5, vWP.y)), rough = max(.14, 1. - sm);
   vec4 lamp = lantern(vWP, vec3(0.), open_); float lit = min(lamp.w, 1.1) * (1. - .75 * k), nk = dot(n, lamp.xyz);
-  // Cats and Poms get more of the night's light than Bella, so that they come out lighter than the street they run on, and she darker.
-  float lift = mix(uLift, 1., k) * sqrt(stage(vWP.xz)); vec3 sky = mix(uFig, uFig2, k) * lift, moon = mix(uFigMoon, uFigMoon2, k) * lift, lampc = mix(uOn, vec3(1., .86, .7), .25);
+  // Cats and Poms get more of the night's light than Bella, so that they come out lighter than the street they run on, and she darker. The town may dim round the fight; nobody in it does.
+  float lift = mix(uLift, 1., k) * sqrt(max(1., stage(vWP.xz))); vec3 sky = mix(uFig, uFig2, k) * lift, moon = mix(uFigMoon, uFigMoon2, k) * lift, lampc = mix(uOn, vec3(1., .86, .7), .25);
   // Light creeps round soft things and stops short on hard ones, and turns to shade along a clear line.
   float wrap = mix(.08, .3, soft_), day = clamp((nl + wrap) / (1. + wrap), 0., 1.); day = mix(day, day * day * (3. - 2. * day), .7);
   vec3 body = alb * (1. - me * .84), key = moon * 2.35 * sh * day * mix(.6, 1., ao), fill = sky * mix(.15, .5, up) * shut, warm = lampc * lit * smoothstep(-.35, 1., nk) * 2.7 / (1. + 1.9 * lum(alb)) * mix(.5, 1., ao);
@@ -80,12 +80,12 @@ const BODY = `
   c = below(c + alb * vLook.x * 1.4) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
   c = mix(c, vec3(1.7), vHit * .92);`;
 
-const LIFT = { bella: 1.02, indy: 1.02, pom: 1.14, cat: 1.2 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };
-// Daisy's side is edged in violet. Friends keep the moon's own blue.
-const EDGE = { cat: 0xb06bff };
-// name: bella, indy, pom, or any cat. rim: the moon's edge. on: what a lantern turns them. grain: metres in one unit of a model's own corners.
-export function figure(name, { grain = 1, ...o } = {}) {
+const LIFT = { bella: 1.02, indy: 1.02, pom: 1.2, cat: 1.34 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };
+// Daisy's side is edged in violet, and brighter, because they come out of the dark. Friends keep the moon's own blue.
+const EDGE = { cat: 0xb06bff }, GLEAM = { cat: 1.6 };
+// name: bella, indy, pom, or any cat. grain: metres in one unit of a model's own corners. fur: what a model's fur is multiplied by, for one that comes in neutral grey.
+export function figure(name, { grain = 1, fur = [1, 1, 1], ...o } = {}) {
   const who = name === 'bella' || name === 'indy' || name === 'pom' ? name : 'cat';
-  const uniforms = { uRim: { value: new T.Color(EDGE[who] ?? RIM[who]) }, uOn: { value: new T.Color(LAMP_ON[who]) }, uHero: { value: HERO[who] }, uLift: { value: LIFT[who] }, uHit: { value: 0 }, uGrain: { value: grain } };
+  const uniforms = { uRim: { value: new T.Color(EDGE[who] ?? RIM[who]).multiplyScalar(GLEAM[who] ?? 1) }, uOn: { value: new T.Color(LAMP_ON[who]) }, uHero: { value: HERO[who] }, uLift: { value: LIFT[who] }, uHit: { value: 0 }, uGrain: { value: grain }, uFur: { value: new T.Vector3(...fur) } };
   const m = material('figure', { vertex: VERTEX, tint: TINT, pars: PARS, body: BODY, uniforms }, { vertexColors: true, ...o }); m.userData.uniforms = uniforms; return m;
 }
