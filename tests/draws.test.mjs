@@ -10,7 +10,7 @@ registerHooks({ resolve: (name, from, next) => name === 'three' ? { url: lib, sh
 const pen = new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => { t[k] = v; return true; } });
 globalThis.document = { createElement: () => ({ getContext: () => pen }) };
 
-const T = await import('three'), { Builder, G, STUFF, withLook } = await import('../src/geom.js'), { Stage, Fixed, PIECE, TOWN_SHADE, FIGHTER_SHADE } = await import('../src/batch.js');
+const T = await import('three'), { Builder, G, STUFF, withLook } = await import('../src/geom.js'), { Stage, Fixed, PIECE, STILL_SHADE, MOVING_SHADE } = await import('../src/batch.js');
 const { World } = await import('../src/world.js'), { Troupe, poseOf, LOOSE } = await import('../src/actors.js'), { createCharacter, ASSET_MANIFEST, FACTORIES, PIVOT } = await import('../src/characters.js'), { SPOTS, SPOT } = await import('../src/config.js');
 
 const near = (a, b, d = 1e-4, say = '') => assert.ok(Math.abs(a - b) <= d, `${say} ${a} is not ${b}`), plain = () => new T.MeshToonMaterial({ vertexColors: true });
@@ -65,10 +65,10 @@ test('any mix of shapes goes out in one draw with every corner in its place', ()
 });
 
 test('outlines stand off along the hull in one colour, and shadows follow the plain shape', () => {
-  const scene = new T.Scene(), stage = Stage.of(scene), b = new Builder().add(G.box, 0xff0000, 0, 0, 0, 2); b.fine = true; b.add(G.ball, 0xffffff, 9); const geo = b.build(), joint = stage.room(1), line = stage.lines.shape([{ geo, shell: true, width: 0.5, color: 0x00ff00 }]), dark = stage.shadows.town.shape([{ geo, shell: true }]);
-  stage.move(joint, new T.Matrix4()); stage.players.push({ draw: s => { if (s.ink) s.lines.put(line, joint); s.shadows.town.put(dark, joint); } }); assert.equal(look(scene, eye()).calls, 2); const got = corners(stage.lines, stage); assert.equal(got.length, 36); assert.deepEqual(got[0].color, [0, 1, 0]);
-  for (const c of got) near(Math.hypot(...c.p), Math.sqrt(3) + 0.5, 0.03); assert.equal(corners(stage.shadows.town, stage).length, 36); for (const c of corners(stage.shadows.town, stage)) near(Math.hypot(...c.p), Math.sqrt(3));
-  const { mesh } = stage.shadows.town; assert.ok(mesh.castShadow && mesh.layers.mask === 1 << TOWN_SHADE && stage.shadows.fighters.mesh.layers.mask === 1 << FIGHTER_SHADE && stage.lines.mesh.layers.mask === 1); stage.ink = false; assert.equal(look(scene, eye()).calls, 1, 'outlines can be switched off');
+  const scene = new T.Scene(), stage = Stage.of(scene), b = new Builder().add(G.box, 0xff0000, 0, 0, 0, 2); b.fine = true; b.add(G.ball, 0xffffff, 9); const geo = b.build(), joint = stage.room(1), line = stage.lines.shape([{ geo, shell: true, width: 0.5, color: 0x00ff00 }]), dark = stage.shadows.still.shape([{ geo, shell: true }]);
+  stage.move(joint, new T.Matrix4()); stage.players.push({ draw: s => { if (s.ink) s.lines.put(line, joint); s.shadows.still.put(dark, joint); } }); assert.equal(look(scene, eye()).calls, 2); const got = corners(stage.lines, stage); assert.equal(got.length, 36); assert.deepEqual(got[0].color, [0, 1, 0]);
+  for (const c of got) near(Math.hypot(...c.p), Math.sqrt(3) + 0.5, 0.03); assert.equal(corners(stage.shadows.still, stage).length, 36); for (const c of corners(stage.shadows.still, stage)) near(Math.hypot(...c.p), Math.sqrt(3));
+  const { mesh } = stage.shadows.still; assert.ok(mesh.castShadow && mesh.layers.mask === 1 << STILL_SHADE && stage.shadows.moving.mesh.layers.mask === 1 << MOVING_SHADE && stage.lines.mesh.layers.mask === 1); stage.ink = false; assert.equal(look(scene, eye()).calls, 1, 'outlines can be switched off');
 });
 
 test('more than there was room for is still all drawn, and a steady picture makes nothing new', () => {
@@ -87,6 +87,10 @@ test('any material that can draw an InstancedMesh can draw a Medley', () => {
     const stage = Stage.of(new T.Scene()), m = stage.paint('test', () => paint(new Kind({ vertexColors: true })), { receive: true }), s = { vertexShader: T.ShaderLib[lib].vertexShader, fragmentShader: T.ShaderLib[lib].fragmentShader, uniforms: {} }; m.mesh.material.onBeforeCompile(s, null); const v = s.vertexShader;
     assert.ok(s.mine && v.includes('vLook = look;') && s.uniforms.rig === stage.rig && s.uniforms.skin === m.skin); assert.ok(/void main\(\) \{\s*takePiece\(\);/.test(v)); assert.equal((v.match(/takePiece\(\);/g) || []).length, 1); assert.ok(!/attribute vec4 look/.test(v), 'it comes from the texture instead'); assert.ok(v.includes('bShade < .5')); assert.notEqual(m.mesh.material.customProgramCacheKey(), 'mine');
   }
+  // A paint may bring a whole shader of its own, and may fill in what a shape is made of from its colours.
+  const own = new T.MeshStandardMaterial({ vertexColors: true }), told = []; own.onBeforeCompile = s => { s.vertexShader = 'attribute vec4 look; varying vec3 vLP; varying vec4 vLook;\n#include <common>\n#include <shadowmap_pars_vertex>\nvoid main() {\n  vLP = position; vLook = look;\n  #include <shadowmap_vertex>\n}'; }; own.userData.dress = geo => { told.push(geo); withLook(geo, 'brass'); };
+  const stage = Stage.of(new T.Scene()), m = stage.paint('own', () => own), box = new Builder().add(G.box, 0xffffff).build(), joint = stage.room(1), shape = m.shape([{ geo: box }]); stage.move(joint, new T.Matrix4()); stage.players.push({ draw: () => m.put(shape, joint) }); look(stage.scene, eye()); assert.deepEqual(told, [box]); assert.deepEqual(corners(m, stage)[0].look, [0, 255, 184, 255]);
+  const o = { vertexShader: '', fragmentShader: '', uniforms: {} }; own.onBeforeCompile(o, null); assert.ok(!o.vertexShader.includes('attribute vec4 look') && /varying vec4 vLook;[^]*void main\(\) \{\s*takePiece\(\);\s*vLP = position; vLook = look;/.test(o.vertexShader) && o.vertexShader.includes('bShade < .5'));
   const s = { vertexShader: T.ShaderLib.basic.vertexShader, fragmentShader: T.ShaderLib.basic.fragmentShader, uniforms: {} }; Stage.of(new T.Scene()).lines.mesh.material.onBeforeCompile(s, null); assert.ok(s.fragmentShader.startsWith('#define USE_COLOR'));
 });
 
@@ -99,7 +103,7 @@ test('every part of every character lands where its pose puts it', () => {
       for (let j = 0; j < from.count; j += 3) { const t = [0, 1, 2].map(c => new T.Vector3().fromBufferAttribute(from, j + c)); if (!t[0].equals(t[1]) || !t[0].equals(t[2])) real.push(...t); }
       for (let j = 0; j < real.length; j += 17) { const want = real[j].applyMatrix4(m), got = mine[i + j]; for (const a of [0, 1, 2]) near(got.p[a], want.getComponent(a), 1e-3, `${name} ${k}`); near(got.tint[1], new T.Color(0xff8040).g); assert.equal(got.shaded, 1); } i += real.length;
     }
-    assert.equal(i, mine.length, `${name}: nothing extra`); assert.equal(who.hats, parts.hat ? who.n : 0); assert.equal(who.stage.shadows.fighters.n, who.n * who.shadow.n);
+    assert.equal(i, mine.length, `${name}: nothing extra`); assert.equal(who.hats, parts.hat ? who.n : 0); assert.equal(who.stage.shadows.moving.n, who.n * who.shadow.n);
   }
 });
 
@@ -109,14 +113,14 @@ test('a loaded model takes the place of its stand-in', () => {
     try {
       assert.equal(createCharacter(name), parts); if (still) { new World(new T.Scene()); continue; }
       const scene = new T.Scene(), who = new Troupe(scene, name), { stage } = who; who.begin(); who.push({ x: 0, z: 0, yaw: 0 }, poseOf('run', 0.2)); who.end(); assert.equal(look(scene, eye()).calls, 3, name);
-      assert.equal(corners(who.fill, stage).length, 36 * (cat ? 3 : 2)); assert.equal(corners(stage.lines, stage).length, 36 * (cat ? 3 : 2), `${name}: helmet`); assert.equal(corners(stage.shadows.fighters, stage).length, 72);
+      assert.equal(corners(who.fill, stage).length, 36 * (cat ? 3 : 2)); assert.equal(corners(stage.lines, stage).length, 36 * (cat ? 3 : 2), `${name}: helmet`); assert.equal(corners(stage.shadows.moving, stage).length, 72);
     } finally { ASSET_MANIFEST[glb] = null; }
   }
 });
 
 test('whoever is out of the picture is not drawn, but still throws a shadow', () => {
   const scene = new T.Scene(), cats = new Troupe(scene, 'grunt'), { stage } = cats, count = (m, s) => m.n && [...Array(m.n).keys()].filter(i => m.at[i * 2] === s.first * m.step).length;
-  const go = (l, z = 0) => { cats.begin(); for (const c of l) c ? cats.push(c, poseOf('run', 1)) : cats.split(); cats.end(); look(scene, eye(0, z)); return [count(cats.fill, cats.body), count(stage.lines, cats.line), count(stage.shadows.fighters, cats.shadow), count(cats.fill, cats.hat), count(stage.lines, cats.hatLine)]; };
+  const go = (l, z = 0) => { cats.begin(); for (const c of l) c ? cats.push(c, poseOf('run', 1)) : cats.split(); cats.end(); look(scene, eye(0, z)); return [count(cats.fill, cats.body), count(stage.lines, cats.line), count(stage.shadows.moving, cats.shadow), count(cats.fill, cats.hat), count(stage.lines, cats.hatLine)]; };
   const here = { x: 0, z: 0, yaw: 0 }, away = { x: 0, z: 60, yaw: 0 }, bald = { x: 1, z: 0, yaw: 0, bare: true };
   assert.deepEqual(go([away, here, bald, null, here]), [3, 2, 4, 2, 1]); assert.deepEqual(go([away]), [0, 0, 1, 0, 0]); assert.deepEqual(go([away], 60), [1, 1, 1, 1, 1], 'each picture is judged by its own camera'); assert.deepEqual(go([]), [0, 0, 0, 0, 0]);
   cats.begin(); for (let i = 0; i < cats.cap + 5; i++) cats.push(here, poseOf('run', 1)); for (let i = 0; i < 99; i++) cats.helmet(0, 0, 0, 0, 0, 0, 1); assert.deepEqual([cats.n, cats.hats], [cats.cap, cats.cap + LOOSE.grunt], 'a full troupe turns newcomers away');
@@ -132,7 +136,7 @@ test('a house can step out of the town and back, and its shadow stays', () => {
   const ix = f.mesh.geometry.index, whole = [...ix.array], shadow = [...f.cast.geometry.index.array], { start, count } = f.ranges[b]; assert.equal(shadow.length, whole.length - f.ranges[c].count, 'what lies flat throws none');
   f.show(b, false); assert.deepEqual([...ix.array.slice(0, start)], whole.slice(0, start)); assert.ok(ix.array.slice(start, start + count).every(i => i === 0)); assert.deepEqual([...f.cast.geometry.index.array], shadow);
   const alone = f.piece(b); assert.deepEqual([...alone.index.array], whole.slice(start, start + count)); near(alone.boundingSphere.center.x, 5, 0.05); near(alone.boundingSphere.radius, 1, 0.05); assert.equal(alone.attributes.position, f.mesh.geometry.attributes.position, 'no second copy of its corners');
-  f.show(b, true); assert.deepEqual([...ix.array], whole); assert.equal(f.ranges[a].start, 0); assert.ok(f.cast.layers.mask === 1 << TOWN_SHADE && f.cast.castShadow && f.mesh.receiveShadow && !f.mesh.castShadow);
+  f.show(b, true); assert.deepEqual([...ix.array], whole); assert.equal(f.ranges[a].start, 0); assert.ok(f.cast.layers.mask === 1 << STILL_SHADE && f.cast.castShadow && f.mesh.receiveShadow && !f.mesh.castShadow);
 });
 
 // The whole street as the night draws it, without a graphics chip.
@@ -154,16 +158,22 @@ test('a full street takes few draw calls, and more cats cost none', () => {
 
 test('traps are built once, go off without building anything, and answer to whoever moves them', () => {
   const { scene, W, frame } = street(), view = eye(0, 9), def = SPOT.street, net = W.setItem('street', def, { type: 'net', age: 1 }), wall = W.setItem('cellarA', SPOT.cellarA, { type: 'wall', age: 2 }), gun = W.setItem('gunEast', SPOT.gunEast, { type: 'gouda', age: 0 }); frame({}, view);
-  const { paint } = W.items, used = paint.used, of = (it, i) => corners(paint, W.stage).filter(c => c.copy === it.joint + i); assert.ok(net.web && net.body && !net.turret && gun.turret && !wall.web); assert.equal(W.setItem('street', def, { type: 'net', age: 1 }), net, 'nothing changed');
+  const { paint } = W.traps, used = paint.used, of = (it, i) => corners(paint, W.stage).filter(c => c.copy === it.joint + i); assert.ok(net.web && net.body && !net.turret && gun.turret && !wall.web); assert.equal(W.setItem('street', def, { type: 'net', age: 1 }), net, 'nothing changed');
   gun.turret.rotation.y = Math.PI / 2; net.web.visible = false; frame({}, view); assert.equal(of(net, 0).length, 0); assert.ok(of(net, 1).length > 0); frame({}, eye(6, 13)); assert.ok(Math.max(...of(gun, 2).map(c => c.p[0])) > SPOT.gunEast.x + 1.25, 'the barrel points east');
   const low = Math.max(...of(wall, 1).map(c => c.p[1])), spent = W.setItem('cellarA', SPOT.cellarA, { type: 'wall', age: 2, spent: true }); W.setItem('street', def, { type: 'net', age: 1, spent: true }); frame({}, eye(9, 0)); assert.ok(spent !== wall && !wall.group.parent); assert.equal(paint.used, used, 'nothing to build in the middle of a night'); near(Math.max(...of(spent, 1).map(c => c.p[1])), low * 0.22, 0.05);
-  assert.equal(W.setItem('street', def, null), null); assert.equal(W.setItem('nowhere', def, null), null); const sketch = W.setItem('street', def, { type: 'gouda', age: 0, chalk: true }); frame({}, view); assert.ok(sketch.group.parent === scene && sketch.turret && W.items.chalk.mesh.visible); W.setItem('street', def, null); frame({}, view); assert.ok(!W.items.chalk.mesh.visible && !sketch.group.parent);
+  assert.equal(W.setItem('street', def, null), null); assert.equal(W.setItem('nowhere', def, null), null); const sketch = W.setItem('street', def, { type: 'gouda', age: 0, chalk: true }); frame({}, view); assert.ok(sketch.group.parent === scene && sketch.turret && W.traps.chalk.mesh.visible); W.setItem('street', def, null); frame({}, view); assert.ok(!W.traps.chalk.mesh.visible && !sketch.group.parent);
+});
+
+test('what other files reach for in the world is where it always was', () => {
+  const { W, scene } = street(); for (const k of ['moon', 'glass', 'halos', 'far', 'stars', 'moonDisc', 'skyMat', 'court', 'great', 'wheels', 'wheelGeo', 'solid', 'flames', 'fade', 'textures', 'items', 'courtAngle']) assert.ok(W[k] !== undefined, k);
+  for (const k of ['setNight', 'setMoon', 'runSeams', 'burn', 'turnCourt', 'storeSlot', 'setItem', 'fadeFor']) assert.equal(typeof W[k], 'function', k); assert.ok(W.fade.every(f => f.mats.length && f.mats.every(m => m.isMaterial))); assert.ok(W.wheelGeo.attributes.position && W.solid.isMaterial);
+  const net = W.setItem('yard', SPOT.yard, { type: 'net', age: 1, spent: true }); assert.equal(W.items.yard, net); assert.equal(net.key, 'net1s'); W.burn(1 / 60, 1, 0.5, null, []); W.setNight({ dawn: 1 }, 1, 0.5); W.setMoon(0.5); W.runSeams(1 / 60, 'main', 1, 0, null); scene.updateMatrixWorld();
 });
 
 test('the court turns with its cogs, the Great Wheel rolls, and both keep their shadows', () => {
-  const { W, frame } = street(), view = eye(0, 6), shadow = s => { const m = W.stage.shadows.town; return corners(m, W.stage).filter(c => c.copy === s); }; W.turnCourt(-1); assert.equal(W.courtAngle, -1); W.court.position.y = 0.5; W.great.position.set(3, 1.5, 4); W.great.children.forEach(c => { c.rotation.x += 1; }); frame({}, view);
+  const { W, frame } = street(), view = eye(0, 6), shadow = s => { const m = W.stage.shadows.moving; return corners(m, W.stage).filter(c => c.copy === s); }; W.turnCourt(-1); assert.equal(W.courtAngle, -1); W.court.position.y = 0.5; W.great.position.set(3, 1.5, 4); W.great.children.forEach(c => { c.rotation.x += 1; }); frame({}, view);
   const gate = shadow(W.turntable.joint); assert.ok(gate.length > 100); near(Math.max(...gate.map(c => Math.atan2(-c.p[2], c.p[0]))), -1 + 0.62, 0.08); assert.ok(gate.every(c => c.p[1] > 0.5)); near(Math.max(...shadow(W.greatWheel.joint).map(c => c.p[2])), 4 + 1.28, 0.05);
-  const wheel = corners(W.items.paint, W.stage).filter(c => c.copy === W.greatWheel.joint); assert.ok(wheel.length && wheel.every(c => c.shaded === 0), 'it takes no shadows'); assert.equal(corners(W.items.paint, W.stage).filter(c => c.copy >= W.turntable.cogs && c.copy < W.turntable.cogs + 4).every(c => c.shaded === 1), true);
+  const wheel = corners(W.traps.paint, W.stage).filter(c => c.copy === W.greatWheel.joint); assert.ok(wheel.length && wheel.every(c => c.shaded === 0), 'it takes no shadows'); assert.equal(corners(W.traps.paint, W.stage).filter(c => c.copy >= W.turntable.cogs && c.copy < W.turntable.cogs + 4).every(c => c.shaded === 1), true);
 });
 
 test('a house in front of Bella turns see-through on its own and comes back', () => {

@@ -4,7 +4,7 @@
 // This file has the moon, the hours, and the calls view.js makes.
 import * as T from 'three';
 import { town, setHour, skyColor, hour, LIGHT, SEAM } from './paint.js';
-import { Stage, TOWN_SHADE, FIGHTER_SHADE } from './batch.js';
+import { Stage, STILL_SHADE, MOVING_SHADE } from './batch.js';
 import { nightMix } from './sky.js';
 import { Ground } from './ground.js';
 import { Town } from './town.js';
@@ -20,8 +20,9 @@ export class World {
   constructor(scene) {
     const stage = this.stage = Stage.of(scene); this.scene = scene; this.solid = town(); this.lights();
     this.backdrop = new Backdrop(scene); this.land = new Ground(scene); this.town = new Town(scene, this.solid); this.lanterns = new Lanterns(scene);
-    this.turntable = new Court(scene, stage); this.wheels = new Wheels(stage); this.greatWheel = new GreatWheel(scene, stage); this.items = new Items(scene, stage);
-    this.flames = this.lanterns.flames; this.court = this.turntable.group; this.wheelGeo = this.wheels.geo; this.great = this.greatWheel.group;
+    this.turntable = new Court(scene, stage); this.wheels = new Wheels(stage); this.greatWheel = new GreatWheel(scene, stage); this.traps = new Items(scene, stage);
+    // What others reach for, under the names it has always had.
+    const { flames, glass, halos } = this.lanterns, { skyMat, far, stars, moonDisc } = this.backdrop; Object.assign(this, { flames, glass, halos, skyMat, far, stars, moonDisc, court: this.turntable.group, wheelGeo: this.wheels.geo, great: this.greatWheel.group, items: this.traps.at });
     this.textures = [...this.land.textures, ...this.town.textures]; this.fade = [...this.town.fade, this.greatWheel.fade];
     this.setNight({ dusk: 1 }, 1, 0);
   }
@@ -30,7 +31,7 @@ export class World {
     // One real light. Its brightness is fixed because paint.js only asks it "is this spot in the moon's shadow?"
     this.moon = new T.DirectionalLight(0xffffff, PI); this.moon.position.set(16, 34, 6);
     this.moon.castShadow = true; this.moon.shadow.mapSize.set(1024, 1024); this.moon.shadow.bias = -0.0006; this.moon.shadow.normalBias = 0.05;
-    const c = this.moon.shadow.camera; Object.assign(c, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 80 }); c.layers.enable(TOWN_SHADE); c.layers.enable(FIGHTER_SHADE);
+    const c = this.moon.shadow.camera; Object.assign(c, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 80 }); c.layers.enable(STILL_SHADE); c.layers.enable(MOVING_SHADE);
     s.add(this.moon); s.fog = new T.Fog(0x2a1a55, 60, 150); s.background = new T.Color();
   }
   // Move toward an hour. to: weights from sky.js. leak: how far the morning has come.
@@ -50,7 +51,7 @@ export class World {
   get courtAngle() { return this.turntable.angle; }
   turnCourt(angle) { this.turntable.turn(angle); }
   storeSlot(i, out) { return storeSlot(i, out); }
-  setItem(spot, def, state) { return this.items.set(spot, def, state); }
+  setItem(spot, def, state) { return this.traps.set(spot, def, state); }
   // Whatever stands between the camera and Bella thins out until she shows through.
   fadeFor(cam, x, z, dt, on) {
     const from = cam.position, ray = this.ray ||= new T.Ray(), hit = this.hit ||= new T.Vector3(); ray.origin.copy(from); ray.direction.set(x, 0.9, z).sub(from); const len = ray.direction.length(); ray.direction.normalize();

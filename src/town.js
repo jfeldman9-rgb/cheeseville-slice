@@ -20,9 +20,10 @@ function banner(g, cat) {
 }
 function banners() {
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'), pos = [], uv = [];
-  [false, true].forEach((cat, i) => { g.save(); g.beginPath(); g.rect(i * 128, 0, 128, 256); g.clip(); g.translate(i * 128, 0); banner(g, cat); g.restore(); });
-  const hang = (i, k, spots) => { for (const [x, y, z] of spots) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { pos.push(x + a * 0.6 * k, y + b * 1.2 * k, z); uv.push((i + (a + 1) / 2) / 2, (b + 1) / 2); } };
-  hang(0, 1, [-11.5, -8, 8, 11.5].map(x => [x, 2.4, -17.45])); hang(1, 1.1, [[-3.6, 2.2, -28], [3.6, 2.2, -28], [-3.6, 2.2, -23], [3.6, 2.2, -23]]);
+  // The cat side is painted back to front, so that the same gold edge is on both sides of the join and neither shows a line of the other.
+  for (const cat of [false, true]) { g.save(); g.beginPath(); g.rect(cat ? 128 : 0, 0, 128, 256); g.clip(); if (cat) { g.translate(256, 0); g.scale(-1, 1); } banner(g, cat); g.restore(); }
+  const hang = (cat, k, spots) => { for (const [x, y, z] of spots) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { pos.push(x + a * 0.6 * k, y + b * 1.2 * k, z); uv.push(cat ? 1 - (a + 1) / 4 : (a + 1) / 4, (b + 1) / 2); } };
+  hang(false, 1, [-11.5, -8, 8, 11.5].map(x => [x, 2.4, -17.45])); hang(true, 1.1, [[-3.6, 2.2, -28], [3.6, 2.2, -28], [-3.6, 2.2, -23], [3.6, 2.2, -23]]);
   const map = new T.CanvasTexture(c), geo = new T.BufferGeometry(); map.colorSpace = T.SRGBColorSpace; geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
   const m = new T.Mesh(geo, new T.MeshBasicMaterial({ map, alphaTest: 0.5, side: T.DoubleSide, color: 0xb9a9cc })); m.name = 'banners'; return m;
 }
@@ -62,7 +63,7 @@ function rest(b) {
   low(7, 17.6, 3, 6.3, 0.8);
   for (let i = 0; i < 6; i++) { b.of('timber').add(G.cyl, 0x74402c, 8 + i * 1.7, 1.3, 4.7, 0.5, 1, 0.5); b.of('brass').add(G.cyl, GOLD, 8 + i * 1.7, 1.3, 4.7, 0.52, 0.12, 0.52); }
   // market stall
-  b.of('timber').add(G.box, 0x74402c, -8.4, 1.2, 9.4, 2.6, 0.8, 1.4); b.of('cloth'); for (let i = 0; i < 7; i++) b.add(G.box, i % 2 ? 0xe9d9c8 : 0x15808f, -9.6 + i * 0.4, 2.6, 9.5, 0.4, 0.1, 2.2, 0.25);
+  b.of('timber').add(G.box, 0x74402c, -8.4, 1.2, 9.4, 2.6, 0.8, 1.4); b.of('plain'); for (let i = 0; i < 7; i++) b.add(G.box, i % 2 ? 0xe9d9c8 : 0x15808f, -9.6 + i * 0.4, 2.6, 9.5, 0.4, 0.1, 2.2, 0.25);
   b.of('timber'); for (const x of [-9.6, -7.2]) b.add(G.rod, TIMBER, x, 1.7, 10.3, 0.07, 1.9, 0.07);
   b.of('cheese'); cheeseWheel(b, -8.9, 1.75, 9.4, 0.36, 0.3); cheeseWheel(b, -8, 1.75, 9.4, 0.36, 0.3);
   // end wall of the cellar, stacked with bait

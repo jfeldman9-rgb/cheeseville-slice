@@ -29,7 +29,7 @@ function floor() {
   // brass: a toothed ring round the edge, four spokes, and a cog like a cheese in the middle
   b.of('brass'); for (let j = 0; j < 72; j++) { const a = j * PI / 36; b.add(G.box, j % 2 ? BRASS : 0xb87519, 5.98 * sin(a), 0.045, 5.98 * cos(a), 0.525, 0.06, 0.3, 0, a); if (j % 2) b.add(G.box, BRASS, 6.23 * sin(a), 0.045, 6.23 * cos(a), 0.3, 0.06, 0.24, 0, a); }
   for (let j = 0; j < 4; j++) { const a = j * PI / 2 + PI / 4; b.add(G.box, BRASS, 3.4 * sin(a), 0.045, 3.4 * cos(a), 0.15, 0.05, 4.9, 0, a); }
-  b.of('cheese'); cog(b, 0.86, 12, 0.055, 0.07, GOLD); for (const [x, z, r] of [[0.3, 0.2, 0.2], [-0.35, -0.1, 0.24], [0.1, -0.45, 0.15]]) b.add(G.cyl, ROOF2, x, 0.085, z, r, 0.02, r);
+  cog(b, 0.86, 12, 0.055, 0.07, GOLD); for (const [x, z, r] of [[0.3, 0.2, 0.2], [-0.35, -0.1, 0.24], [0.1, -0.45, 0.15]]) b.add(G.cyl, ROOF2, x, 0.085, z, r, 0.02, r);
   // The gate that swings between the cellar and Main Street. At angle 0 it closes the cellar.
   const gate = new Builder().of('brass');
   for (let i = 0; i <= 12; i++) {
@@ -47,7 +47,7 @@ export class Court {
     const g = this.group = new T.Group(); g.name = 'court'; scene.add(g);
     const { b, gate } = floor(), whole = new Fixed(); whole.add(gate, { casts: false }); whole.add(b, { casts: false }); this.floor = whole.build(g, 'court floor', street({ vertexColors: true }, true));
     // Its shadow goes in with those of the other things that move.
-    this.joint = stage.room(1); this.dark = stage.shadows.town.shape([{ geo: gate.build() }]);
+    this.joint = stage.room(1); this.dark = stage.shadows.moving.shape([{ geo: gate.build() }]);
     const c = new Builder().of('brass'); cog(c, 1.06, 13, 0.07, 0.1); c.add(G.disc, 0x9a5f14, 0, 0.125, 0, 0.8, 0.02, 0.8); for (let i = 0; i < 5; i++) c.add(G.cyl, GAP, sin(i * 1.257) * 0.5, 0.135, cos(i * 1.257) * 0.5, 0.18, 0.02, 0.18); c.add(G.cyl, GOLD, 0, 0.16, 0, 0.2, 0.1, 0.2);
     this.paint = things(stage); this.cog = this.paint.shape([{ geo: c.build() }]); this.cogs = stage.room(PITS.length); this.stage = stage; stage.players.push(this); this.turn(0);
   }
@@ -56,7 +56,7 @@ export class Court {
     PITS.forEach((p, i) => this.stage.move(this.cogs + i, M.makeRotationY(-angle * 36 / 13 + p + i * 0.24).setPosition(cos(p) * COG_AT, 0, sin(p) * COG_AT)));
   }
   draw(stage) {
-    stage.move(this.joint, this.group.matrixWorld); stage.shadows.town.put(this.dark, this.joint);
-    PITS.forEach((p, i) => { if (stage.sees(cos(p) * COG_AT, 0, sin(p) * COG_AT, 1.4)) this.paint.put(this.cog, this.cogs + i); });
+    stage.move(this.joint, this.group.matrixWorld); stage.shadows.moving.put(this.dark, this.joint);
+    for (let i = 0; i < PITS.length; i++) if (stage.sees(cos(PITS[i]) * COG_AT, 0, sin(PITS[i]) * COG_AT, 1.4)) this.paint.put(this.cog, this.cogs + i);
   }
 }

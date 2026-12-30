@@ -32,7 +32,7 @@ function build({ type, age, spent }, w) {
 
 export class Items {
   constructor(scene, stage) {
-    this.scene = scene; this.paint = things(stage); this.dark = stage.shadows.town; this.at = {}; this.shapes = {}; this.joints = Object.fromEntries(SPOTS.map(s => [s.id, stage.room(PARTS.length)])); stage.players.push(this);
+    this.scene = scene; this.paint = things(stage); this.dark = stage.shadows.still; this.at = {}; this.shapes = {}; this.joints = Object.fromEntries(SPOTS.map(s => [s.id, stage.room(PARTS.length)])); stage.players.push(this);
     this.chalk = stage.paint('chalk', () => new T.MeshBasicMaterial({ transparent: true, opacity: 0.4 }), { full: false });
   }
   // Every kind of trap is built once and kept: a corner of it is a few numbers in batch.js's texture.
@@ -57,10 +57,10 @@ export class Items {
   draw(stage) {
     for (const spot in this.at) {
       const it = this.at[spot], paint = it.chalk ? this.chalk : this.paint;
-      PARTS.forEach((k, i) => {
-        const o = it[k], s = it.shape[k], joint = it.joint + i; if (!o || !o.visible) return; stage.move(joint, o.matrixWorld); if (s.dark) this.dark.put(s.dark, joint);
+      for (let i = 0; i < PARTS.length; i++) {
+        const o = it[PARTS[i]], s = it.shape[PARTS[i]], joint = it.joint + i; if (!o || !o.visible) continue; stage.move(joint, o.matrixWorld); if (s.dark) this.dark.put(s.dark, joint);
         near.copy(s.ball).applyMatrix4(o.matrixWorld); if (stage.sees(near.center.x, near.center.y, near.center.z, near.radius)) paint.put(s.shape, joint);
-      });
+      }
     }
   }
 }

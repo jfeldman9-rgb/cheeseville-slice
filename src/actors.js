@@ -23,7 +23,7 @@ export class Troupe {
     // Outlines use the plain shape, without eyes and trim, and only near cats get one. Legs and cats' tails go without.
     this.line = stage.lines.shape(keys.map((k, joint) => ({ k, geo: parts[k], joint, shell: true, width, color })).filter(p => !p.k.startsWith('leg') && !(p.k === 'tail' && cat)));
     // One plain shape that follows the whole character casts its shadow.
-    this.shadow = stage.shadows.fighters.shape(['body', 'head', 'cape'].filter(k => parts[k]).map(k => ({ geo: parts[k], joint: keys.length, at: PIVOT[k], shell: true })));
+    this.shadow = stage.shadows.moving.shape(['body', 'head', 'cape'].filter(k => parts[k]).map(k => ({ geo: parts[k], joint: keys.length, at: PIVOT[k], shell: true })));
     this.reach = max(...keys.map(k => v.fromArray(PIVOT[k]).setY(PIVOT[k][1] - MIDDLE).length() + reach(parts[k]))) + width;
     if (parts.hat) {
       this.hatCap = this.cap + (LOOSE[name] || 0); this.hatFirst = stage.room(this.hatCap); this.hatBalls = new Float32Array(this.hatCap * 4); this.hatReach = reach(parts.hat) + width;
@@ -62,7 +62,7 @@ export class Troupe {
   draw({ lines, shadows, ink }) {
     const { stage, fill, balls: b, hatBalls: h } = this;
     for (let i = 0; i < this.n; i++) {
-      const joint = this.first + i * this.step, o = i * 4; shadows.fighters.put(this.shadow, joint); if (!stage.sees(b[o], b[o + 1], b[o + 2], b[o + 3])) continue;
+      const joint = this.first + i * this.step, o = i * 4; shadows.moving.put(this.shadow, joint); if (!stage.sees(b[o], b[o + 1], b[o + 2], b[o + 3])) continue;
       fill.put(this.body, joint); if (ink && i < this.cut) lines.put(this.line, joint);
     }
     for (let i = 0; i < this.hats; i++) { const joint = this.hatFirst + i, o = i * 4; if (!stage.sees(h[o], h[o + 1], h[o + 2], h[o + 3])) continue; fill.put(this.hat, joint); if (ink && i < this.hatCut) lines.put(this.hatLine, joint); }

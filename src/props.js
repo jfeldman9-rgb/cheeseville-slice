@@ -48,12 +48,12 @@ export class Lanterns {
 export class Wheels {
   constructor(stage, cap = 90) {
     const w = new Builder().of('cheese'); cheeseWheel(w, 0, 0, 0, 0.42, 0.34); for (let i = 0; i < 4; i++) w.add(G.cyl, 0xd9780f, sin(i * 1.7) * 0.22, 0.165, cos(i * 1.7) * 0.22, 0.07, 0.03, 0.07);
-    const geo = this.geo = w.build(); geo.computeBoundingSphere(); this.paint = things(stage); this.shape = this.paint.shape([{ geo }]); this.dark = stage.shadows.town.shape([{ geo }]);
+    const geo = this.geo = w.build(); geo.computeBoundingSphere(); this.paint = things(stage); this.shape = this.paint.shape([{ geo }]); this.dark = stage.shadows.moving.shape([{ geo }]);
     this.stage = stage; this.first = stage.room(cap); this.balls = new Float32Array(cap * 4); this.count = 0; this.instanceMatrix = { needsUpdate: false }; stage.players.push(this);
   }
   setMatrixAt(i, m) { this.stage.move(this.first + i, m, WHITE, false); near.copy(this.geo.boundingSphere).applyMatrix4(m); near.center.toArray(this.balls, i * 4); this.balls[i * 4 + 3] = near.radius; }
   draw(stage) {
-    const b = this.balls; for (let i = 0, o = 0; i < this.count; i++, o += 4) { stage.shadows.town.put(this.dark, this.first + i); if (stage.sees(b[o], b[o + 1], b[o + 2], b[o + 3])) this.paint.put(this.shape, this.first + i); }
+    const b = this.balls; for (let i = 0, o = 0; i < this.count; i++, o += 4) { stage.shadows.moving.put(this.dark, this.first + i); if (stage.sees(b[o], b[o + 1], b[o + 2], b[o + 3])) this.paint.put(this.shape, this.first + i); }
   }
 }
 // Position a wheel in one of the two store stacks.
@@ -70,12 +70,12 @@ export class GreatWheel {
     // The group rolls about; what hangs in it turns on its axle. That mesh is only drawn while the wheel is see-through, and otherwise just says where it is.
     const geo = g.build(), mat = town(), ghost = this.ghost = new T.Mesh(geo, mat); ghost.visible = false; ghost.name = 'Great Wheel, see-through'; geo.computeBoundingSphere();
     this.group = new T.Group(); this.group.name = 'Great Wheel'; this.group.add(ghost); this.group.position.set(HOME[0], 1.5, HOME[1]); scene.add(this.group);
-    this.paint = things(stage); this.shape = this.paint.shape([{ geo }]); this.dark = stage.shadows.town.shape([{ geo }]); this.line = stage.lines.shape([{ geo, width: 0.05, color: 0x2a1530 }]); this.joint = stage.room(1); stage.players.push(this);
+    this.paint = things(stage); this.shape = this.paint.shape([{ geo }]); this.dark = stage.shadows.moving.shape([{ geo }]); this.line = stage.lines.shape([{ geo, width: 0.05, color: 0x2a1530 }]); this.joint = stage.room(1); stage.players.push(this);
     // Bella stands behind it for half the night, so it thins out for her like a house does, only less.
     this.fade = { box: new T.Box3(), at: this.group.position, size: SIZE, mats: [mat], ghost, least: 0.42, o: 1 };
   }
   draw(stage) {
-    const { joint, ghost } = this; stage.move(joint, ghost.matrixWorld, WHITE, false); stage.shadows.town.put(this.dark, joint); if (ghost.visible) return;
+    const { joint, ghost } = this; stage.move(joint, ghost.matrixWorld, WHITE, false); stage.shadows.moving.put(this.dark, joint); if (ghost.visible) return;
     near.copy(ghost.geometry.boundingSphere).applyMatrix4(ghost.matrixWorld); if (!stage.sees(near.center.x, near.center.y, near.center.z, near.radius + 0.05)) return;
     this.paint.put(this.shape, joint); if (stage.ink) stage.lines.put(this.line, joint);
   }

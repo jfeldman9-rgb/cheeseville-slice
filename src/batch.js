@@ -5,11 +5,13 @@
 //
 // To the material, a shape in a Medley looks just like a copy in a three.js InstancedMesh: `instanceMatrix` puts it in place and `instanceColor` tints it.
 // So any material that can draw an InstancedMesh works here as it is, a MeshStandardMaterial too. `position`, `normal`, `color` and `look` are there as usual.
+// A material that was not made by a Medley (scene.overrideMaterial, say) finds only triangles with no size, and draws nothing.
 import * as T from 'three';
 
 // Meshes on these layers are drawn into shadow maps and nowhere else: a light's shadow camera must see the layer, the player's camera does not.
-// They are apart so that a light can keep the town's shadows for a while and still draw the fighters' every frame.
-export const TOWN_SHADE = 1, FIGHTER_SHADE = 2;
+//   STILL_SHADE   the town and its traps, which a light could draw once and keep for a while
+//   MOVING_SHADE  everyone and everything that moves
+export const STILL_SHADE = 1, MOVING_SHADE = 2;
 
 export const PIECE = 48;             // triangles in one piece of a shape
 const CORNERS = PIECE * 3, WIDE = 1024, JOINT = 4;      // a joint is four texels: three rows of its matrix, then its tint and whether shadows fall on it
@@ -78,7 +80,9 @@ export class Medley {
   //   shell  true to leave out its fine detail
   //   width  how far to push it out along its hull, for an outline
   //   color  one colour for all of it, for an outline
+  // If the material has userData.dress, every geometry goes through that first: a way for a paint to fill in `look` from the colours.
   shape(parts) {
+    const { dress } = this.mesh.material.userData; if (dress && this.full) for (const p of parts) dress(p.geo);
     const size = parts.map(({ geo, shell }) => shell && geo.userData.shell || (geo.index || geo.attributes.position).count), all = size.reduce((a, b) => a + b, 0), n = Math.ceil(all / CORNERS), first = this.used;
     this.data = grown(this.data, (first + n) * this.step); this.used += n; const d = this.data, w = this.full ? 12 : 4; let c = 0, o = 0;
     const next = () => { o = ((first + Math.floor(c / CORNERS)) * this.step + 1) * 4 + c % CORNERS * w; c++; };
@@ -119,8 +123,8 @@ export class Stage {
   constructor(scene) {
     this.scene = scene; this.data = new Float32Array(0); this.rig = { value: null }; this.joints = 0; this.moved = false; this.medleys = []; this.players = []; this.paints = {};
     this.eye = new T.Frustum(); this.lens = new T.Matrix4(); this.ink = true;                       // ink: draw outlines
-    const dark = shade => new Medley(this, `shadows ${shade}`, new T.MeshDepthMaterial({ shadowSide: T.BackSide }), { full: false, shade });
-    this.lines = new Medley(this, 'outlines', new T.MeshBasicMaterial({ side: T.BackSide }), { full: false }); this.lines.mesh.renderOrder = 1; this.shadows = { town: dark(TOWN_SHADE), fighters: dark(FIGHTER_SHADE) };
+    const dark = (name, shade) => new Medley(this, name, new T.MeshDepthMaterial({ shadowSide: T.BackSide }), { full: false, shade });
+    this.lines = new Medley(this, 'outlines', new T.MeshBasicMaterial({ side: T.BackSide }), { full: false }); this.lines.mesh.renderOrder = 1; this.shadows = { still: dark('shadows of still things', STILL_SHADE), moving: dark('shadows of moving things', MOVING_SHADE) };
     // three.js calls this for every picture, once the camera is in its final place and before it works out what to draw.
     const before = scene.onBeforeRender; scene.onBeforeRender = (r, s, camera, to) => { before.call(scene, r, s, camera, to); this.ready(camera); };
   }
@@ -157,7 +161,7 @@ export class Fixed {
     g.setIndex(new T.BufferAttribute(full.slice(), 1)); const m = this.mesh = still(scene, name, new T.Mesh(g, mat)); m.receiveShadow = true;
     this.pieces.length = 0; if (!dark.length) return this;
     const s = new T.BufferGeometry().setAttribute('position', g.attributes.position); s.setIndex(new T.BufferAttribute(Index.from(dark), 1));
-    const c = this.cast = still(scene, name + ': shadow', new T.Mesh(s, new T.MeshDepthMaterial({ shadowSide: T.BackSide }))); c.castShadow = true; c.layers.set(TOWN_SHADE);
+    const c = this.cast = still(scene, name + ': shadow', new T.Mesh(s, new T.MeshDepthMaterial({ shadowSide: T.BackSide }))); c.castShadow = true; c.layers.set(STILL_SHADE);
     return this;
   }
   show(i, on) {
