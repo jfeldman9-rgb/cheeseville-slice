@@ -8,11 +8,11 @@ import { readPng } from '../tools/grade.mjs';
 import * as LAYOUT from '../src/config.js';
 import { BOX } from '../src/glow.js';
 
-const file = p => new URL('../' + p, import.meta.url).pathname, note = JSON.parse(fs.readFileSync(file(FILES.note))), high = await heights(), T = await import('three'), { World } = await import('../src/world.js');
+const file = p => new URL('../' + p, import.meta.url).pathname, note = JSON.parse(fs.readFileSync(file(FILES.note))), high = await heights(), T = await import('three'), { World } = await import('../src/world.js'), { street } = await import('../src/mat-street.js');
 const plan = readPng(file(FILES.plan)), shade = readPng(file(FILES.shade)), face = readPng(file(FILES.face));
 const spot = (pic, x, z) => (Math.floor((z - BOX.z0) / BOX.d * pic.h) * pic.w + Math.floor((x - BOX.x0) / BOX.w * pic.w)) * 3, metres = (x, z) => plan.data[spot(plan, x, z)] / 255 * (EDGE[1] - EDGE[0]) + EDGE[0], water = (x, z) => shade.data[spot(shade, x, z) + 2] / 255;
 // Walks over the open ground, on a grid.
-function* street(by = 0.1) { for (let z = -17; z < 21; z += by) for (let x = -15.5; x < 12.5; x += by) if (Math.hypot(x, z) > 7.1 && high[Math.floor((z - BOX.z0) / BOX.d * PLAN[1]) * PLAN[0] + Math.floor((x - BOX.x0) / BOX.w * PLAN[0])] < 0.1) yield [x, z]; }
+function* ground(by = 0.1) { for (let z = -17; z < 21; z += by) for (let x = -15.5; x < 12.5; x += by) if (Math.hypot(x, z) > 7.1 && high[Math.floor((z - BOX.z0) / BOX.d * PLAN[1]) * PLAN[0] + Math.floor((x - BOX.x0) / BOX.w * PLAN[0])] < 0.1) yield [x, z]; }
 
 test('the baked ground fits the layout and the town that stands on it', () => {
   assert.equal(note.layout, signature(), 'config.js has changed since the ground was baked. Run node tools/bake-gate.mjs'); const off = moved(note.footprint, footprint(high));
@@ -27,7 +27,7 @@ test('a stale bake is noticed: a moved house, a new lantern or a wall across the
 });
 
 test('the pictures are the size and shape the shader reads', () => {
-  assert.deepEqual([plan.w, plan.h, shade.w, shade.h, face.w, face.h], [...PLAN, ...SHADE, FACE, FACE]); let stone = 0, n = 0; for (const [x, z] of street()) { n++; if (metres(x, z) > 0) stone++; }
+  assert.deepEqual([plan.w, plan.h, shade.w, shade.h, face.w, face.h], [...PLAN, ...SHADE, FACE, FACE]); let stone = 0, n = 0; for (const [x, z] of ground()) { n++; if (metres(x, z) > 0) stone++; }
   assert.ok(stone / n > 0.7 && stone / n < 0.95, `${(100 * stone / n).toFixed(0)}% stone, the rest is joints`); let sum = 0; for (let i = 0; i < face.data.length; i += 3) sum += face.data[i] - 127.5; assert.ok(Math.abs(sum / (face.w * face.h)) < 2, 'a stone leans no way on the whole');
   let kb = 0; for (const f of Object.values(FILES)) kb += fs.statSync(file(f)).size / 1024; assert.ok(kb < 3200, `${kb.toFixed(0)} KB to download`);
 });
@@ -40,9 +40,16 @@ test('no stretch of paving comes back within a screen of itself', () => {
 });
 
 test('water stands on a tenth to a fifth of the street, and never on the gold path or under a trap', () => {
-  let wet = 0, n = 0; for (const [x, z] of street(0.15)) { n++; if (water(x, z) > 0.5) wet++; } assert.ok(wet / n > 0.08 && wet / n < 0.2, `${(100 * wet / n).toFixed(0)}% of the street is under water`);
+  let wet = 0, n = 0; for (const [x, z] of ground(0.15)) { n++; if (water(x, z) > 0.5) wet++; } assert.ok(wet / n > 0.08 && wet / n < 0.2, `${(100 * wet / n).toFixed(0)}% of the street is under water`);
   for (let z = -13.5; z < 13.5; z += 0.2) if (Math.abs(z) > 7.1) for (const x of [-0.6, 0, 0.6]) assert.ok(water(x, z) < 0.3, `a puddle on the gold path at ${x}, ${z.toFixed(1)}`);
   for (const s of LAYOUT.SPOTS) if (s.kind === 'floor' && s.route !== 'cellar') assert.ok(water(s.x, s.z) < 0.3, s.id);
+});
+
+test('all three paints come out whole, and none of them can stop the chip from skipping hidden ground', () => {
+  for (const kind of ['paved', 'laid', 'court']) {
+    const s = { vertexShader: '', fragmentShader: '', uniforms: {} }; street({}, kind).onBeforeCompile(s); const f = s.fragmentShader; assert.ok(!/undefined|NaN|\[object/.test(f), kind); assert.ok(!/\bdiscard\b/.test(f), kind); assert.equal(f.split('{').length, f.split('}').length, kind); assert.equal(f.split('(').length, f.split(')').length, kind);
+    for (const [, names] of f.matchAll(/uniform (?:highp )?(?:sampler2D|float|vec[234]) ([\w, ]+);/g)) for (const n of names.split(', ')) if (!['diffuse', 'opacity', 'roughness', 'metalness', 'directionalLightShadows'].includes(n)) assert.ok(s.uniforms[n], `${kind}: nothing fills in ${n}`);
+  }
 });
 
 test('the ground stays inside its budget, and the paint finds what it looks for', () => {

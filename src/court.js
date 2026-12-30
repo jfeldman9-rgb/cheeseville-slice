@@ -9,23 +9,24 @@ import { ARC_HALF, ARC_R } from './config.js';
 const { PI, sin, cos, hypot, min, max } = Math, COG_AT = 7.62, PITS = [1, 3, 5, 7].map(k => k * PI / 4), M = new T.Matrix4(), RIM = 0.045;
 const dice = (a, b = 0) => { const v = sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); }, rgb = hex => new T.Color(hex).toArray(), polar = (r, a) => [r * sin(a), r * cos(a)];
 // The same three stones as in mat-street.js: slate, violet grey and worn pale. t runs from 0 to 1.
-const quarry = t => [[0.07, 0.16, 0.315], [0.054, 0.122, 0.25], [0.108, 0.218, 0.34]].map(([a, b, c]) => { const m = a + (b - a) * min(1, t * 2); return m + (c - m) * max(0, t * 2 - 1); });
+const quarry = t => [[0.07, 0.165, 0.325], [0.054, 0.116, 0.243], [0.108, 0.214, 0.335]].map(([a, b, c]) => { const m = a + (b - a) * min(1, t * 2); return m + (c - m) * max(0, t * 2 - 1); });
 
 // ---------- cut shapes ----------
 // One block with a flat top and a bevelled rim. corners: [x, z] going round at its foot; rim: how far in the top starts. Its normals lean outward along the rim, so light
 // rolls over the edge as if it were round. own: the block's number, 0 to 1, which gives it its own face in mat-street.js. low: how open its foot is to the sky.
 export function block(b, color, corners, rim, y0, y1, { own = 0, low = 0.15, top = null } = {}) {
   const h = b.main, first = h.pos.length / 3, n = corners.length, [, metal, smooth] = b.stuff; let area = 0; corners.forEach(([x, z], i) => { const [u, w] = corners[(i + 1) % n]; area += x * w - u * z; }); const c = area > 0 ? [...corners].reverse() : corners, s = [];
+  const dome = metal ? 0.42 : 0.22;            // metal is polished round, so its top catches light like a bar and not like a sheet
   // Every side moves in by `rim`; the corners of the top are where they meet.
   for (let i = 0; i < n; i++) { const [ax, az] = c[(i + n - 1) % n], [x, z] = c[i], [bx, bz] = c[(i + 1) % n], l = hypot(x - ax, z - az), m = hypot(bx - x, bz - z), p = [(z - az) / l, -(x - ax) / l], q = [(bz - z) / m, -(bx - x) / m], k = 1 + p[0] * q[0] + p[1] * q[1], ox = (p[0] + q[0]) / k, oz = (p[1] + q[1]) / k; s.push([x, z, ox, oz]); }
   const put = (x, y, z, nx, nz, open) => { const l = hypot(nx, 1, nz); h.pos.push(Math.fround(x), Math.fround(y), Math.fround(z)); h.nor.push(nx / l, 1 / l, nz / l); h.col.push(...color); h.look.push(own * 250 | 0, metal * 255 | 0, smooth * 255 | 0, open * 255 | 0); };
-  s.forEach(([x, z, ox, oz], i) => { const [tx, tz] = top ? (area > 0 ? [...top].reverse() : top)[i] : [x + ox * rim, z + oz * rim]; put(tx, y1, tz, -ox * 0.22, -oz * 0.22, 1); }); s.forEach(([x, z, ox, oz]) => put(x, y0, z, -ox * 1.25, -oz * 1.25, low));
+  s.forEach(([x, z, ox, oz], i) => { const [tx, tz] = top ? (area > 0 ? [...top].reverse() : top)[i] : [x + ox * rim, z + oz * rim]; put(tx, y1, tz, -ox * dome, -oz * dome, 1); }); s.forEach(([x, z, ox, oz]) => put(x, y0, z, -ox * 1.25, -oz * 1.25, low));
   for (let i = 1; i < n - 1; i++) h.idx.push(first, first + i, first + i + 1); for (let i = 0; i < n; i++) { const j = (i + 1) % n; h.idx.push(first + i, first + n + i, first + n + j, first + i, first + n + j, first + j); }
 }
 const wedge = (r0, r1, a0, a1, gap) => [polar(r0, a0 + gap / r0), polar(r0, a1 - gap / r0), polar(r1, a1 - gap / r1), polar(r1, a0 + gap / r1)], round = (x, z, r, n, turn = 0) => Array.from({ length: n }, (_, i) => [x + r * sin(i * 2 * PI / n + turn), z + r * cos(i * 2 * PI / n + turn)]);
 // A flat ring with both rims bevelled.
 function hoop(b, color, r0, r1, y0, y1, rim = 0.03, n = 96) {
-  const h = b.main, first = h.pos.length / 3, [, metal, smooth] = b.stuff; for (let i = 0; i < n; i++) { const a = i * 2 * PI / n, s = sin(a), c = cos(a); for (const [r, y, out, open] of [[r0, y0, -1.2, 0.15], [r0 + rim, y1, -0.25, 1], [r1 - rim, y1, 0.25, 1], [r1, y0, 1.2, 0.15]]) { const l = hypot(out, 1); h.pos.push(Math.fround(r * s), y, Math.fround(r * c)); h.nor.push(out * s / l, 1 / l, out * c / l); h.col.push(...color); h.look.push(0, metal * 255 | 0, smooth * 255 | 0, open * 255 | 0); } }
+  const h = b.main, first = h.pos.length / 3, [, metal, smooth] = b.stuff; for (let i = 0; i < n; i++) { const a = i * 2 * PI / n, s = sin(a), c = cos(a); for (const [r, y, out, open] of [[r0, y0, -1.2, 0.15], [r0 + rim, y1, -0.7, 1], [r1 - rim, y1, 0.7, 1], [r1, y0, 1.2, 0.15]]) { const l = hypot(out, 1); h.pos.push(Math.fround(r * s), y, Math.fround(r * c)); h.nor.push(out * s / l, 1 / l, out * c / l); h.col.push(...color); h.look.push(0, metal * 255 | 0, smooth * 255 | 0, open * 255 | 0); } }
   for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { const p = first + i * 4 + k, q = first + (i + 1) % n * 4 + k; h.idx.push(p, p + 1, q + 1, p, q + 1, q); }
 }
 const teeth = (b, color, n, r0, r1, wide, y0, y1, turn = 0) => { for (let i = 0; i < n; i++) { const a = i * 2 * PI / n + turn, w = PI / n * wide; block(b, color, [polar(r0, a - w), polar(r0, a + w), polar(r1, a + w * 0.62), polar(r1, a - w * 0.62)], 0.028, y0, y1); } };

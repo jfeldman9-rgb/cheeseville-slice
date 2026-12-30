@@ -44,19 +44,19 @@ float stream(vec3 s, float wide) {
 vec3 seamLight(float core, float spill) {
   vec2 p = vWP.xz; float r = length(p), wide = mix(3.4, 1.5, sMap);
   float f = mix(stream(pathMain(p), wide), stream(pathCellar(p), wide), sWay);
-  float ring = sBlaze * (1. - smoothstep(6.3, 6.9, r)) * (.7 + .5 * sin(r * 3.2 - sFlow * 5.)), k = f * sGlow + ring * 1.5;
+  float ring = sBlaze * (1. - smoothstep(6.3, 6.9, r)) * (.7 + .5 * sin(r * 3.2 - sFlow * 5.)), k = f * sGlow + ring * 1.1;
   return (mix(vec3(1., .5, .085), vec3(1.25, .74, .2), core * min(1., k * .7)) * max(core, sMap * .85) + vec3(.62, .25, .03) * (spill * .8 + .05)) * k;
 }
 `;
 const STONE = `
 uniform sampler2D tPlan, tShade, tFace; uniform highp sampler2D tLamps; const float LAMP_Y = ${LAMP_Y.toFixed(2)}, MOST = ${MOST.toFixed(2)};
 // Each stone cuts its own piece out of the picture of hewn stone and turns it its own way, so no two look alike. xy: which way it leans there, z: height, -.5 to .5.
-vec3 faceOf(vec2 p, float own, vec2 px, vec2 py) {
+vec3 faceOf(vec2 p, float own, float foot) {
   float q = fract(own * 5.37) * 4., side = step(2., q), way = step(1., mod(q, 2.)) * 2. - 1., k = 1. / 2.4; vec2 a = mix(p, p.yx, side) * way + vec2(own * 3.1, own * 7.7) * 2.4;
-  vec3 f = textureGrad(tFace, a * k, mix(px, px.yx, side) * k, mix(py, py.yx, side) * k).xyz; vec2 l = (f.xy * 2. - 1.) * way; return vec3(mix(l, l.yx, side), f.z - .5);
+  vec3 f = textureLod(tFace, a * k, max(0., log2(foot * k * 512.) - .35)).xyz; vec2 l = (f.xy * 2. - 1.) * way; return vec3(mix(l, l.yx, side), f.z - .5);
 }
 // Three quiet stones: slate, a violet grey and a worn pale one. Warm colours are left to the lanterns.
-vec3 quarry(float tone, float own) { return mix(mix(vec3(.07, .054, .108), vec3(.16, .122, .218), min(1., tone * 2.)), vec3(.315, .25, .34), max(0., tone * 2. - 1.)) * mix(vec3(1.14, .97, .9), vec3(.88, 1., 1.1), fract(own * 9.13)); }
+vec3 quarry(float tone, float own) { return mix(mix(vec3(.07, .054, .108), vec3(.165, .116, .214), min(1., tone * 2.)), vec3(.325, .243, .335), max(0., tone * 2. - 1.)) * mix(vec3(1.14, .97, .9), vec3(.88, 1., 1.1), fract(own * 9.13)); }
 // A lantern in wet stone, found the way a mirror does it: follow the line of sight down to the ground and up again to where the flames hang, and see how far it passes from
 // the nearest one. Still water shows the flame itself, drawn out a little toward you; every damp stone leans its own way, so there it breaks up into a long trail of glints.
 vec3 streak(vec3 p, vec3 n, vec3 v, float water) {
@@ -65,13 +65,14 @@ vec3 streak(vec3 p, vec3 n, vec3 v, float water) {
   float still = exp(-a / .028 - b / .34) * 2.1 + exp(-a / .2 - b / 1.7) * .3, broken = exp(-a / .16 - b / 3.2) * .8 + exp(-a / .9 - b / 6.) * .12;
   return uLamp * vec3(1., .78, .5) * (lit * mix(broken, still, water));
 }
-// What standing water shows: a dark sky with moonlit clouds in it, the glow round the moon, windows. The clouds hang 9 m up, so they slide past as you walk.
+// What standing water shows: a dark sky with broad moonlit clouds and the glow round the moon. The clouds hang 9 m up, so they slide past as you walk.
 vec3 puddle(vec3 p, vec3 r) {
-  vec2 q = p.xz + r.xz / max(r.y, .25) * 9.; float c = texture2D(tGrain, q * .052 + uTime * .0017).r * .62 + texture2D(tGrain, q * .13 - uTime * .0023).r * .38; c = smoothstep(.4, .74, c);
+  vec2 q = p.xz + r.xz / max(r.y, .25) * 9.; float c = smoothstep(.25, .85, texture2D(tGrain, q * .021 + uTime * .0011).a);
   vec2 at = vec2(atan(r.x, -r.z) * .15915494 + .5, asin(clamp(r.y, -1., 1.)) * .31830989 + .5); vec3 m = textureLod(tMirror, at, 2.).rgb;
-  return uSkyUp * vec3(.8, .9, 1.15) * mix(.1, .86, c * c) + uShine * (m.b * m.b * .12 * (.4 + c)) + uLamp * m.g * m.g * .5 * uLampK;
+  return uSkyUp * vec3(.55, .74, 1.2) * mix(.05, .5, c * c) + uShine * (m.b * m.b * .1 * (.3 + c)) + uLamp * m.g * m.g * .4 * uLampK;
 }
-vec2 ripple(vec2 p) { return (texture2D(tGrain, p * .53 + uTime * vec2(.013, .009)).rg + texture2D(tGrain, p.yx * .81 - uTime * vec2(.011, .016)).gr - 1.) * .085; }
+// Slow, soft ripples: they bend what the water shows without breaking it up.
+vec2 ripple(vec2 p) { return (vec2(texture2D(tGrain, p * .21 + uTime * vec2(.009, .006)).r, texture2D(tGrain, p.yx * .19 - uTime * vec2(.007, .01)).r) - .5) * .11; }
 `;
 // ---------- the open street ----------
 const PAVED = `
@@ -81,9 +82,9 @@ const PAVED = `
   vec3 land = texture2D(tShade, uv).rgb; float d = EDGE(uv), t = clamp(d / .058, 0., 1.); vec2 at = p.xz - v.xz / max(v.y, .35) * .032 * (1. - t) * (1. - t); uv = (at - uBox.xy) * uBox.zw; d = EDGE(uv);
   const float E = .023; vec2 down = vec2(d - EDGE(uv + vec2(E, 0.) * uBox.zw), d - EDGE(uv + vec2(0., E) * uBox.zw)) / E;
   float id = floor(texelFetch(tPlan, ivec2(uv * vec2(textureSize(tPlan, 0))), 0).g * 255. + .5), tone = floor(id / 16.) / 15., own = fract(id * .618034);
-  vec3 f = faceOf(at, own, px, py); vec4 slow = texture2D(tGrain, at * .047), g = texture2D(tGrain, at * .37);
+  vec3 f = faceOf(at, own, foot); vec4 slow = texture2D(tGrain, at * .047), g = texture2D(tGrain, at * .37);
   d += (f.z * .03 + (g.g - .5) * .008) * (1. - smoothstep(.015, .09, d));                                                  // chipped rims
-  t = clamp(d / .058, 0., 1.); float rise = 1. - (1. - t) * (1. - t), stone = smoothstep(-.5 * foot - .003, .5 * foot + .003, d), high = stone * (.22 + .78 * rise) * (.6 + .4 * fract(own * 3.71)) + f.z * .16;
+  t = clamp(d / .058, 0., 1.); float rise = 1. - (1. - t) * (1. - t), stone = smoothstep(-.5 * foot - .003, .5 * foot + .003, d), high = stone * (.22 + .78 * rise) * (.6 + .4 * fract(own * 3.71)) + f.z * .05;
   // Each stone throws a small shadow into the joint behind it.
   lee = 1. - .8 * clamp((EDGE(uv + uMoonDir.xz / uMoonDir.y * .075 * uBox.zw) - d) / .045 - .15, 0., 1.) * (1. - .7 * t);
   // Worn round at the rim, a little domed, and no two lie level: each stone catches a lantern its own way.
@@ -93,9 +94,9 @@ const PAVED = `
   // Dirt settles low first: in the joints, then over the rims, then over the stone. Moss where it stays damp.
   float soil = smoothstep(-.04, .3, land.g * 1.1 - high * .72 + (g.r - .5) * .34); alb = mix(alb, mix(vec3(.082, .054, .05), vec3(.034, .05, .044), smoothstep(.62, .84, slow.a * .7 + g.r * .3)) * (.55 + .9 * g.g), soil * .86); sm *= 1. - .5 * soil; lean = mix(lean, (g.rg - .5) * .9 + lean * .35, soil * .8);
   // Water stands at one height, so it fills the joints, then drowns the low stones and leaves the high ones dry.
-  float deep = land.b - high, water = smoothstep(.0, .035, deep), wet = max(smoothstep(-.42, .0, deep) * step(.02, land.b), .22 * smoothstep(.35, .7, slow.a)); damp = wet;
-  alb *= mix(1., .5, wet * (1. - soil * .4)); sm = mix(sm, .62 + .12 * f.z, wet); vec3 bed = mix(alb * .5, vec3(.004, .006, .014), smoothstep(0., .5, deep)); alb = mix(alb, bed, water);
-  n = normalize(vec3(lean.x * calm, 1., lean.y * calm)); if (water > 0.) { vec2 w = ripple(at); n = normalize(mix(n, vec3(w.x, 1., w.y), water)); sm = mix(sm, .74, water); ao = mix(ao, max(ao, land.r), water); }
+  float deep = land.b - high; pool = smoothstep(.3, .62, land.b); float water = smoothstep(.0, .03, deep), wet = max(smoothstep(-.42, .0, deep) * step(.02, land.b), .22 * smoothstep(.35, .7, slow.a)); damp = max(wet * mix(.2, 1., stone), water);
+  alb *= mix(1., .5, wet * (1. - soil * .4)); sm = mix(sm, .54 + .16 * f.z, wet); vec3 bed = mix(alb * .5, vec3(.004, .006, .014), smoothstep(0., .5, deep)); alb = mix(alb, bed, water);
+  n = normalize(vec3(lean.x * calm, 1., lean.y * calm)); if (water > 0.) { vec2 w = ripple(at); n = normalize(mix(n, vec3(w.x, 1., w.y), water)); sm = mix(sm, .12, water); ao = mix(ao, max(ao, land.r), water); }
   seam = (1. - smoothstep(-.012, .022, d)) * (1. - .3 * water); spill = exp(-max(d, 0.) * 20.) * (.4 + max(0., dot(n.xz, down)));`;
 // ---------- the court and what lies on the street ----------
 // Its stones are real shapes with bevelled rims (court.js), and vLook.x is each stone's own number.
@@ -104,9 +105,9 @@ const CUT = court => `
   ${court ? 'seam = 1. - smoothstep(.02, .042, vLP.y); spill = (1. - smoothstep(.02, .075, vLP.y)) * .9;' : 'seam = 1. - smoothstep(.02, .055, lum(alb)); spill = 0.;'}
   if (me > .5) {                              // brass: drawn along its length, dark and green where nobody can polish it
     vec2 q = ${court ? 'vec2(atan(lp.x, lp.y) * max(length(lp), .3) * .5, length(lp) * 9.)' : 'lp * vec2(1.1, 7.)'}; float brush = texture2D(tGrain, q).b - .5, rub = smoothstep(.2, .62, g.r * .62 + slow.r * .5 - low * 1.1); lean = vec2(brush * .1 + (g.r - .5) * .22, (g.g - .5) * .1);
-    alb = mix(alb, vec3(lum(alb)) * vec3(1.62, 1.06, .4), .42) * mix(vec3(.2, .22, .2), vec3(1.), rub) * (1. + .7 * smoothstep(.05, .5, low) * (1. - smoothstep(.55, .8, low))) * (1. + .16 * brush); sm = mix(.4, sm + .04, rub) - .08 * brush; me *= mix(.6, 1., rub); ao *= 1. - .6 * low;
+    alb = mix(alb, vec3(lum(alb)) * vec3(1.66, 1., .34), .45) * mix(vec3(.2, .22, .2), vec3(1.), rub) * (1. + .7 * smoothstep(.05, .5, low) * (1. - smoothstep(.55, .8, low))) * (1. + .16 * brush); sm = mix(.4, sm + .04, rub) - .08 * brush; me *= mix(.6, 1., rub); ao *= 1. - .6 * low;
   } else if (seam < .5 && alb.r < alb.b) {     // stone
-    vec3 f = faceOf(lp, own, px, py); lean = f.xy * .6 + (vec2(own, fract(own * 5.3)) - .5) * .12; alb *= (.8 + .62 * f.z + .4 * slow.r) * mix(vec3(1.09, .97, .91), vec3(.91, 1.02, 1.08), fract(own * 9.13)) * (1. + .6 * smoothstep(.02, .3, low) * (1. - smoothstep(.35, .75, low)));
+    vec3 f = faceOf(lp, own, foot); lean = f.xy * .6 + (vec2(own, fract(own * 5.3)) - .5) * .12; alb *= (.8 + .62 * f.z + .4 * slow.r) * mix(vec3(1.09, .97, .91), vec3(.91, 1.02, 1.08), fract(own * 9.13)) * (1. + .6 * smoothstep(.02, .3, low) * (1. - smoothstep(.35, .75, low)));
     ao *= 1. - .62 * low; float soil = smoothstep(.05, .5, low * .8 + ${court ? '0.' : 'land.g * .75'} + (g.r - .5) * .5 - f.z * .5) * ${court ? '.45' : '.8'}; alb = mix(alb, vec3(.06, .046, .042), soil); damp = smoothstep(.42, .72, slow.a * .8 + slow.r * .3) * (1. - soil); sm = mix(.3 + .16 * f.z, .64, damp); alb *= 1. - .42 * damp;
   }
   n = vWN; ${court ? 'if (vWN.y > .35) { float c0 = cos(uTurn), s0 = sin(uTurn); lean = vec2(lean.x * c0 + lean.y * s0, -lean.x * s0 + lean.y * c0); } else lean *= .3;' : ''} n = normalize(n + vec3(lean.x, 0., lean.y) * calm);`;
@@ -121,14 +122,16 @@ const BOARDS = `
   }`;
 const body = kind => `
   #include <color_fragment>
-  vec3 alb = diffuseColor.rgb, n = normalize(vWN), p = vWP, v = normalize(cameraPosition - p); float sm = vLook.z, me = vLook.y, ao = vLook.w, seam = 0., spill = 0., damp = 0., lee = 1.${kind === 'paved' ? '' : ', water = 0.'};
+  vec3 alb = diffuseColor.rgb, n = normalize(vWN), p = vWP, v = normalize(cameraPosition - p); float sm = vLook.z, me = vLook.y, ao = vLook.w, seam = 0., spill = 0., damp = 0., lee = 1., pool = 0.${kind === 'paved' ? '' : ', water = 0.'};
 ${kind === 'paved' ? PAVED : CUT(kind === 'court') + (kind === 'laid' ? BOARDS : '') + `
   ao *= ${kind === 'court' ? 'land.r' : 'mix(land.r, 1., smoothstep(.1, .5, p.y))'};`}
   vec3 cn; float edge; vec4 cheese = vWN.y > .4 ? cheeseAt(${kind === 'court' ? 'vLP.xz' : 'p.xz'}, cn, edge) : vec4(0.); if (vWN.y > .4) alb *= 1. - .5 * edge * (1. - cheese.a); alb = mix(alb, cheese.rgb, cheese.a); seam *= 1. - cheese.a; spill *= 1. - cheese.a;
   if (cheese.a > 0.) { n = normalize(mix(n, cn + vec3(n.x, 0., n.z) * .22, cheese.a)); sm = mix(sm, .84, cheese.a); me *= 1. - cheese.a; ao = mix(ao, 1., cheese.a); damp *= 1. - cheese.a; water *= 1. - cheese.a; }
   c = lightUp(alb, n, p, sm, me, ao, moonlight() * lee, damp * uWet * (1. - me) * (1. - water));
   // Lanterns on wet stone, and the sky in standing water.
-  if (damp > .02) c += streak(p, n, v, water) * ((.4 + .6 * ao) * uWet * damp); if (water > .01) c += puddle(p, reflect(-v, n)) * (water * (.35 + .65 * ao) * (.5 + .9 * pow(1. - max(dot(n, v), 0.), 2.)));
+  if (damp * uWet > .02) c += streak(p, n, v, water) * ((.4 + .6 * ao) * uWet * damp); if (water > .01) c += puddle(p, reflect(-v, n)) * (pool * water * (.35 + .65 * ao) * (.62 + .9 * pow(1. - max(dot(n, v), 0.), 2.))) + (uSkyUp * .3 + uLamp * .1 * uLampK) * (pool * water * (1. - water) * 2.4);
+  // Brass may glint, but only flames glow.
+  if (me > .3) c /= 1. + .55 * max(0., max(c.r, max(c.g, c.b)) - .85);
   c += seamLight(seam, spill) * (1. - .8 * morning(p));`;
 
 // kind: paved, laid or court. o: options for the material.

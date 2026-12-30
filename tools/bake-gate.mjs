@@ -16,7 +16,7 @@ import { writePng } from './grade.mjs';
 
 const { HOME, HOUSES, LAMPS, SPOTS, STORES, AREAS, NODES, EDGES, COURT_R, ARC_R } = LAYOUT;
 const { min, max, abs, floor, round, hypot, sin, cos, sqrt, PI, atan2, exp } = Math, at = p => fileURLToPath(new URL('../' + p, import.meta.url));
-export const VERSION = 2;                                    // raise it when the drawing below changes, so that an old bake is noticed
+export const VERSION = 3;                                    // raise it when the drawing below changes, so that an old bake is noticed
 export const PLAN = [1024, 1365], SHADE = [512, 683], FACE = 512, FACE_M = 2.4, EDGE = [-0.03, 0.22];      // EDGE: metres at 0 and at 255 in the plan's red
 export const FILES = { plan: 'assets/bake/gate_plan.png', shade: 'assets/bake/gate_shade.png', face: 'assets/env/ground/stone.png', note: 'assets/bake/gate.json' };
 
@@ -57,10 +57,14 @@ function rings(x, z, at, len, s, tones, g) {
   const r = hypot(x, z); let k = 0; while (k < at.length - 2 && r >= at[k + 1]) k++; const n = round(2 * PI * (at[k] + at[k + 1]) / 2 / len[k]), a = (atan2(x, z) / 2 / PI + 1) * n + rnd(k, 1, s), b = m => m + 0.24 * (rnd(((m % n) + n) % n, k, s + 1) - 0.5);
   let i = floor(a); if (a < b(i)) i--; else if (a >= b(i + 1)) i++; i = ((i % n) + n) % n; is(mix(i, k, s), tones[k] + (rnd(i, k, s + 2) - 0.5) * 0.26, g);
 }
-// Setts laid in fans: arcs stacked in columns W wide, as in old European squares.
-function fans(x, z, W, R, h, len, s, base, vary, g) {
-  const c = round(x / W), u = x - c * W, v = z + sqrt(R * R - u * u) - sqrt(R * R - W * W / 4) + (c % 2 ? h * 0.5 : 0), k = floor(v / h), arc = 2 * R * Math.asin(W / 2 / R), n = round(arc / len), a = (R * Math.asin(u / R) / arc + 0.5) * n + (k & 1) * 0.5, b = m => m + 0.3 * (rnd(m, k, s + c * 7) - 0.5);
-  let i = floor(a); if (a < b(i)) i--; else if (a >= b(i + 1)) i++; is(mix(i + 64, k, s + c * 131), base + (rnd(i, k, s + c + 2) - 0.5) * vary + 0.1 * sin(k * 1.1), g);
+// Setts laid in fans, as in old European squares: half circles W wide, each row over the one behind it like fish scales, and rings of setts in every one. Plain columns
+// of arcs would be simpler, but seen from the side they look like a row of barrels.
+function fans(x, z, W, h, len, s, base, vary, g) {
+  const r = W / 2; for (let j = Math.ceil(z / r) + 1; ; j--) {
+    const c = round(x / W - (j & 1) / 2), dx = x - (c + (j & 1) / 2) * W, dz = z - j * r, d = hypot(dx, dz); if (d >= r) continue;
+    const k = floor((r - d) / h), n = max(3, round(2 * PI * max(h / 2, r - (k + 0.5) * h) / len)), a = (atan2(dx, -dz) / 2 / PI + 1) * n + (k & 1) / 2, b = m => m + 0.26 * (rnd(((m % n) + n) % n, k, s + c * 7 + j * 131) - 0.5);
+    let i = floor(a); if (a < b(i)) i--; else if (a >= b(i + 1)) i++; i = ((i % n) + n) % n; is(mix(i + k * 64, j, s + c * 131), base + (k ? 0 : 0.15) + (rnd(i + k * 64, j, s + c + 2) - 0.5) * vary, g); return;
+  }
 }
 // Field stones of no shape at all.
 function rubble(x, z, d, s, base, vary, g) {
@@ -86,8 +90,8 @@ function pave(x0, z0) {
     const d = abs(x + 12.8 + 0.12 * sin(z * 0.8)); if (d < 0.18) return bond(z, x + 12.8 + 0.12 * sin(z * 0.8) + 0.18, 0.58, 0.36, 77, 0.12, 0.12, 0.018 + loose, 0);
     rubble(x, z, 0.4, 78, 0.34, 0.42, 0.011 + loose); if (rnd(key, 1) < 0.025) is(0, 0.2, 0); return;
   }
-  if (z < -8) { fans(x + 0.95, z, 1.9, 1.32, 0.272, 0.32, 79, 0.42, 0.34, 0.0065 + loose * 0.6); if (rnd(key, 1) < 0.008) is(0, 0.2, 0); return; }
-  if (z > 11.3) return fans(x + 1.1, z, 2.2, 1.5, 0.3, 0.35, 80, 0.44, 0.34, 0.007 + loose * 0.6);
+  if (z < -8) { fans(x, z, 2.5, 0.25, 0.31, 79, 0.38, 0.32, 0.0065 + loose * 0.6); if (rnd(key, 1) < 0.008) is(0, 0.2, 0); return; }
+  if (z > 11.3) return fans(x, z, 2.7, 0.27, 0.33, 80, 0.4, 0.32, 0.007 + loose * 0.6);
   bond(x, z, 0.6, 0.42, 81, 0.4, 0.34, 0.015 + loose);
 }
 // How far every pixel is from the nearest one that `is` true, in pixels (Felzenszwalb and Huttenlocher).
