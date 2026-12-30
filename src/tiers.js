@@ -23,9 +23,10 @@ export const TIERS = {
   // sprites, fog: how many the later sessions may have at full quality.
   // extras: what only a desktop has, see desktop.js. A phone has none, so nothing below can cost it anything.
   //   most: pixels in the mirrored picture   flood: how much more water stands in the street   glow: 2 builds the glow from half size, not a quarter
+  //   leaves: greenery along the walls, 1 is all of it   sparks: how many bits a blow throws, against a phone's 1   air: fireflies, sparks over the lanterns, petals
   phone: { name: 'phone', hdr: 'r11', samples: 4, depth: 16, stone: 896, maps: { figures: 1024, town: 1024 }, most: 3.7e6, start: 1, steps: phone, sprites: 512, fog: 24 },
   desktop: { name: 'desktop', hdr: 'half', samples: 4, depth: 24, stone: 2048, maps: { figures: 2048, town: 2048 }, most: 3.7e6, start: 0, steps: desk, sprites: 2048, fog: 48,
-    extras: { most: 0.95e6, flood: 1, glow: 2, gtao: true } },
+    extras: { most: 0.95e6, flood: 1, glow: 2, gtao: true, leaves: 1, sparks: 2.2, air: { flies: 60, sparks: 114, petals: 70 } } },
 };
 // ?tier=phone or ?tier=desktop decides. Otherwise a touch screen means phone.
 export function tierFor(params, touch) { return TIERS[params.get('tier')] || (touch ? TIERS.phone : TIERS.desktop); }
