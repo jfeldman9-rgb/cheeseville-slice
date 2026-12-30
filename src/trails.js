@@ -29,7 +29,12 @@ void main() {
   float s = sin(a1.z), c = cos(a1.z), quick = 1. - pow(1. - min(1., f / .4), 3.); vec3 p; vC = a2; vS = vec4(u, w, kind, f); vR = a3; vN = vec3(0.); vLand = 1.; vSeed = a3.w;
   if (kind < .5) {                                              // a3: inner and outer radius, tilt, seed
     float head = mix(-1.55, 1.5, quick), tail = mix(-1.55, 1.5, pow(smoothstep(.1, 1., f), 1.6)), th = mix(tail, head, u) * a1.w, r = mix(a3.x * .96, a3.y * 1.02, w); vec2 q = vec2(sin(th), cos(th)) * r; vN = vec3(q.x * a1.w, q.y, 0.); vR = vec4(a3.x, a3.y, tail, head);
-    q *= 1. + .1 * f; p = vec3(q.x * cos(a3.z), q.x * sin(a3.z), q.y); p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + vec3(uHero.x, a0.y, uHero.z);
+    q *= 1. + .075 * f;
+    // Cup the inner edge down towards her paw. A flat strip disappears
+    // whenever the player's view lines up with the plane of the swing.
+    float curl = (1. - w) * (a3.y - a3.x) * .46 * sin(3.141593 * u);
+    p = vec3(q.x * cos(a3.z), q.x * sin(a3.z) - curl, q.y);
+    p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + vec3(uHero.x, a0.y, uHero.z);
   } else if (kind < 1.5) {                                      // a3: half its angle, reach, height, seed
     float go = 1. - pow(1. - f, 2.2), R = a3.y * (.12 + .88 * go), th = a1.z + mix(-a3.x, a3.x, u), r = max(.02, R - (1. - w) * a1.w * (.5 + .7 * go)); p = vec3(a0.x + sin(th) * r, a0.y + a3.z * w * w * sin(3.1416 * min(1., .2 + f * .8)), a0.z + cos(th) * r); vLand = ${QUAY} - p.z;
   } else if (kind < 2.5) {                                      // a3: how far to the side, half its width, height, 1 standing up
@@ -51,7 +56,10 @@ const FRAG = `
 uniform float uTime, uLampK, uLaid; uniform sampler2D tGrain; uniform vec3 uFig, uFigMoon, uLamp; varying vec4 vC, vS, vR; varying vec3 vN; varying float vSeed, vLand;
 // A blade: a hard outer edge and a soft inner one.
 float blade(float x, float at, float wide, float px) { return (1. - smoothstep(at - px * .5, at + px * .5, x)) * pow(smoothstep(at - wide, at, x), 1.7); }
-float line(float x, float at, float wide) { float d = abs(x - at) / wide; return max(0., 1. - d * d); }
+// A filtered line in the strip's local units, including sub-pixel widths.
+float band(float x, float halfWidth, float px) {
+  return (1. - smoothstep(halfWidth - px, halfWidth + px, abs(x))) * min(1., halfWidth / px);
+}
 void main() {
   if (vLand < 0.) discard; float u = vS.x, w = vS.y, kind = vS.z, f = vS.w, k = 0., hot = 0., cover = .5;
   if (kind > 3.5 && kind < 4.5) {                               // cheese: solid, round, and it shines
@@ -61,10 +69,33 @@ void main() {
     #include <colorspace_fragment>
     gl_FragColor = vec4(gl_FragColor.rgb * a, a); return;
   }
-  if (kind < .5) {                                              // three claws, each a hard bright edge with torn air behind it
-    float r = length(vN.xy); u = (atan(vN.x, vN.y) - vR.z) / max(.01, vR.w - vR.z); if (u < 0. || u > 1.) discard; float in_ = mix(vR.y, vR.x, pow(u, .5) * (1. - .8 * smoothstep(.8, 1., u))), fat = max(.03, vR.y - in_), px = fwidth(r) / fat * 1.4; w = (r - in_) / fat; if (w < 0.) discard;
-    float grain = texture2D(tGrain, vec2(u * .5 - uTime * 1.1 + vSeed, r * .3 + vSeed)).b, claw = max(blade(w, .985, .44, px), max(blade(w, .66, .34, px) * .95, blade(w, .36, .28, px) * .85)), haze = (.2 + .8 * grain * grain) * w * smoothstep(0., .4, u);
-    k = max(claw * smoothstep(0., .3, u), haze); k *= smoothstep(f * 1.2 - .3, f * 1.2 + .1, grain * .7 + claw * .32 + u * .24) * smoothstep(0., .06, u); hot = claw * smoothstep(.12, .75, u) * (1. - smoothstep(.35, .8, f)); cover = .82;
+  if (kind < .5) {
+    // Keep clear air between three tapered rake marks. The two narrow
+    // sweeps are single strokes, one catching light ahead of the paw.
+    float r = length(vN.xy), span = vR.y - vR.x;
+    u = (atan(vN.x, vN.y) - vR.z) / max(.01, vR.w - vR.z);
+    float px = clamp(fwidth(r) * .55, .004, .11);
+    if (u <= 0. || u >= 1.) discard;
+    float taper = sqrt(u) * (1. - smoothstep(.73, 1., u));
+    float width = span * (.04 + .89 * taper);
+    float offset = vR.y - r;
+    float grain = texture2D(tGrain, vec2(u * .61 - uTime * .72 + vSeed, r * .34 + vSeed)).b;
+    float edge = smoothstep(0., .19, u) * (1. - smoothstep(.94, 1., u));
+    float fade = 1. - smoothstep(.42, .95, f + .29 * (1. - u) + .18 * (.5 - grain));
+    float centre = .14 * width, gap = .346 * width;
+    float thickness = min(.09, .15 * span) * taper;
+    float stroke = band(offset - centre, thickness, px);
+    float wake = blade(-offset, -centre, .24 * width, px);
+    if (span > 1.) {
+      stroke = max(stroke, .88 * band(offset - centre - gap, thickness * .8, px));
+      stroke = max(stroke, .73 * band(offset - centre - gap * 2., thickness * .65, px));
+      wake += .82 * blade(-offset, -centre - gap, .22 * width, px)
+        + .66 * blade(-offset, -centre - gap * 2., .19 * width, px);
+    }
+    float ember = smoothstep(.44, .7, grain) * wake;
+    k = max(stroke, wake * .39 + ember * .33) * edge * fade;
+    hot = stroke * smoothstep(.14, .76, u) * (1. - smoothstep(.31, .76, f));
+    cover = .72;
   } else if (kind < 1.5) {                                      // a hard front with streaks dragged behind it
     float grain = texture2D(tGrain, vec2(w * .28 - f * .5 + vSeed, u * 2.2 + vSeed)).b, fine = texture2D(tGrain, vec2(u * 3. + vSeed, w * .2 - f)).r, ends = smoothstep(0., .07, u) * (1. - smoothstep(.93, 1., u)); if (vC.a > 90.) ends = 1.;
     float front = pow(smoothstep(.72, .97, w), 2.6) * (1. - smoothstep(.98, 1., w)), drag = w * w * smoothstep(.36, .72, grain) * .55; k = max(front, drag) * ends * smoothstep(f * f * 1.25 - .25, f * f * 1.25 + .1, fine * .7 + front * .4); hot = front * (1. - smoothstep(.1, .6, f)); cover = .5;
@@ -98,7 +129,14 @@ export class Trails {
     const m = this.mesh = new T.Mesh(g, new T.ShaderMaterial({ name: 'ribbons', vertexShader: VERT, fragmentShader: FRAG, uniforms: this.u, transparent: true, premultipliedAlpha: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true })); m.name = 'effect ribbons'; m.frustumCulled = false; m.visible = false; m.renderOrder = 5; view.scene.add(m);
     this.time = this.until = this.netUntil = this.net_ = 0; if (view.fx) view.fx.trails = this;
   }
-  ribbon(kind, x, y, z, life, face, side, color, glow, a, b, c, d, wait = 0) { C.set(color); this.pool.put(this.pool.next(), x, y, z, this.time + wait, kind, life, face, side, C.r, C.g, C.b, glow, a, b, c, d); this.until = max(this.until, this.time + wait + life); }
+  ribbon(kind, x, y, z, life, face, side, color, glow, a, b, c, d, wait = 0) {
+    C.set(color);
+    // A whole ring stores its closed seam in the high part of this value.
+    const seam = glow >= 90 ? 90 : 0;
+    if (this.view.calm < 1) glow = seam + min(glow - seam, 1.75);
+    this.pool.put(this.pool.next(), x, y, z, this.time + wait, kind, life, face, side, C.r, C.g, C.b, glow, a, b, c, d);
+    this.until = max(this.until, this.time + wait + life);
+  }
   // A paw round her side. way: 1 from left to right, -1 back again.
   claw(face, way, color, { r = 2.45, inner = 0.85, y = 1.15, tilt = 0.3, life = 0.4, glow = 3.6, wait = 0 } = {}) { this.ribbon(CLAW, 0, y, 0, life, face, way, color, glow, inner, r, tilt * way, random(), wait); }
   // A front that runs outward, all round or only within `half` of where it faces. thick: metres it drags behind it.
@@ -118,8 +156,10 @@ export class Trails {
       // From behind her shoulder a flat sweep is a line. There it leans, from below her hip to over her head, and shows its whole crescent.
       const low = this.view.shoulder ? 1 : 0;
       if (e.combo < 3) {
-        const way = e.combo === 1 ? -1 : 1; this.claw(e.face, way, GOLD, { y: 1.15 + 0.1 * low, tilt: 0.3 + 0.2 * low, life: 0.42 }); this.claw(e.face, way, WARM, { r: 2.66, inner: 2.16, y: 0.95 + 0.35 * low, tilt: 0.36 + 0.16 * low, life: 0.46, glow: 2, wait: 0.035 });
-        this.claw(e.face, way, 0xfff0c4, { r: 2.5, inner: 2.26, y: 1.2 + 0.12 * low, tilt: 0.28 + 0.2 * low, life: 0.27, glow: 5.2 });          // the edge itself, white-hot and gone first
+        const way = e.combo === 1 ? -1 : 1;
+        this.claw(e.face, way, GOLD, { y: 1.15 + .1 * low, tilt: .3 + .2 * low, life: .39, glow: 3.1 });
+        this.claw(e.face, way, WARM, { r: 2.69, inner: 2.16, y: .95 + .35 * low, tilt: .36 + .16 * low, life: .42, glow: 1.9, wait: .034 });
+        this.claw(e.face, way, 0xffedb2, { r: 2.52, inner: 2.26, y: 1.2 + .12 * low, tilt: .28 + .2 * low, life: .26, glow: 4.3 });
       }
       else { this.ribbon(CROWN, 0, 1.15, 0, 0.5, e.face, 0, GOLD, 4.4, 1.75, 0.62, 0, random()); for (const s of [-1, 1]) this.ribbon(CROWN, 0, 1.05, 0, 0.48, e.face, 0, GOLD, 3.4, 1.65, 0.24, s * 0.92, random(), 0.01); }
     } else if (e.type === 'strike' && e.third && e.n) {

@@ -260,7 +260,13 @@ const BODY = `
   }
   if (muzzle) c = smile((vLook.xw - .5) / .49, c);
   }
-  c = mix(c, vec3(1.7), vHit * .92);`;
+  // A hit picks out the silhouette in warm light. Retain the expression,
+  // the colour of the coat and the badge even in the middle of a combo.
+  if (vHit > 0.) {
+    float outline = 1. - smoothstep(.08, .67, abs(dot(n, v)));
+    float flash = min(vHit, 1.) * (vLook.z > .965 ? .12 : 1.);
+    c += flash * (c * .19 + vec3(.22, .113, .045) + vec3(1.32, .81, .34) * outline);
+  }`;
 
 const LIFT = { bella: 1.02, indy: 0.96, pom: 1.2, cat: 1.26 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };
 // Daisy's side is edged in violet, and brighter, because they come out of the dark. Friends keep the moon's own blue.
