@@ -37,7 +37,7 @@ const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
 export class UI {
   constructor(view, on) {
     this.view = view; this.on = on; this.card = null; this.moving = null; this.sel = null;
-    $('#cards').innerHTML = Object.entries(CARDS).map(([k, c]) => `<button data-card="${k}">${svg(k)}<span>${c.name}</span><b>${c.cost} wheels</b></button>`).join('');
+    $('#cards').innerHTML = Object.entries(CARDS).map(([k, c]) => `<button data-card="${k}">${svg(k)}<span>${c.name}</span><small>${c.blurb}</small><b>${c.cost} wheels</b></button>`).join('');
     $('#posts').innerHTML = POSTS.map(p => `<button data-v="${p.id}">${p.name}</button>`).join('');
     $('#cards').onclick = e => { const b = e.target.closest('button'); if (!b) return; this.moving = null; this.card = this.card === b.dataset.card ? null : b.dataset.card; on.sound('ui'); this.tip(this.card ? `${CARDS[this.card].blurb} Tap a glowing spot.` : ''); this.refresh(); };
     $('#court').onclick = e => { const b = e.target.closest('button'); if (b) on.court(b.dataset.v); };
@@ -53,6 +53,17 @@ export class UI {
     this.pops = [0, 1, 2, 3].map(() => { const d = document.createElement('b'); d.hidden = true; $('#pops').append(d); return { d, until: 0 }; });
     // Daisy's memory, pinned to the route the player defended most.
     this.memo = document.createElement('div'); this.memo.className = 'memo'; $('#spots').append(this.memo);
+    // The letters travel inside style.css, and a browser unpacks them only when they are first used. Ask now, then have the HUD measured again (main.js does that on a resize), so nothing is ever placed by the size of a stand-in.
+    if (document.fonts?.load) Promise.all(['Display', 'Text'].map(f => document.fonts.load(`700 16px "Cheeseville ${f}"`))).then(() => dispatchEvent(new Event('resize')), () => { /* the stand-ins will do */ });
+    this.press();
+  }
+  // A button on the pad gives under a thumb, and under its key too. A class does it because these buttons stop the tap from scrolling, and then a phone does not always count them as :active.
+  press() {
+    const KEYS = { KeyJ: '#bAttack', KeyK: '#bBark', Space: '#bRoll', KeyL: '#bSquad', KeyE: '#bNow' }, held = new Map(), up = by => { held.get(by)?.classList.remove('down'); held.delete(by); };
+    const down = (by, el) => { up(by); held.set(by, el); el.classList.add('down'); };
+    for (const b of $('#pad').querySelectorAll('button')) b.addEventListener('pointerdown', e => down(e.pointerId, b));
+    for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => up(e.pointerId));
+    addEventListener('keydown', e => { if (KEYS[e.code] && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) down(e.code, $(KEYS[e.code])); }); addEventListener('keyup', e => up(e.code)); addEventListener('blur', () => { for (const by of [...held.keys()]) up(by); });
   }
   tip(t) { $('#tip').textContent = t || this.defaultTip || ''; }
   closePop() { this.sel = null; show($('#pop'), false); }
@@ -82,6 +93,7 @@ export class UI {
     this.memo.hidden = !m;
     show($('#erase'), !this.fix && Object.keys(g.chalk).length > 0); $('#ready').textContent = this.fix ? 'Go' : 'Ready';
     this.tip(); this.refresh();
+    const tall = $('#plan').offsetHeight; if (tall !== this.tall) { this.tall = tall; dispatchEvent(new Event('resize')); }       // on a phone the drawer is only as tall as tonight needs, and main.js gives the town the rest
   }
   refresh() {
     const g = this.plan; if (!g) return;
@@ -118,10 +130,10 @@ export class UI {
     const bw = el.offsetWidth, bh = el.offsetHeight, w = bw / 2 + SPIKE + 2, h = bh / 2 + bw * 0.044 + SPIKE + 2; el.querySelector('path').setAttribute('d', burst(bw, bh));
     const feet = v.project(b.x, 0, b.z), head = v.project(b.x, 3.2, b.z), hit = v.project(b.x + sin(b.face) * 2, 0, b.z + cos(b.face) * 2), s = v.safe || { l: 0, r: 0, t: 0, b: 0 }, left = s.l + w, right = v.size.w - s.r - w, foot = v.size.h - s.b - h;
     const boxes = [...(v.hudBoxes || []), ...['#call', '#hint', '#haul', '#lesson', '#shout'].map(q => this.boxOf(q)), ...this.names.map(q => q.until > now && q.box)].filter(Boolean);
-    const wantX = max(left, min(right, feet.x)), wantY = hit.y < feet.y - 12 ? feet.y + h + 4 : head.y - h; let best = { x: wantX, y: max(s.t + h, min(foot, wantY)), cost: 1e9 };
+    const wantX = max(left, min(right, feet.x)), wantY = hit.y < feet.y - 12 ? feet.y + h + 4 : head.y - h; let best = { x: wantX, y: max(s.t + h, min(foot, wantY)), cost: Infinity };
     for (const x of [wantX, ...boxes.flatMap(r => [r.l - w, r.r + w])]) if (x >= left && x <= right) for (let y = s.t + h; y <= foot; y += 4) {
-      const hides = abs(x - feet.x) < w + 30 ? max(0, min(y + h, feet.y) - max(y - h, head.y)) : 0, cost = abs(x - wantX) + abs(y - wantY) + hides * 4;
-      if (cost < best.cost && !boxes.some(r => x + w > r.l && x - w < r.r && y + h > r.t && y - h < r.b)) best = { x, y, cost };
+      const hides = abs(x - feet.x) < w + 30 ? max(0, min(y + h, feet.y) - max(y - h, head.y)) : 0, covers = boxes.reduce((n, r) => n + max(0, min(x + w, r.r) - max(x - w, r.l)) * max(0, min(y + h, r.b) - max(y - h, r.t)), 0), cost = abs(x - wantX) + abs(y - wantY) + hides * 4 + covers * 1e4;       // a short screen may have no clear place at all, and then the clearest will do
+      if (cost < best.cost) best = { x, y, cost };
     }
     n.box = { l: best.x - w, r: best.x + w, t: best.y - h, b: best.y + h }; n.until = now + 1.4; el.style.left = best.x + 'px'; el.style.top = best.y + 'px'; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
   }
@@ -140,13 +152,13 @@ export class UI {
     const tired = b.maxPluck - b.pluck, meter = $('#winded');
     [...meter.children].forEach((el, i) => el.style.setProperty('--f', Math.max(0, Math.min(1, tired - i)) * 100 + '%')); meter.setAttribute('aria-label', `Winded ${Math.round(tired)} of ${b.maxPluck}`);
     this.sky(sim);
-    $('#wheels').textContent = wheels(sim.wheels); $('#nightInfo').textContent = `${sim.stats.netted} caught`; $('#waveInfo').textContent = `Wave ${sim.wave} of ${sim.waveCount}`;
+    this.count('#wheels', sim.wheels, sim.wheels === 1 ? 'wheel' : 'wheels'); this.count('#nightInfo', sim.stats.netted, 'caught'); $('#waveInfo').textContent = `Wave ${sim.wave} of ${sim.waveCount}`;
     if (this.callUntil > now) { const y = this.view.yaw, dx = this.callAt.x - b.x, dz = this.callAt.z - b.z; $('#callDir').style.transform = `rotate(${Math.atan2(dx * Math.sin(y) + dz * Math.cos(y), dx * Math.cos(y) - dz * Math.sin(y))}rad)`; }
-    const g = sim.great; show($('#haul'), g.s > 0.5 && !(this.shoutUntil > now)); $('#haul b').style.width = (g.frac || 0) * 100 + '%'; $('#haul p').textContent = g.moving ? this.pullers(sim) : 'The Great Wheel is rolling home';
+    const g = sim.great; show($('#haul'), g.s > 0.5 && !(this.shoutUntil > now)); $('#haul b').style.width = Math.round((g.frac || 0) * 400) / 4 + '%'; $('#haul p').textContent = g.moving ? this.pullers(sim) : 'The Great Wheel is rolling home';
     const k = sim.court, n = $('#bNow'), riders = sim.cats.filter(c => sim.hittable(c) && Math.hypot(c.x, c.z) < 6).length;
     n.classList.toggle('used', k.charges < 1); n.classList.toggle('lit', k.charges > 0 && riders >= 3); n.classList.toggle('tapped', this.tapUntil > now); n.lastElementChild.textContent = k.charges < 1 ? 'Used' : this.tapUntil > now ? 'Again!' : 'Tap twice';
     $('#bSquad span').textContent = sim.squad.mode === 'follow' ? 'With me' : { guarding: 'Holding', crewing: 'Crewing', repairing: 'Repairing', rewinding: 'Rewinding' }[sim.squad.job] || 'Holding';
-    $('#bBark').classList.toggle('cool', b.barkCool > 0); $('#bRoll').classList.toggle('cool', b.rollCool > 0);
+    this.rest('#bBark', b.barkCool); this.rest('#bRoll', b.rollCool);
     const put = [];
     for (const p of this.pops) {
       const on = p.until > now; show(p.d, on); if (!on) continue;
@@ -157,14 +169,22 @@ export class UI {
     for (const n of this.names) show(n.el, n.until > now);
     show($('#call'), this.callUntil > now); show($('#shout'), this.shoutUntil > now); show($('#hint'), this.hintUntil > now);
   }
-  // The strip of sky: the moon crosses it, cat eyes show when each wave comes, and the right end is dawn.
+  // A number and its word, with the number set larger. Only written when it changes.
+  count(id, n, word) { const el = $(id), said = `${n} ${word}`; if (el.textContent !== said) el.innerHTML = `<em>${n}</em> ${word}`; }
+  // A move that needs a rest: the dark sweeps off its button like the hand of a clock. It moves in 40 steps, so the button is only painted again when it looks different.
+  rest(id, left) {
+    const r = (this.rests ||= {})[id] ||= { full: 0, k: 0 }; if (left > r.full || left <= 0) r.full = left; const k = left > 0 ? Math.ceil(left / r.full * 40) / 40 : 0; if (k === r.k) return;
+    r.k = k; const el = $(id); el.style.setProperty('--k', k); el.classList.toggle('cool', k > 0);
+  }
+  // The strip of sky: the moon crosses it, a cat's face shows when each wave comes, and the right end is dawn.
   newSky(sim) {
     const first = {}; for (const w of sim.waves) { const k = w.wave || 1; first[k] = Math.min(first[k] ?? 1e9, w.t); }
-    $('#track').innerHTML = Object.values(first).map(t => `<i class="eyes" style="left:${t / sim.dawnAt * 100}%"></i>`).join('') + '<i class="moon"></i>'; this.moon = $('#track .moon'); this.skyAt = -1;
+    $('#track').innerHTML = Object.values(first).map(t => `<i class="eyes" style="left:${t / sim.dawnAt * 100}%"></i>`).join('') + '<i class="moon"></i>'; this.moon = $('#track .moon'); this.skyAt = this.moonAt = -1; this.eyes = Object.values(first).map((t, i) => ({ t, el: $('#track').children[i] }));
   }
   sky(sim) {
-    const f = Math.min(1, sim.time / sim.dawnAt), left = Math.max(0, Math.ceil(sim.dawnAt - sim.time)); this.moon.style.left = f * 100 + '%'; this.moon.style.transform = `translate(-50%,${-50 - Math.sin(f * Math.PI) * 32}%)`;
-    if (left === this.skyAt) return; this.skyAt = left;
+    const f = Math.min(1, sim.time / sim.dawnAt), left = Math.max(0, Math.ceil(sim.dawnAt - sim.time)), step = Math.round(f * 2000);
+    if (step !== this.moonAt) { this.moonAt = step; this.moon.style.left = step / 20 + '%'; this.moon.style.transform = `translate(-50%,${-50 - Math.sin(f * Math.PI) * 20}%)`; }      // an eighth of a pixel at a time on a phone
+    if (left === this.skyAt) return; this.skyAt = left; $('#track').style.setProperty('--f', (f * 100).toFixed(1) + '%'); for (const { t, el } of this.eyes) el.classList.toggle('past', sim.time > t + 1);      // the light behind the moon, and waves already here
     const m = Math.floor(left / 60), s = String(left % 60).padStart(2, '0'), el = $('#sky'); $('#dawnIn').textContent = left ? `Dawn ${m}:${s}` : 'Dawn!';
     el.classList.toggle('light', left <= LAST_LIGHT); if (left % 10 === 0 || !left) el.setAttribute('aria-label', left ? `Dawn in ${m} minutes ${s} seconds` : 'Dawn');
   }
@@ -193,20 +213,24 @@ export class UI {
       if (out.length === 3) break;
       const q = v.project(m.x, 0.6, m.z); let dx = q.x - cx, dy = q.y - cy; if (!q.front) { dx = -dx; dy = Math.abs(dy) + h; }
       const k = Math.min(hx / Math.max(1, Math.abs(dx)), hy / Math.max(1, Math.abs(dy))), x = cx + dx * k; let y = cy + dy * k;
-      // Slide up or down to wherever touches the HUD least, and no further than that takes.
-      const by = boxes.filter(r => x > r.l - 30 && x < r.r + 30), cost = c => Math.abs(c - y) + 99 * by.reduce((n, r) => n + Math.max(0, 30 - Math.max(r.t - c, c - r.b)), 0);
-      y = [y, ...by.flatMap(r => [r.t - 32, r.b + 32])].filter(c => c > s.t + 30 && c < h - s.b - 30).sort((a, b) => cost(a) - cost(b))[0];
+      // Slide up or down to wherever touches the HUD least, and no further than that takes. With room to spare the arrow is clear of the cards too, and on a short screen at least the disc is.
+      const by = boxes.filter(r => x > r.l - 30 && x < r.r + 30), cost = c => Math.abs(c - y) + by.reduce((n, r) => { const gap = Math.max(r.t - c, c - r.b); return n + 999 * Math.max(0, 25 - gap) + 9 * Math.max(0, 37 - gap); }, 0);
+      y = [y, ...by.flatMap(r => [r.t - 39, r.b + 39, r.t - 26, r.b + 26])].filter(c => c > s.t + 30 && c < h - s.b - 30).sort((a, b) => cost(a) - cost(b))[0];
       if (out.some(o => Math.hypot(o.x - x, o.y - y) < 60)) continue; out.push({ x, y, k: m.k, a: Math.atan2(dy, dx) });
     }
     this.edges.forEach((el, i) => { const m = out[i]; show(el, !!m); if (!m) return; el.style.left = m.x + 'px'; el.style.top = m.y + 'px'; el.firstElementChild.style.transform = `rotate(${m.a}rad)`; if (el.dataset.k !== m.k) { el.dataset.k = m.k; el.lastElementChild.innerHTML = MARK[m.k]; } });
   }
+  // The town map, in the radar's colors: a white arrow for Bella, teal for her squad, red for cats, gold for cheese, and a gold heart in a thief.
   minimap(sim) {
-    const c = $('#mini canvas'), g = c.getContext('2d'), s = 3.6, X = x => 63 + x * s, Z = z => 70 + z * s; g.clearRect(0, 0, 132, 150);
-    g.fillStyle = '#8f74b8'; for (const [x0, x1, z0, z1] of [[-16, 8, -17, -8], [-3, 3, -10, 13], [-15.2, -10.4, -10, 13], [4.5, 17.5, -2.8, 2.8], [-16, 12, 11.5, 21]]) g.fillRect(X(x0), Z(z0), (x1 - x0) * s, (z1 - z0) * s);
-    g.fillStyle = '#c0a2d2'; g.beginPath(); g.arc(X(0), Z(0), 6.3 * s, 0, 7); g.fill(); g.strokeStyle = '#ffc53d'; g.lineWidth = 5; g.beginPath(); g.arc(X(0), Z(0), 6 * s, sim.court.angle - 0.6, sim.court.angle + 0.6); g.stroke();
-    const dot = (x, z, r, f) => { g.fillStyle = f; g.beginPath(); g.arc(X(x), Z(z), r, 0, 7); g.fill(); };
-    for (const it of sim.items) if (!it.spent) dot(it.x, it.z, 5, '#ffd24d'); dot(sim.great.x, sim.great.z, 8, '#ffa02a'); for (const p of sim.poms) dot(p.x, p.z, 3.5, '#ff8a35');
-    for (const k of sim.cats) if (sim.active(k) && k.z > -20) dot(k.x, k.z, k.type === 'chonk' ? 8 : 5, k.carry ? '#fff' : '#5a10a0'); dot(sim.bella.x, sim.bella.z, 7, '#d81f3c');
+    const c = $('#mini canvas'), g = c.getContext('2d'), s = 3.6, X = x => 63 + x * s, Z = z => 70 + z * s, INK = '#070a22'; g.clearRect(0, 0, 132, 150); g.lineJoin = 'round';
+    const streets = [[-16, 8, -17, -8], [-3, 3, -10, 13], [-15.2, -10.4, -10, 13], [4.5, 17.5, -2.8, 2.8], [-16, 12, 11.5, 21]].map(([x0, x1, z0, z1]) => [X(x0), Z(z0), (x1 - x0) * s, (z1 - z0) * s]), ring = (r, a = 0, b = 7) => { g.beginPath(); g.arc(X(0), Z(0), r * s, a, b); };
+    g.strokeStyle = INK; g.lineWidth = 6; for (const q of streets) g.strokeRect(...q); ring(6.3); g.stroke();          // one dark edge round the whole town
+    const stone = g.createLinearGradient(0, 0, 0, 150); stone.addColorStop(0, '#6f80c6'); stone.addColorStop(1, '#93a2de'); g.fillStyle = stone; for (const q of streets) g.fillRect(...q);
+    ring(6.3); g.fillStyle = '#bcc8f5'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#6d5325'; g.stroke(); ring(6, sim.court.angle - 0.6, sim.court.angle + 0.6); g.strokeStyle = INK; g.lineWidth = 8; g.stroke(); g.strokeStyle = '#ffcb52'; g.lineWidth = 5; g.stroke();
+    const dot = (x, z, r, f, line = 1.6) => { g.beginPath(); g.arc(X(x), Z(z), r, 0, 7); if (line) { g.lineWidth = line * 2; g.strokeStyle = INK; g.stroke(); } g.fillStyle = f; g.fill(); };
+    for (const it of sim.items) if (!it.spent) dot(it.x, it.z, 4.2, '#ffcb52', 1.2); dot(sim.great.x, sim.great.z, 8, '#ffcb52', 2); for (const f of [...sim.poms, sim.indy]) dot(f.x, f.z, 3.8, '#4bd6d8', 1.2);
+    for (const k of sim.cats) if (sim.active(k) && k.z > -20) { dot(k.x, k.z, k.type === 'chonk' ? 8 : 5.2, '#ff4257'); if (k.carry) dot(k.x, k.z, 2.4, '#ffcb52', 0); }
+    const b = sim.bella; g.save(); g.translate(X(b.x), Z(b.z)); g.rotate(Math.PI / 2 - b.face); g.beginPath(); g.moveTo(10, 0); g.lineTo(-7, 7.5); g.lineTo(-3.5, 0); g.lineTo(-7, -7.5); g.closePath(); g.lineWidth = 4.5; g.strokeStyle = INK; g.stroke(); g.fillStyle = '#fff'; g.fill(); g.restore();
   }
 
   // ---------- cards between phases ----------
