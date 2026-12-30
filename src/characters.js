@@ -185,11 +185,12 @@ function tail(b, { path, wide, fur, tip, steps = 7, rows = 8, bands = null, fluf
 
 // ---------- what they wear ----------
 // One band of gold that rises into points, inside and out, with rubies set in it. A crown, not a ring of cones.
+// Light and shade are painted on: a pale ridge up the middle of each point, deep gold in the valleys, a bright rim on the band. So it looks like cut metal from every side.
 function crown(b, y, jewel, { r = 0.2, points = 8, tall = 0.17, x = 0, z = 0.0 } = {}) {
-  const Y = lin(0xffd05a), D = lin(0xe09524), top = u => { const k = abs(((u * points + 0.5) % 1) - 0.5) * 2; return mix(0.2, 1, 1 - (1 - (1 - k)) ** 1.25); }, n = points * 2;
-  const wall = (o, inside) => b.join(skin(n, [0, 0.3, 0.32, 1], (u, v) => { const h = v < 0.31 ? v / 0.31 * 0.062 : 0.062 + (v - 0.32) / 0.68 * (tall * top(u)), R = r + (v < 0.31 ? 0.014 * sin(v / 0.31 * PI) : 0) + h * 0.3 + o; return [x + sin(u * TAU) * R, y + h, z + cos(u * TAU) * R]; }, (p, m, u, v) => [inside ? D : mix3(D, Y, 0.45 + 0.55 * v), inside ? 0.5 : 1, 'gold'], { flip: !inside }));
+  const Y = lin(0xffd24e), D = lin(0xcc720c), I = lin(0xc0690c), J = lin(0xf7ab2a), ridge = u => 1 - abs(((u * points + 0.5) % 1) - 0.5) * 2, top = u => { const k = abs(((u * points + 0.5) % 1) - 0.5) * 2; return mix(0.2, 1, 1 - (1 - (1 - k)) ** 1.25); }, n = points * 2;
+  const wall = (o, inside) => b.join(skin(n, [0, 0.3, 0.32, 1], (u, v) => { const h = v < 0.31 ? v / 0.31 * 0.062 : 0.062 + (v - 0.32) / 0.68 * (tall * top(u)), R = r + (v < 0.31 ? 0.014 * sin(v / 0.31 * PI) : 0) + h * 0.3 + o; return [x + sin(u * TAU) * R, y + h, z + cos(u * TAU) * R]; }, (p, m, u, v) => { const k = v < 0.31 ? (v < 0.1 ? 0.3 : 1) : v < 0.4 ? 0.12 + 0.5 * ridge(u) : 0.35 + 0.65 * ridge(u); return [mix3(inside ? I : D, inside ? J : Y, k), inside ? 0.7 : 1, 'gold']; }, { flip: !inside }));
   wall(0, false); wall(-0.016, true); b.fine = true;
-  for (let i = 0; i < points; i++) { const a = i / points * TAU, R = r + (0.062 + tall) * 0.3; b.join(egg(6, 4, [x + sin(a) * R, y + 0.072 + tall, z + cos(a) * R], [0.033, 0.033, 0.033], plain(0xffd95a), { made: 'gold' })); }
+  for (let i = 0; i < points; i++) { const a = i / points * TAU, R = r + (0.062 + tall) * 0.3; b.join(egg(6, 4, [x + sin(a) * R, y + 0.072 + tall, z + cos(a) * R], [0.033, 0.033, 0.033], (q, m) => [mix3(D, Y, soft(-0.9, 0.5, m[1])), 1], { made: 'gold' })); }
   for (let i = 0; i < points; i++) { const a = i / points * TAU, k = i ? 0.024 : 0.05, R = r + 0.022, Yy = i ? 0.034 : 0.05; if (!i) b.join(egg(12, 3, [x, y + Yy, z + R + 0.002], [0.068, 0.068, 0.02], plain(0xffdf73), { made: 'gold' })); b.join(egg(i ? 5 : 9, i ? 3 : 4, [x + sin(a) * (R + (i ? 0 : 0.012)), y + Yy, z + cos(a) * (R + (i ? 0 : 0.012))], [k, k, k * 0.8], plain(jewel), { made: 'gem' })); } b.fine = false;
 }
 // A ribbon tied by an ear: two plump loops, a knot and two short tails.
