@@ -8,7 +8,7 @@ const { PI, sin, cos, min, max } = Math, WHITE = new T.Color(0xffffff), OUT = ne
 
 // Whether shadows fall on the cheese wheels, the great one too. They never have, so this is false. Foundation A's light lets them, and there it looks right:
 // set it to true once that is in.
-export const SHADED_WHEELS = false;
+export const SHADED_WHEELS = true;
 
 // The paint for everything in town that moves, in one draw: cogs, traps, wheels.
 export const things = stage => stage.paint('things', town, { receive: true });
