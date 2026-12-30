@@ -12,6 +12,7 @@ globalThis.document = { createElement: () => ({ getContext: () => pen }) };
 
 const T = await import('three'), { Effects, MARKS, MARK } = await import('../src/fx.js'), { MoveFx } = await import('../src/movefx.js'), { Sprites, BOOKS, SHEET, TEAM, QUAY, reach } = await import('../src/sprites.js'), { Trails, RIBBONS, NETS, STRANDS } = await import('../src/trails.js');
 const { REACT } = await import('../src/react.js'), { AREAS } = await import('../src/config.js'), { BOX } = await import('../src/glow.js'), { Stage } = await import('../src/batch.js'), bakery = await import('../tools/bake-flipbooks.mjs');
+const { Mirror, GATE, wetter } = await import('../src/mirror.js'), { BARK_REACH } = await import('../src/sim.js');
 
 // As much of view.js as the effects ever see, with a graphics chip that only counts.
 function stage({ sprites = 420 } = {}) {
@@ -95,4 +96,51 @@ test('slower steps of quality thin the bits out but keep every flash and every m
 test('a new night starts with a clean street', () => {
   const { view, fx, frame, own } = stage(); view.trails.net(0, 0); view.trails.react(event('bark')); view.sprites.react(event('shot')); fx.mark('ring', 0, 0, 2, 0xffffff, 9); fx.keep('bella', true, 0, 0, 1, 0xffffff); assert.equal(frame(), 3); for (const p of [view.sprites, view.trails]) p.newNight(); fx.wipe(); fx.clear(); assert.equal(frame(), 0);
   for (const o of own()) assert.equal(alive(o, 0.02), 0, o.name); assert.equal(view.trails.geo.instanceCount, RIBBONS); view.trails.net(0, 0); assert.equal(view.trails.geo.instanceCount, RIBBONS + STRANDS); for (let i = 0; i < NETS * 2; i++) view.trails.net(i, 0); assert.ok(view.trails.geo.instanceCount <= view.trails.n);
+});
+
+// ---------- the third blow, the bark and the court ----------
+// Every ribbon that is under way: what it is, when it starts, which way it faces and its four measures.
+const ribbons = own => { const { a0, a1, a2, a3 } = own().find(o => o.name === 'effect ribbons').geometry.attributes, out = []; for (let i = 0; i < RIBBONS; i++) if (a0.getW(i) > -1e6) out.push({ kind: a1.getX(i), from: a0.getW(i), y: a0.getY(i), life: a1.getY(i), face: a1.getZ(i), glow: a2.getW(i) % 90, a: [0, 1, 2, 3].map(k => a3.getComponent(i, k)), color: color({ geometry: { attributes: { a2 } } }, i) }); return out; };
+
+test('a bark is seen as hoops of air, one behind the other, that stand across the street and stop where it stops', () => {
+  const { view, own, frame } = stage(); view.trails.react(event('bark')); const l = ribbons(own), hoops = l.filter(r => r.kind === 5).sort((a, b) => a.from - b.from); assert.equal(hoops.length, 4); assert.equal(l.filter(r => r.kind === 1).length, 3, 'and the front that sweeps the street is still there');
+  hoops.forEach((h, i) => { assert.ok(Math.abs(h.face - Math.PI) < 1e-5, 'it goes where she faces'); assert.ok(h.a[1] > h.a[0] * 3, 'it opens as it flies'); assert.ok(h.a[2] + 0.7 <= BARK_REACH + 0.2, 'nobody past the end of it thinks he was hit'); if (i) assert.ok(h.from > hoops[i - 1].from && h.a[2] < hoops[i - 1].a[2] && h.a[1] < hoops[i - 1].a[1]); });
+  frame(); for (let i = 0; i < 90; i++) frame(); assert.equal(frame(), 0); const calm = stage(); calm.view.calm = 0.5; calm.view.trails.react(event('bark')); assert.equal(ribbons(calm.own).filter(r => r.kind === 5).length, 2, 'fewer for whoever asked for less motion');
+});
+
+test('the third blow of the combo bursts in gold, and only the third', () => {
+  const plain = stage(); plain.view.trails.react(event('strike', { third: false })); assert.equal(ribbons(plain.own).length, 0); const { view, own } = stage(); view.trails.react(event('strike', { third: true })); const l = ribbons(own); assert.equal(l.filter(r => r.kind === 1).length, 2); assert.equal(l.filter(r => r.kind === 5).length, 2);
+  assert.ok(Math.max(...l.filter(r => r.kind === 1).map(r => r.a[1])) > 3.5); assert.ok(l.every(r => r.life <= 0.5), 'and it is gone before the next swing'); for (const r of l) { const c = new T.Color(r.color); assert.ok(c.r >= c.g && c.g > c.b, 'gold is ours'); }
+});
+
+test('from behind her shoulder a swipe leans, so that its crescent shows', () => {
+  const lean = shoulder => { const { view, own } = stage(); view.shoulder = shoulder; view.trails.react(event('swing')); return ribbons(own).filter(r => r.kind === 0); }, high = lean(false), low = lean(true); assert.equal(high.length, 3); assert.equal(low.length, 3);
+  for (let i = 0; i < 3; i++) { assert.ok(Math.abs(low[i].a[2]) > Math.abs(high[i].a[2]) + 0.15); assert.ok(low[i].y - low[i].a[1] * Math.sin(Math.abs(low[i].a[2])) > -0.15, 'and does not dig into the street'); }
+});
+
+test('steam climbs out of the gap round the court and leaves the middle to the fighters', () => {
+  const { view, own } = stage({ sprites: 2048 }), a = own().find(o => o.name === 'effect sprites').geometry.attributes; view.sprites.react(event('turned')); let n = 0, late = 0;
+  for (let i = 0; i < a.a0.count; i++) if (a.a0.getW(i) >= 0 && Math.abs(a.a4.getX(i) + 1.5) < 1e-6) { n++; const r = Math.hypot(a.a0.getX(i), a.a0.getZ(i)), out = (a.a0.getX(i) * a.a1.getX(i) + a.a0.getZ(i) * a.a1.getZ(i)) / r; assert.ok(r > 6.3 && r < 7.5, `it starts ${r} m from the middle`); assert.ok(a.a1.getY(i) > 1 && out > -1e-6, 'up and outward'); assert.ok(a.a4.getW(i) === 0, 'it is paint, and lit by the night'); if (a.a0.getW(i) > 0.8) late++; }
+  assert.ok(n >= 30 && n < 90, `${n} wisps`); assert.ok(late > 5, 'the brass goes on steaming after it has locked');
+});
+
+// ---------- eyes in the dark ----------
+test("cats' eyes shine from far off, only when they look this way, and cost no draw of their own", () => {
+  const { view, own, frame } = stage(), a = own().find(o => o.name === 'effect sprites').geometry.attributes, at = view.sprites.eyeAt, lights = () => { let n = 0; for (let i = at; i < view.sprites.starAt; i++) if (a.a0.getW(i) > -1e6) n++; return n; };
+  // x, height, z between the eyes; the way to his left one; where he faces.
+  const cat = (x, z, fz) => [x, 0.9, z, 0.15, 0, 0, 0, fz], herd = l => ({ grunt: { name: 'grunt', awake: l.length, eyes: Float32Array.from(l.flat()) }, bella: { name: 'bella', eyes: null, awake: 0 } }); view.camera = { position: new T.Vector3(0, 5, 16) };
+  view.troupes = herd([]); assert.equal(frame(), 0, 'no cats, no light'); view.troupes = herd([cat(0, -14, 1), cat(2, -12, 1)]); assert.equal(frame(), 1); assert.equal(lights(), 4); assert.deepEqual([a.a0.getX(at), a.a0.getX(at + 1)].map(v => +v.toFixed(2)), [-0.15, 0.15]);
+  view.troupes = herd([cat(0, -14, -1)]); assert.equal(frame(), 0); assert.equal(lights(), 0, 'not from behind'); view.troupes = herd([cat(0, 10, 1)]); frame(); assert.equal(lights(), 0, 'and close by there are the eyes themselves'); view.troupes = herd(Array.from({ length: 60 }, (_, i) => cat(i * 0.1, -14, 1))); frame(); assert.ok(lights() <= view.sprites.starAt - at, 'a horde runs out of places, not into those of the stars');
+});
+
+// ---------- water ----------
+test('no water stands past the Gate, and what little is wet out there holds no sky', () => {
+  const taught = wetter('uniform float a;\nvoid main() {\n  c += streak(p, n, v, 0.) * puddle(p, v, r, foot);\n}'); assert.ok(taught, 'the street is taught'); const north = AREAS.find(a => a.id === 'gate') || { z0: -17.2 }; assert.ok(GATE[0] < GATE[1] && GATE[0] > -21, 'the first eyes wait at -21'); assert.ok(GATE[1] < -17, `inside the wall ${JSON.stringify(north)} nothing changes`);
+  assert.match(taught, new RegExp(`smoothstep\\(${GATE[0].toFixed(1)}, ${GATE[1].toFixed(1)}, p\\.y\\); \\}`.replace('; \\}', ''))); assert.ok(taught.split('* sky_').length >= 3, 'still water and the damp film both ask how much sky there is'); assert.match(taught, /texture2D\(tGlow, \(p - uBox\.xy\) \* uBox\.zw\)\.a/);
+});
+
+test('the mirror is drawn as high up as water can be seen, and no higher', () => {
+  const look = (h, down, fov) => { const c = new T.PerspectiveCamera(fov, 16 / 9, 0.1, 400); c.position.set(0, h, 17); c.rotation.x = -down; c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert(); return c; }, reach = c => Mirror.prototype.reach.call(null, c), P = new T.Vector3();
+  for (const [h, down, fov] of [[5.2, 0.12, 46], [6.5, 0.22, 46], [8.8, 0.35, 40], [15, 0.8, 36], [30, 1.3, 30]]) { const c = look(h, down, fov), high = reach(c); let top = 0; for (let x = -16; x <= 16; x += 4) for (let z = 14; z >= -20; z -= 2) { P.set(x, 0, z).applyMatrix4(c.matrixWorldInverse); if (P.z > -0.5) continue; P.applyMatrix4(c.projectionMatrix); if (Math.abs(P.x) < 1 && P.y < 1) top = Math.max(top, P.y * 0.5 + 0.5); } assert.ok(top <= high, `from ${h} m: water up to ${top.toFixed(2)}, drawn to ${high.toFixed(2)}`); }
+  assert.ok(reach(look(6.5, 0.22, 46)) < 0.82, 'behind her shoulder a good part of it is spared'); assert.equal(reach(look(15, 0.8, 36)), 1); assert.equal(reach(look(30, Math.PI / 2, 30)), 1);
 });
