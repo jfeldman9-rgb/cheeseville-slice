@@ -79,7 +79,7 @@ vec3 forge(vec3 alb, vec3 n, vec3 v, vec3 p, float seam, float sm, float gap) {
   // Fire on blue stone would only turn it grey, so the stone counts by its lightness here. And however hot it gets, gold stays gold: it bends off before the tone curve bleaches it.
   vec3 gold = mix(vec3(1., .24, .016), vec3(1., .47, .07), near), c = (mix(vec3(lum(alb)), alb, .3) + .02) * gold * ((a.x + b.x) * 5.6 * heat) + gold * (a.y + b.y) * .75 * heat; c /= 1. + max(0., c.r - .45);
   // The metal itself: brightest in the middle of the gap, and it runs.
-  float flow = textureLod(tGrain, vec2(turn * 9., r * .5 - sFlow * .11), 0.).r, lava = seam * max(gap * smoothstep(6.0, 6.24, r), (1. - smoothstep(1.2, 1.42, pit)) * .34); return c + (vec3(2.7, .86, .075) * lava * (.25 + 1.35 * flow) + vec3(.9, .33, .035) * seam * near * .5 * (1. - lava)) * heat;
+  float flow = textureLod(tGrain, vec2(turn * 9., r * .5 - sFlow * .11), 0.).r, lava = seam * max(gap * smoothstep(6.0, 6.24, r), (1. - smoothstep(1.2, 1.42, pit)) * .75); return c + (vec3(2.9, .8, .045) * lava * (.25 + 1.35 * flow) + vec3(.9, .3, .02) * seam * near * .5 * (1. - lava)) * heat;
 }
 // The front of a bark lights the stones it passes over, from ahead of it and from behind.
 vec3 boom(vec3 alb, vec3 n, vec3 v, vec3 p, float sm) {
@@ -178,7 +178,7 @@ ${kind === 'paved' ? PAVED : CUT(kind === 'court') + (kind === 'laid' ? BOARDS :
   if (damp * uWet > .02) c += streak(p, n, v, water) * ((.4 + .6 * ao) * uWet * damp); if (water > .01) c += puddle(p, v, reflect(-v, n), foot) * (pool * water * (.1 + .9 * ao) * (.3 + .7 * moon_) * (.62 + .9 * pow(1. - max(dot(n, v), 0.), 2.))) + (uSkyUp * .3 + uLamp * .1 * uLampK) * (pool * water * (1. - water) * 2.4);
   // Brass may glint, but only flames glow.
   if (me > .3) c /= 1. + .55 * max(0., max(c.r, max(c.g, c.b)) - .85);
-  c += seamLight(seam, spill) * (1. - .8 * morning(p)); if (sForge.x > .004) c += forge(alb, n, v, p, seam, sm, ${kind === 'court' ? '1.' : '0.'}); if (sBoom.w > .004) c += boom(alb, n, v, p, sm);`;
+  c += seamLight(seam, spill) * (1. - .8 * morning(p)); if (sForge.x > .004) { vec3 hot = forge(alb, n, v, p, seam, sm, ${kind === 'court' ? '1.' : '0.'}); c = c * (1. - .72 * min(1., hot.r * 1.5)) * mix(vec3(1.), vec3(1., .9, .72), min(1., hot.r * 3.)) + hot; } if (sBoom.w > .004) c += boom(alb, n, v, p, sm);`;
 
 // kind: paved, laid or court. o: options for the material.
 export function street(o = {}, kind = 'laid') {

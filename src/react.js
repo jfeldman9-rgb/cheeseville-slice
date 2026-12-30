@@ -88,7 +88,7 @@ export const REACT = {
   knock: { fx: (f, e) => { f.forge(0.42 + 0.26 * e.n, 1.2, 0.4 + 0.25 * e.n); f.wave(0.35 + 0.2 * e.n, 9); f.mark('ring', e.x, e.z, 2 + e.n, GOLD, 0.4); f.burst(e, 'spark', 7, 0xffe08a, { v: 2.6, up: 4, y: 0.4, size: 0.26, life: 0.4 }); f.flash(e.x, e.z, 5 + e.n * 2, 1, 0.3); }, sound: 'knock', cam: (c, e) => { c.dip(0.26 + 0.08 * e.n); c.rumble(0.09 + 0.05 * e.n, 0.4); } },
   turn: { fx: f => { f.forge(1, 1.7, 0.5); f.flash(0, 0, 8, 0.6, 1.4); f.mark('dust', 0, 0, 8.4, DUST, 0.7, { a: 0.8 }); }, sound: 'turn', cam: c => { c.rumble(0.15, 1.6); c.glance(-0.25); } },
   clunk: { fx: (f, e) => { f.forge(e.n < 3 ? 1 : 0, 0.8, 0.55 + 0.1 * e.n); f.wave(0.5 + 0.12 * e.n, 11); f.flash(0, 0, 8, 0.5, 0.25); }, sound: 'clunk', cam: (c, e) => { c.dip(0.26 + 0.09 * e.n); c.rumble(0.2 + 0.04 * e.n, 0.26); } },
-  turned: { fx: f => { f.forge(0, 0, 1.15); f.wave(1.35, 15); f.mark('ring', 0, 0, 10.5, GOLD, 0.7); f.mark('dust', 0, 0, 11, DUST, 0.9, { a: 0.9 }); }, sound: 'turned', cam: c => { c.dip(0.5); c.glance(-0.4); c.rumble(0.26, 0.5); } },
+  turned: { fx: f => { f.forge(0, 0, 1.15); f.wave(1.35, 15); f.mark('ring', 0, 0, 11.5, 0xff9a1f, 0.75, { a: 0.55 }); f.mark('dust', 0, 0, 11, DUST, 0.9, { a: 0.9 }); }, sound: 'turned', cam: c => { c.dip(0.5); c.glance(-0.4); c.rumble(0.26, 0.5); } },
   snap: { fx: f => f.mark('ring', 0, 0, 10, 0xfff0c0, 0.5, { a: 0.5 }), sound: 'snap', cam: c => c.glance(0.2) },
   rewind: { fx: f => { f.forge(0.35, 1.3, 0.2); f.ringOf(0, 0, 6.6, 'dust', 14, DUST, { v: 0.8, up: 1, size: 0.55, life: 1.1 }); }, sound: 'rewind', cam: c => c.rumble(0.07, 1) },
 

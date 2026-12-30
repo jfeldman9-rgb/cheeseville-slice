@@ -69,7 +69,7 @@ void main() {
   if (vK.x > .5) { cover = vK.x - 1.; c = pow(vC.rgb + .004, vec3(mix(1.35, mix(.5, .2, vK.w), smoothstep(.12, .95, s.g)))) * vHot * (.34 + .66 * s.g * s.g); if (vK.x > 1.9) c = vC.rgb * vHot * (.5 + .75 * s.g) + smoothstep(.86, 1., s.g) * .5; }
   else { c = vC.rgb * mix(mix(vec3(.74, .46, .27), vec3(.44, .38, .6), smoothstep(.4, .8, vK.w)), vec3(1.14, 1.12, 1.08), mix(smoothstep(.3, .82, s.g), s.g, smoothstep(.4, .8, vK.w))); c += (vC.rgb * .5 + .12) * smoothstep(.88, 1., s.g) * (1. - vK.w * .8);
     // Rolling dust has a body: the moon on its shoulder, a dark heart, and a gold belly wherever a lantern or the glowing gap round the court lies under it.
-    if (vBody > .5) { float top = smoothstep(-.7, .8, vUnder.x + (s.g - .5) * .9); c *= mix(.42, 1.22, top); c += vec3(1.25, .41, .035) * (vUnder.y * (1. - top) * (.08 + 1.2 * s.g * s.g)); } }
+    if (vBody > .5) { float top = smoothstep(-.7, .8, vUnder.x + (s.g - .5) * .9); c *= mix(.42, 1.22, top) * mix(vec3(1.), vec3(.95, .74, .5), min(1., vUnder.y * 1.3)); c += vec3(1.1, .36, .02) * (vUnder.y * (1. - top) * (.08 + 1.2 * s.g * s.g)); } }
   gl_FragColor = vec4(c, 1.);
   #include <colorspace_fragment>
   gl_FragColor = vec4(gl_FragColor.rgb * a, a * cover);
@@ -81,7 +81,7 @@ const KIND = {
   puff: ['puff', FACE, -0.5, 3, 0, 0.62, 0.9, 1.5, 0.55, 1, 1.2], crumb: ['crumb', FALLS, 17, 0, 0, 1, 1, 1, 0.3, 0.3, 1], drop: ['drop', DRIP, 17, 0, 0, 1, 1, 0.8, 0.3, 0.2, 0.85], tuft: ['tuft', FALLS, 9, 0, 0, 1, 1, 1, 0.3, 0.9, 1.2],
   star: ['star', FACE, 2.4, 1.6, 1.95, 1.15, 0.7, 1.15, 0.2, 0, 0.95], spark: ['glint', FACE, 1.6, 2.2, 1.3, 2.4, 1.25, 0.7, 0.35, 0, 1.1], note: ['glint', FACE, 1, 1, 1.3, 2, 1, 1, 0.3, 0, 1],
   // Big rolling dust that hangs and folds, lit from where the light really is. Chips of paving. Sparks where metal grinds on metal.
-  dust: ['puff', FACE, -0.3, 2.1, 0, 0.78, 0.62, 1.8, 0.7, 1.02, 1.2], chip: ['crumb', FALLS, 17, 0, 0, 1, 1, 1, 0.3, 0.92, 1], grind: ['spark', HOPS, 15, 0, 1.42, 3.6, 1, 0.55, 0.4, 0, 1], gleam: ['glint', FACE, 0, 0, 1.15, 3.4, 0.4, 1, 0.3, 0, 1],
+  dust: ['puff', FACE, -0.3, 2.1, 0, 0.78, 0.62, 1.8, 0.7, 1.02, 1.2], chip: ['crumb', FALLS, 17, 0, 0, 1, 1, 1, 0.3, 0.92, 1], grind: ['spark', HOPS, 15, 0, 1.5, 3.2, 1, 0.55, 0.4, 0, 1], gleam: ['glint', FACE, 0, 0, 1.15, 3.4, 0.4, 1, 0.3, 0, 1],
   // These are only used in here.
   streak: ['spark', ALONG, 7, 4.6, 1.5, 2.9, 1, 0.55, 0.4, 0, 1], ember: ['glow', FACE, -0.9, 1.8, 1.2, 2.9, 1, 0.5, 0.6, 0, 1], halo: ['glow', FACE, 0, 0, 1.0001, 0.27, 0.75, 1.15, 1, 0, 1], flare: ['glint', FACE, 0, 0, 1.2, 4.6, 1.15, 0.5, 0.3, 0, 1],
   burst: ['hit', FACE, 0, 0, 1.7, 2.35, 0.92, 1.12, 0.3, 0, 1], shock: ['shock', FLAT, 0, 0, 1.45, 1.6, 0.8, 1.06, 0.3, 0, 1], boom: ['shock', FACE, 0, 0, 1.3, 1.6, 0.7, 1.1, 0.35, 0, 1], splash: ['splash', FACE, 0, 0, 0, 1, 0.3, 1.2, 0.16, 0.2, 1], crown: ['crown', FACE, -1.1, 2.4, 1.95, 1.5, 0.75, 1.15, 0.14, 0, 1],
@@ -130,15 +130,16 @@ export class Sprites {
   embers(x, y, z, color, n, k = 1, dx = 0, dz = 0) { n = this.many(n); for (let i = 0; i < n; i++) { const w = random() * 6.28, s = between(0.5, 2.6) * k; this.add('ember', x, y, z, sin(w) * s + dx * 2.4, between(0.8, 3.2), cos(w) * s + dz * 2.4, between(0.45, 1.05), color, between(0.035, 0.075), { k: between(0.6, 1.2) }); } }
   smoke(x, y, z, n, color, size, { v = 1.2, up = 0.7, life = 0.75, k = 1, wait = 0, r = 0.2, dx = 0, dz = 0 } = {}) { n = this.many(n); for (let i = 0; i < n; i++) { const w = (i + random()) / n * 6.28; this.add('puff', x + sin(w) * r, y, z + cos(w) * r, sin(w) * v + dx, up * between(0.6, 1.3), cos(w) * v + dz, life * between(0.8, 1.25), color, size * between(0.75, 1.25), { k, wait }); } }
   // Dust that rolls away from a circle, or from the part of it that faces `face`. Its light side is always up, so it has a body. wait: seconds before each puff, from how far out it starts.
-  roll(x, z, r, n, { v = 3, up = 0.7, size = 0.8, life = 1.2, color = TEAM.dust, k = 1, wide = 0.5, half = PI, face = 0, wait = 0, spin = 0 } = {}) {
-    n = this.many(n); for (let i = 0; i < n; i++) { const a = face + ((i + random()) / n * 2 - 1) * half, q = r + between(-0.5, 0.5) * wide, w = v * between(0.65, 1.2), S = sin(a), C_ = cos(a); this.add('dust', x + S * q, between(0.1, 0.4), z + C_ * q, S * w + C_ * spin, up * between(0.5, 1.5), C_ * w - S * spin, life * between(0.75, 1.25), color, size * between(0.7, 1.3), { angle: between(-0.7, 0.7), k, wait: typeof wait === 'function' ? wait(q) : wait * random() }); }
+  // open: round the court, and never where a cog is, so that everybody can see it work.
+  roll(x, z, r, n, { open = false, v = 3, up = 0.7, size = 0.8, life = 1.2, color = TEAM.dust, k = 1, wide = 0.5, half = PI, face = 0, wait = 0, spin = 0 } = {}) {
+    n = this.many(n); for (let i = 0; i < n; i++) { const a = open ? (floor(random() * 4) + between(0.18, 0.82) - 0.5) * PI / 2 : face + ((i + random()) / n * 2 - 1) * half, q = r + between(-0.5, 0.5) * wide, w = v * between(0.65, 1.2), S = sin(a), C_ = cos(a); this.add('dust', x + S * q, between(0.1, 0.4), z + C_ * q, S * w + C_ * spin, up * between(0.5, 1.5), C_ * w - S * spin, life * between(0.75, 1.25), color, size * between(0.7, 1.3), { angle: between(-0.7, 0.7), k, wait: typeof wait === 'function' ? wait(q) : wait * random() }); }
   }
   // Pebbles and chips that hop off the street.
   chips(x, z, r, n, { v = 1.6, up = 5, half = PI, face = 0 } = {}) { n = this.many(n); for (let i = 0; i < n; i++) { const a = face + between(-half, half), w = v * between(0.3, 1.2); this.add('chip', x + sin(a) * r, 0.12, z + cos(a) * r, sin(a) * w, up * between(0.5, 1.15), cos(a) * w, between(0.8, 1.3), TEAM.stone, between(0.06, 0.13)); } }
   // One of the four places where a cog bites into the court. way: which way the ring gear runs there, 1 or -1. n sparks, thrown along it.
   bite(i, way, n, k = 1) {
     const a = (i * 2 + 1) * PI / 4, x = cos(a), z = sin(a); n = this.many(n);
-    for (let j = 0; j < n; j++) { const w = between(4.5, 11.5) * k, side = between(-1.6, 3.4); this.add('grind', x * 6.4 + between(-0.1, 0.1), 0.16, z * 6.4 + between(-0.1, 0.1), z * way * w + x * side, between(1.4, 6.2) * k, -x * way * w + z * side, between(0.4, 0.85), j % 3 ? 0xff9c2e : 0xffe2a0, between(0.17, 0.32)); }
+    for (let j = 0; j < n; j++) { const w = between(4.5, 11.5) * k, side = between(-1.6, 3.4); this.add('grind', x * 6.4 + between(-0.1, 0.1), 0.16, z * 6.4 + between(-0.1, 0.1), z * way * w + x * side, between(1.4, 6.2) * k, -x * way * w + z * side, between(0.4, 0.85), j % 3 ? 0xff8a1c : 0xffd48a, between(0.17, 0.32)); }
   }
   crack(x, z, r, color, life = 1.1) { this.view.fx?.mark('crack', x, z, r, color, life, { y: 0.14 }); }
   // Along the ground.
@@ -154,7 +155,7 @@ export class Sprites {
   grinding(dt) {
     const h = this.view.fx?.hot; if (!h || h.grind < 0.1) return; const way = sign(h.spin); this.bitten = (this.bitten || 0) + dt * h.grind * 84; this.raised = (this.raised || 0) + dt * (0.4 + h.grind) * 34;
     while (this.bitten >= 1) { this.bitten -= 1; for (let i = 0; i < 4; i++) this.bite(i, way, 1); }
-    while (this.raised >= 1) { this.raised -= 1; this.roll(0, 0, 6.9, 1, { v: 2.1, up: 1.3, size: 0.95, life: 1.45, face: random() * 6.28, spin: way * 1.4 }); const a = random() * 6.28; this.add('ember', sin(a) * 6.45, 0.1, cos(a) * 6.45, sin(a) * 0.4 + cos(a) * way, between(1.4, 3.6), cos(a) * 0.4 - sin(a) * way, between(0.6, 1.2), TEAM.gold, between(0.04, 0.085)); }
+    while (this.raised >= 1) { this.raised -= 1; this.roll(0, 0, 6.95, 1, { open: true, v: 2.3, up: 1.3, size: 0.95, life: 1.45, spin: way * 0.5 }); const a = random() * 6.28; this.add('ember', sin(a) * 6.45, 0.1, cos(a) * 6.45, sin(a) * 0.4 + cos(a) * way, between(1.4, 3.6), cos(a) * 0.4 - sin(a) * way, between(0.6, 1.2), TEAM.gold, between(0.04, 0.085)); }
     if ((this.lit = (this.lit || 0) - dt) <= 0) { this.lit = 0.1; for (let i = 0; i < 4; i++) { const a = (i * 2 + 1) * PI / 4; this.add('halo', cos(a) * 6.4, 0.3, sin(a) * 6.4, 0, 0, 0, 0.34, 0xffa540, 1.25, { k: 1.5 }); this.add('flare', cos(a) * 6.4, 0.24, sin(a) * 6.4, 0, 0, 0, 0.2, 0xffe6b0, 0.42, { k: 0.8 }); } }
   }
   // The turning court blows the mist off the square. That also leaves room for its own dust: the two never lie over each other.
@@ -228,12 +229,12 @@ const PLAY = {
   laugh(s, e) { s.blow(e.x, 1.1, e.z, 0, 0, TEAM.gold, 1.6, { sparks: 12, embers: 16 }); s.shock(e.x, e.z, 3.8, TEAM.gold, 0.55); },
   // ---------- the turning court ----------
   // Two knocks shake dust and pebbles out of the gap. Then it grinds round in three heaves, and locks.
-  now(s) { s.roll(0, 0, 6.6, 12, { v: 0.9, up: 0.8, size: 0.5, life: 1.1, k: 0.8 }); s.chips(0, 0, 6.6, 12, { v: 0.7, up: 3 }); },
-  knock(s, e) { s.shock(e.x, e.z, 2 + e.n, TEAM.gold, 0.4); s.embers(e.x, 0.5, e.z, TEAM.gold, 6, 1.4); s.roll(0, 0, 6.6, 8 + e.n * 6, { v: 1.2, up: 1.3, size: 0.6, life: 1.2, k: 0.85 }); s.chips(0, 0, 6.55, 10 + e.n * 8, { v: 0.9, up: 4.4 }); },
-  turn(s) { s.roll(0, 0, 6.7, 16, { v: 2.4, up: 1.1, size: 0.85, life: 1.3 }); s.chips(0, 0, 6.6, 14, { v: 1.4, up: 5 }); for (let i = 0; i < 4; i++) s.bite(i, -1, 6, 0.8); },
-  clunk(s, e) { const way = sign(s.view.fx?.hot.spin || -1); for (let i = 0; i < 4; i++) { const a = (i * 2 + 1) * PI / 4; s.bite(i, way, 13, 1.12); s.bite(i, -way, 5, 0.7); s.add('flare', cos(a) * 6.4, 0.4, sin(a) * 6.4, 0, 0, 0, 0.16, 0xfff0c8, 1.15); } if (e.n < 3) { s.roll(0, 0, 6.8, 12, { v: 2.8, up: 0.9, size: 0.85, life: 1.2 }); s.chips(0, 0, 6.6, 12, { v: 1.8, up: 5.6 }); } },
+  now(s) { s.roll(0, 0, 6.6, 12, { open: true, v: 0.9, up: 0.8, size: 0.5, life: 1.1, k: 0.8 }); s.chips(0, 0, 6.6, 12, { v: 0.7, up: 3 }); },
+  knock(s, e) { s.shock(e.x, e.z, 2 + e.n, TEAM.gold, 0.4); s.embers(e.x, 0.5, e.z, TEAM.gold, 6, 1.4); s.roll(0, 0, 6.6, 8 + e.n * 6, { open: true, v: 1.2, up: 1.3, size: 0.6, life: 1.2, k: 0.85 }); s.chips(0, 0, 6.55, 10 + e.n * 8, { v: 0.9, up: 4.4 }); },
+  turn(s) { s.roll(0, 0, 6.7, 16, { open: true, v: 2.4, up: 1.1, size: 0.85, life: 1.3 }); s.chips(0, 0, 6.6, 14, { v: 1.4, up: 5 }); for (let i = 0; i < 4; i++) s.bite(i, -1, 6, 0.8); },
+  clunk(s, e) { const way = sign(s.view.fx?.hot.spin || -1); for (let i = 0; i < 4; i++) { const a = (i * 2 + 1) * PI / 4; s.bite(i, way, 13, 1.12); s.bite(i, -way, 5, 0.7); s.add('flare', cos(a) * 6.4, 0.4, sin(a) * 6.4, 0, 0, 0, 0.16, 0xfff0c8, 1.15); } if (e.n < 3) { s.roll(0, 0, 6.8, 12, { open: true, v: 2.8, up: 0.9, size: 0.85, life: 1.2 }); s.chips(0, 0, 6.6, 12, { v: 1.8, up: 5.6 }); } },
   // It drops into its lock: the whole ring of dust is thrown outward at once, low and fast, and a tall one goes up behind it.
-  turned(s) { s.shock(0, 0, 9.6, TEAM.gold, 0.62, 1.2); s.roll(0, 0, 6.9, 30, { v: 7, up: 0.5, size: 1.05, life: 1.35 }); s.roll(0, 0, 6.6, 14, { v: 2, up: 2.6, size: 0.95, life: 1.6, k: 0.85 }); s.chips(0, 0, 6.7, 26, { v: 4.2, up: 7 }); for (let i = 0, n = s.many(40); i < n; i++) { const a = random() * 6.28; s.add('ember', sin(a) * 6.45, 0.1, cos(a) * 6.45, sin(a) * between(-0.5, 2), between(2, 5.6), cos(a) * between(-0.5, 2), between(0.7, 1.5), TEAM.gold, between(0.05, 0.1)); } },
+  turned(s) { s.shock(0, 0, 10.4, 0xff8f1f, 0.5, 0.42); s.roll(0, 0, 6.9, 30, { v: 7, up: 0.5, size: 1.05, life: 1.35 }); s.roll(0, 0, 6.6, 14, { v: 2, up: 2.6, size: 0.95, life: 1.6, k: 0.85 }); s.chips(0, 0, 6.7, 26, { v: 4.2, up: 7 }); for (let i = 0, n = s.many(40); i < n; i++) { const a = random() * 6.28; s.add('ember', sin(a) * 6.45, 0.1, cos(a) * 6.45, sin(a) * between(-0.5, 2), between(2, 5.6), cos(a) * between(-0.5, 2), between(0.7, 1.5), TEAM.gold, between(0.05, 0.1)); } },
   relight(s, e) { s.add('flare', e.x, 2.65, e.z, 0, 0, 0, 0.18, 0xffe2a0, 0.8); s.embers(e.x, 2.6, e.z, TEAM.gold, 9, 0.8); }, saved(s, e) { s.add('flare', e.x, 0.8, e.z, 0, 0, 0, 0.2, 0xffe2a0, 0.8); s.embers(e.x, 0.6, e.z, TEAM.gold, 7, 0.9); },
   haul(s, e) { s.shock(e.x, e.z, 3.4, TEAM.foe, 0.6); }, stolen(s, e) { s.shock(e.x, e.z, 2.8, TEAM.foe, 0.6); }, won(s, e) { s.embers(e.x, 1.4, e.z, TEAM.gold, 26, 2.6); s.shock(e.x, e.z, 5, TEAM.gold, 0.8); },
 };

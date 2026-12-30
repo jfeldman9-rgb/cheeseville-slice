@@ -86,14 +86,14 @@ void main() {
     float k = skin * (.16 + .85 * smoothstep(.36, .7, wisp) + edge_ * (.22 + .55 * smoothstep(.35, .7, fine))) * gone * vC.a; o = vec4(mix(c, vec3(.84, 1., 1.), .35 + .4 * edge_) * (1. + 1.5 * exp(-f * 7.)) * k, min(.75, k * .6));
   } else if (kind > 8.5) {                                      // p: how hot, q: how far the court has turned
     float up = vP.y, at = vP.x * .15915494 - vK.w, shaft = smoothstep(.38, .64, texture2D(tGrain, vec2(at * 5., .37)).r), motes = texture2D(tGrain, vec2(at * 11., up * .42 - uTime * .21)).r, teeth = .5 + .5 * sin(at * 226.195), foot = exp(-up * 11.);
-    float k = vK.z * vC.a * vP.z * .5 * (pow(1. - up, 1.7) * (.05 + 1.5 * shaft * shaft) * (.4 + 1.2 * motes) + foot * (.5 + .7 * teeth)); o = vec4(mix(vec3(1., .27, .02), vec3(1., .57, .13), min(1., foot + shaft * .35 * (1. - up))) * k, k * .1);
+    float k = vK.z * vC.a * vP.z * .4 * (pow(1. - up, 1.7) * (.05 + 1.5 * shaft * shaft) * (.4 + 1.2 * motes) + foot * (.5 + .7 * teeth)); o = vec4(mix(vec3(1., .26, .008), vec3(1., .5, .05), min(1., foot + shaft * .35 * (1. - up))) * k, min(.62, k * .62));
   } else if (kind > 7.5) {                                      // nine cracks that shoot out: a molten heart, a deep red edge and a dark rim, then only the dark is left
     float open_ = smoothstep(0., .08, f), warp = (texture2D(tGrain, vP.xy * .55 + vK.z * 7.).r - .5) * .7 + (texture2D(tGrain, vP.xy * 1.9 - vK.z * 3.).r - .5) * .5 * min(1., .3 / max(r, .05)), a = turn * 9. + warp * smoothstep(.05, .4, r) + 9., id = mod(floor(a), 9.), h = fract(sin(id * 12.9 + vK.z * 61.) * 437.58), len = (.5 + .47 * h) * open_;
     float d = abs(fract(a) - .5 - (h - .5) * .4) * .698 * r, wide = .085 * pow(max(0., 1. - r / max(len, .01)), .8) * (.55 + .45 * h) + .004, in_ = step(r, len), heat = exp(-f * 2.6) * (1. - .45 * min(1., r / max(len, .01))), old = 1. - smoothstep(.6, 1., f), q = d / wide, soft = px / wide;
     vec3 deep = pow(c + .004, vec3(1.5)) * (.2 + 1.5 * heat), core = mix(c, vec3(1., .88, .58), .55) * (.6 + 4.6 * heat);
     lay(c * .8, pow(max(0., 1. - r / .9), 1.5) * (1. - smoothstep(0., .6, f)) * .6); lay(ink, in_ * (1. - smoothstep(1.6, 1.6 + soft, q)) * .94 * old); lay(mix(deep, core, (1. - smoothstep(.1, .72, q)) * smoothstep(.08, .4, heat)), in_ * (1. - smoothstep(.95, .95 + soft, q)) * smoothstep(.06, .28, heat));
-  } else {
-    float ready = vK.z, alarm = vK.w; if (alarm > 0.) {          // it is going off: the ring slams shut
+  } else {                                                      // .0005: between two corners a 1 can come out a hair under 1, and then the ring turns to speckles
+    float ready = vK.z + .0005, alarm = vK.w; if (alarm > 0.) {          // it is going off: the ring slams shut
       float beat = alarm, R = 1. - .34 * alarm * alarm; lay(c * .9, step(r, R) * (.1 + .3 * pow(r / R, 4.) + .1 * beat)); lay(ink, bar(r, R - .02, .055, px) * .7); lay(mix(c, vec3(1., .97, .88), .6) * (1.3 + .9 * beat), bar(r, R - .02, .03, px));
     } else {
       float dash = smoothstep(.3, .3 + px * 8., abs(fract(turn * 20. + uTime * .05) - .5)), full = step(fract(turn + .5), ready), on = ready >= 1. ? 1. - dash : full, peg = 1. - smoothstep(.012, .02, abs(fract(turn * 4. + .5) - .5) / 4.);
@@ -204,7 +204,7 @@ export class Effects {
     const heat = this.heat = (h.heat + h.kick) * calm, on = heat > 0.02, [f, m] = [SHOW.sForge.value, SHOW.sBoom.value];
     g.r += g.v * dt; g.k *= exp(-dt * 1.9); if (g.k < 0.01 || g.r > 34) g.k = 0; b.t += dt; const run = min(1, b.t / 0.5); b.r = 6.9 * (0.1 + 0.9 * (1 - (1 - run) ** 2.1)); b.k = run < 1 ? 1.25 * (1 - run) ** 0.8 : 0;
     f[0] = on ? heat : 0; f[1] = h.grind; f[2] = g.r; f[3] = g.k * calm; m[0] = b.x; m[1] = b.z; m[2] = b.r; m[3] = b.k * calm;
-    this.keep('seam', on, 0, 0, GAP_R, TEAM.gold, 1, 'rise', heat, this.courtAngle / PI / 2, 2.1 + 1.7 * min(1.6, heat), 0.05); for (const l of this.rim) l.k = heat * 0.8;
+    this.keep('seam', on, 0, 0, GAP_R, TEAM.gold, 1, 'rise', heat, this.courtAngle / PI / 2, 2.1 + 1.7 * min(1.6, heat), 0.05); for (const l of this.rim) l.k = heat * 0.62;
   }
 
   // ---------- splats ----------

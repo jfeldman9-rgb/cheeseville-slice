@@ -83,10 +83,10 @@ export class Court {
     this.paint = things(stage); this.cog = this.paint.shape([{ geo: c.build() }]); this.cogs = stage.room(PITS.length); this.stage = stage; stage.players.push(this); this.turn(0);
   }
   turn(angle) { if (this.angle === angle) return; this.angle = angle; this.group.rotation.y = angle; this.place(); }
-  // While the town turns, the court lifts a hand's breadth off its bed and trembles, and its four cogs climb out of their pits, red hot. Then everything drops back into its lock.
+  // While the town turns, the court lifts a hand's breadth off its bed and trembles, and its four cogs climb out of their pits, dark against the glow under them. Then everything drops back into its lock.
   place() {
     const [heat, grind] = SHOW.sForge.value, up = heat * heat * (3 - 2 * min(1, heat)), quake = grind * 0.006; this.hot = heat; this.group.position.y = 0.035 * min(1, up) + quake * sin(this.angle * 190);
-    HOT.setRGB(1 + 0.4 * up, 1 + 0.08 * up, 1 - 0.3 * min(1, up)); PITS.forEach((p, i) => this.stage.move(this.cogs + i, M.makeRotationY(-this.angle * 36 / 13 + p + i * 0.24).scale(BIG.setScalar(1 + 0.1 * min(1.2, up))).setPosition(cos(p) * COG_AT, 0.17 * min(1.2, up) + 2 * quake * sin(this.angle * 170 + i * 2), sin(p) * COG_AT), HOT));
+    const dim = min(1, up); HOT.setRGB(1 - 0.48 * dim, 1 - 0.6 * dim, 1 - 0.72 * dim); PITS.forEach((p, i) => this.stage.move(this.cogs + i, M.makeRotationY(-this.angle * 36 / 13 + p + i * 0.24).scale(BIG.setScalar(1 + 0.1 * min(1.2, up))).setPosition(cos(p) * COG_AT, 0.17 * min(1.2, up) + 2 * quake * sin(this.angle * 170 + i * 2), sin(p) * COG_AT), HOT));
   }
   draw(stage) {
     if (SHOW.sForge.value[0] !== this.hot) { this.place(); this.group.updateMatrixWorld(); }
