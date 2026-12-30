@@ -53,33 +53,36 @@ function setState(s) {
 }
 
 // ---------- evening ----------
-const chalk = () => P.affordableChalk(game);
-function counts() { const g = P.copy(game); Object.entries(chalk()).forEach(([s, t]) => { if (!g.items[s]) P.place(g, t, s); }); return P.routeCounts(P.waves(g, state === 'plan' ? null : reply)); }
 function refresh() {
-  const c = counts(); view.drawArrows(c, P.courtFor(game), true);
-  ui.showPlan({ plan: game, chalk: chalk(), counts: c, fix: state === 'fix', edited, canUndo: undo.length > 0 }); if (state === 'plan') store(game);
+  // New chalk is always Fresh. Only the aged defenses already in town attract extra cats.
+  const counts = P.routeCounts(P.waves(game, reply));
+  view.drawArrows(counts, P.courtFor(game), true);
+  ui.showPlan({ plan: game, chalk: P.affordableChalk(game), counts, fix: state === 'fix', edited, before: undo.at(-1) });
+  if (state === 'plan') store(game);
 }
 function edit(fn, sound = 'place') {
   if (!isPlan() || (state === 'fix' && edited)) { audio.play('no'); return false; }
   const before = P.copy(game), why = fn(); if (why) { audio.play('no'); ui.tip(why); return false; }
-  undo.push(before); if (state === 'fix') edited = true; audio.play(sound); refresh(); return true;
+  undo.push(before); if (state === 'fix') edited = true;
+  ui.clearSelection(); audio.play(sound); refresh(); return true;
 }
 function startEvening() {
-  sim = null; lastResult = null; undo = []; edited = false; reply = null; evening = P.copy(game); ui.card = ui.moving = null; view.mood = 'dusk'; view.setMode('plan', 1.4); setState('plan'); refresh(); store(game);
+  sim = null; lastResult = null; undo = []; edited = false; reply = null; evening = P.copy(game); ui.clearSelection(); view.mood = 'dusk'; view.setMode('plan', 1.4); setState('plan'); refresh();
 }
 function ready() {
   if (state === 'fix') return startNight();
-  unlockAll(); P.buildChalk(game); reply = P.daisyReply(game); samples.daisyReply(game.night); $('#replyText').textContent = reply.text; ui.card = ui.moving = null; audio.play('daisy'); setState('reply'); refresh(); view.startScout(reply.route, game.court);
+  unlockAll(); P.buildChalk(game); reply = P.daisyReply(game); samples.daisyReply(game.night); $('#replyText').textContent = reply.text;
+  undo = []; ui.clearSelection(); audio.play('daisy'); setState('reply'); refresh(); view.startScout(reply.route, game.court);
 }
-function changeOne() { undo = []; edited = false; audio.play('ui'); if (view.scout) view.scout.t = view.scout.d; setState('fix'); refresh(); }
+function changeOne() { audio.play('ui'); if (view.scout) view.scout.t = view.scout.d; setState('fix'); refresh(); }
 const ui = new UI(view, {
   sound: n => audio.play(n),
-  place: (type, spot) => { edit(() => P.place(game, type, spot)); if (game.wheels < 3) { ui.card = null; ui.refresh(); } },
+  place: (type, spot) => edit(() => P.place(game, type, spot)),
   move: (a, b) => edit(() => P.move(game, a, b)),
   sell: s => edit(() => P.sell(game, s)),
   court: v => { if (v !== P.courtFor(game) || (!game.courtSet && game.chalkCourt)) edit(() => { P.setCourt(game, v); }, 'turned'); },
   post: v => { if (v !== game.post) edit(() => { game.post = v; }, 'squad'); },
-  undo: () => { if (!undo.length) return; game = undo.pop(); edited = false; ui.card = ui.moving = null; ui.closePop(); audio.play('ui'); refresh(); },
+  undo: () => { if (!undo.length) return; game = undo.pop(); edited = false; ui.clearSelection(); audio.play('ui'); refresh(); },
   erase: () => edit(() => { P.erase(game); }, 'ui'),
   ready, fix: changeOne,
   go: () => startNight(),
@@ -234,8 +237,8 @@ function frame(t) {
     perf.add(raw * 1000, sim.cats.length, sim.court.phase === 'turn');
     if (sim.outcome) { hold = 0; endNight(); }
   }
-  const post = postAt(game.post, game.items), drop = state === 'drop' ? Math.max(1, timeScale) : 1;
-  view.frame(paused ? 0 : dt, state === 'night' || state === 'drop' ? sim : null, Math.min(1, acc / STEP), { ...game, court: state === 'title' ? 'main' : P.courtFor(game), showChalk: state === 'plan' ? chalk() : null, postAt: post }, paused ? 0 : Math.min(0.5, raw) * drop);
+  const post = postAt(game.post, game.items, state === 'plan' ? ui.chalk : undefined), drop = state === 'drop' ? Math.max(1, timeScale) : 1;
+  view.frame(paused ? 0 : dt, state === 'night' || state === 'drop' ? sim : null, Math.min(1, acc / STEP), { ...game, court: state === 'title' ? 'main' : P.courtFor(game), postAt: post }, paused ? 0 : Math.min(0.5, raw) * drop);
   if (state === 'night' && !paused) perf.scene(view.renderer.info.render);
   if (showStats && !document.hidden) { stats.add(raw * 1000, 0, false); if (t - lastStats > 400) { lastStats = t; $('#stats').textContent = stats.brief(view, quality); } }
   if (isPlan() || state === 'reply') ui.placeSpots();

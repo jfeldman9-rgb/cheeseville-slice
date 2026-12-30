@@ -11,7 +11,7 @@ const CHALK = [
 ];
 
 // Indy always leaves some cheese in the stores, so thieves have something else to chase.
-const CHALK_RESERVE = 4;
+export const CHALK_RESERVE = 4;
 
 export function newGame() {
   const g = {
@@ -58,9 +58,33 @@ export function affordableChalk(g) {
   return out;
 }
 
+export function budget(g, chalk = affordableChalk(g)) {
+  const spend = Object.values(chalk).reduce((sum, type) => sum + CARDS[type].cost, 0);
+  return { now: g.wheels, spend, left: g.wheels - spend };
+}
+
+// Only count proposals that remain on Indy's list but fell outside his budget.
+// Buying a suggestion, writing over it or putting the one gun elsewhere is deliberate.
+export function displacedChalk(before, after) {
+  const next = affordableChalk(after);
+  return Object.entries(affordableChalk(before)).filter(([spot, type]) =>
+    !next[spot] && after.chalk[spot] && !after.items[spot] && !(CARDS[type].only && gunSpot(after))
+  ).map(([spot]) => spot);
+}
+
+// For a net on an empty, unmarked spot, the price and priority are independent
+// of the spot. Run the actual purchase on a copy to preview the trade.
+export function previewExtra(g, type) {
+  const chalk = affordableChalk(g), extra = SPOTS.find(s => !chalk[s.id] && !canPlace(g, type, s.id));
+  if (!extra) return [];
+  const preview = copy(g);
+  place(preview, type, extra.id);
+  return displacedChalk(g, preview);
+}
+
 export function canPlace(g, type, spot) {
   if (!CARDS[type] || !SPOT[spot]) return 'Pick a card first.';
-  if (CARDS[type].kind !== SPOT[spot].kind) return SPOT[spot].kind === 'cannon' ? 'Only a cannon fits there.' : 'Cannons need a round post.';
+  if (CARDS[type].kind !== SPOT[spot].kind) return SPOT[spot].kind === 'cannon' ? 'Only a Gouda Gun fits that post.' : 'The Gouda Gun needs a square cannon post.';
   if (g.items[spot]) return 'That spot is taken.';
   if (CARDS[type].only && gunSpot(g)) return '';      // placing it again just moves it
   if (CARDS[type].cost > g.wheels) return 'Not enough wheels.';
@@ -82,12 +106,18 @@ export function sell(g, spot) {
   delete g.items[spot];
   return '';
 }
-// Moving is free, but the cheese starts again as Fresh.
-export function move(g, from, to) {
+export function canMove(g, from, to) {
   const it = g.items[from];
   if (!it) return 'Nothing to move.';
   if (g.items[to]) return 'That spot is taken.';
-  if (SPOT[to].kind !== CARDS[it.type].kind) return 'It does not fit there.';
+  if (SPOT[to]?.kind !== CARDS[it.type].kind) return 'It does not fit there.';
+  return '';
+}
+// Moving is free, but the cheese starts again as Fresh.
+export function move(g, from, to) {
+  const why = canMove(g, from, to);
+  if (why) return why;
+  const it = g.items[from];
   delete g.items[from];
   delete g.chalk[to];
   g.items[to] = { type: it.type, age: 0, hp: it.type === 'wall' ? WALL_HP[0] : 0 };

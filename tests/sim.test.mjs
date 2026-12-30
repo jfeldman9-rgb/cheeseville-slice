@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, STEP } from '../src/sim.js';
 import * as P from '../src/plan.js';
-import { SPOTS, NODES, CARDS, NIGHTS, RETURN_AFTER, DAZE_TIME, STREET_CAP, NET_HOLD, NET_REARM, SUNRISE } from '../src/config.js';
+import { SPOTS, NODES, CARDS, NIGHTS, postAt, RETURN_AFTER, DAZE_TIME, STREET_CAP, NET_HOLD, NET_REARM, SUNRISE } from '../src/config.js';
 import { play } from './bots.mjs';
 
 const quiet = [{ t: 9999, type: 'grunt', n: 1, gap: 1, route: 'main' }];
@@ -84,6 +84,67 @@ test('plan: refunds are full, moving resets age, chalk never overspends', () => 
   assert.equal(20 - g.wheels, Object.entries(g.items).filter(([k]) => k !== 'alleyS').reduce((n, [, i]) => n + CARDS[i.type].cost, 0));
 });
 
+test('a gate net displaces the bottom alley net and Undo restores the original quote', () => {
+  const first = P.newGame(), g = P.copy(first);
+  assert.deepEqual(P.budget(g), { now: 20, spend: 16, left: 4 });
+  assert.deepEqual(P.routeCounts(P.waves(g)), { main: 33, alley: 8 });
+  assert.deepEqual(P.previewExtra(g, 'net'), ['alleyS']);
+  assert.deepEqual(g, first, 'previewing a card spends nothing');
+  assert.equal(P.place(g, 'net', 'yard'), '');
+  assert.deepEqual(P.budget(g), { now: 17, spend: 13, left: 4 });
+  assert.deepEqual(P.displacedChalk(first, g), ['alleyS']);
+  assert.deepEqual(P.affordableChalk(g), { cellarB: 'net', gunYard: 'gouda', street: 'net' });
+  const restored = P.copy(first);
+  assert.deepEqual(P.budget(restored), { now: 20, spend: 16, left: 4 });
+  assert.equal(P.affordableChalk(restored).alleyS, 'net');
+  for (const plan of [restored, g]) {
+    P.buildChalk(plan);
+    assert.deepEqual(P.budget(plan), { now: 4, spend: 0, left: 4 });
+    assert.equal(plan.court, 'cellar'); assert.deepEqual(plan.chalk, {});
+    const reply = P.daisyReply(plan);
+    assert.equal(reply.route, 'alley');
+    assert.deepEqual(P.routeCounts(P.waves(plan, reply)), { main: 33, alley: 11 });
+  }
+  assert.equal(P.place(g, 'net', 'alleyS'), '', 'a player can spend the reserve');
+  assert.equal(g.wheels, 1);
+});
+
+test('chalk paid for directly, replaced or moved is not reported as skipped for the reserve', () => {
+  const before = P.newGame(), g = P.copy(before);
+  assert.equal(P.place(g, 'net', 'alleyS'), '');
+  assert.deepEqual(P.displacedChalk(before, g), []);
+  assert.equal(P.affordableChalk(g).alleyS, undefined);
+  assert.equal(P.sell(g, 'alleyS'), ''); assert.equal(g.wheels, 20);
+  const other = P.copy(before);
+  assert.equal(P.place(other, 'wall', 'street'), '');
+  assert.deepEqual(P.displacedChalk(before, other), ['alleyS'], 'street was replaced on purpose');
+  const gun = P.copy(before);
+  assert.equal(P.place(gun, 'gouda', 'gunWest'), '');
+  assert.deepEqual(P.displacedChalk(before, gun), [], 'only one gun, wherever it stands');
+  const move = P.copy(before);
+  assert.equal(P.move(move, 'alleyN', 'street'), '');
+  assert.equal(move.items.street.age, 0);
+  assert.deepEqual(P.displacedChalk(before, move), []);
+  assert.equal(move.wheels, before.wheels);
+});
+
+test('erasing chalk keeps paid defenses and explicit orders, including a confirmed Cellar', () => {
+  for (const confirm of [true, false]) {
+    const g = P.newGame();
+    assert.equal(P.place(g, 'net', 'cellarB'), '');
+    if (confirm) P.setCourt(g, 'cellar');
+    g.post = 'court';
+    const before = P.copy(g);
+    P.erase(g);
+    assert.equal(P.courtFor(g), confirm ? 'cellar' : 'main');
+    assert.deepEqual(P.displacedChalk(before, g), []);
+    assert.deepEqual(P.budget(g), { now: 17, spend: 0, left: 17 });
+    P.buildChalk(g);
+    assert.equal(g.court, confirm ? 'cellar' : 'main'); assert.equal(g.post, 'court');
+    assert.deepEqual(g.items, before.items);
+  }
+});
+
 test('Daisy remembers the defended route and shifts groups away from it', () => {
   const g = P.newGame(); P.buildChalk(g);
   const base = { outcome: 'won', wheels: 6, netted: 2, items: {}, used: { net: 2, wall: 0, swiss: 0, gouda: 1 } };
@@ -153,7 +214,9 @@ test('there is only ever one Gouda Gun', () => {
 
 test('the cannon crew post follows the gun', () => {
   for (const spot of ['gunYard', 'gunWest', 'gunEast']) {
-    const s = sim({ items: { [spot]: { type: 'gouda', age: 0, hp: 0 } }, post: 'gun' });
+    const items = { [spot]: { type: 'gouda', age: 0, hp: 0 } };
+    assert.deepEqual(postAt('gun', {}, { [spot]: 'gouda' }), postAt('gun', items), 'the crew shown in the plan will be on the same post tonight');
+    const s = sim({ items, post: 'gun' });
     run(s, 1); assert.ok(s.items[0].crewed, spot);
   }
 });

@@ -34,12 +34,73 @@ const pct = f => Math.round((f || 0) * 100) + '%';
 const wheels = n => `${n} wheel${n === 1 ? '' : 's'}`;
 const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
 
+const EXIT = { main: 'Main Street', cellar: 'Cellar' };
+const ITEM = { net: 'net', wall: 'wall', swiss: 'Swiss floor', gouda: 'gun' };
+const POST_JOB = {
+  bella: 'Follow Bella and help her fight.',
+  court: 'Rewind the court once for a second turn.',
+  alley: 'Guard the alley and drag dizzy cats to nets.',
+  gun: 'Double the gun’s fire rate while they crew it.',
+};
+const postName = id => POSTS.find(p => p.id === id).name;
+function defense(spot, type) {
+  const where = { yard: 'Gate', alleyS: 'Alley', gunYard: 'Gate', gunWest: 'West', gunEast: 'East' };
+  return `${where[spot] || SPOT[spot].name} ${ITEM[type]}`;
+}
+function buildList(chalk) {
+  const types = Object.values(chalk);
+  return Object.keys(CARDS).filter(t => types.includes(t)).map(t => {
+    const n = types.filter(k => k === t).length;
+    return `${n} ${ITEM[t]}${n === 1 ? '' : 's'}`;
+  }).join(' + ') || 'Keep defenses';
+}
+
+// Undo already holds the exact previous plan. Use it to keep the receipt and
+// both map highlights in step, even after opening Orders and coming back.
+function lastChange(before, g) {
+  if (!before) return { text: '', skipped: [] };
+  const added = Object.keys(g.items).find(s => !before.items[s]);
+  const removed = Object.keys(before.items).find(s => !g.items[s]);
+  const skipped = P.displacedChalk(before, g), exit = EXIT[P.courtFor(g)];
+  let text;
+  if (added) {
+    const item = defense(added, g.items[added].type);
+    text = removed ? `${item} moved. It’s Fresh again.` : `${item} placed.`;
+    if (skipped.length) {
+      const lost = skipped.length === 1 ? defense(skipped[0], before.chalk[skipped[0]]) : `${skipped.length} chalk marks`;
+      const reserve = P.budget(g).left > P.CHALK_RESERVE ? `at least ${P.CHALK_RESERVE}` : P.CHALK_RESERVE;
+      const reason = g.wheels >= P.CHALK_RESERVE ? ` to keep ${reserve} in stores` : '. The stores are low';
+      text += ` ${lost} skipped${reason}.`;
+    }
+  } else if (removed) {
+    text = `${defense(removed, before.items[removed].type)} picked up. ${wheels(g.wheels - before.wheels)} refunded.`;
+  } else if (before.post !== g.post) {
+    text = `Poms · ${postName(g.post)}. ${squadJob(g)}`;
+  } else if (before.courtSet !== g.courtSet || before.court !== g.court) {
+    text = `${exit} confirmed. Erasing chalk will keep this exit.`;
+  } else {
+    text = `Chalk erased. Paid defenses stay. ${exit} ${P.courtFor(before) === P.courtFor(g) ? 'stays open' : 'reopens'}.`;
+  }
+  return { text, added, removed, skipped };
+}
+function squadJob(g) {
+  if (g.post === 'gun' && !P.gunSpot(g) && !Object.values(P.affordableChalk(g)).includes('gouda')) return 'No gun planned. The Poms hold the gate yard.';
+  return POST_JOB[g.post];
+}
+
 export class UI {
   constructor(view, on) {
     this.view = view; this.on = on; this.card = null; this.moving = null; this.sel = null;
-    $('#cards').innerHTML = Object.entries(CARDS).map(([k, c]) => `<button data-card="${k}">${svg(k)}<span>${c.name}</span><small>${c.blurb}</small><b>${c.cost} wheels</b></button>`).join('');
+    $('#legend').innerHTML = `<span class="chalk">${svg('net')}Indy’s chalk · proposed</span><span>${svg('wall')}Built · Fresh → Ripe → Vintage</span>`;
+    $('#cards').innerHTML = Object.entries(CARDS).map(([k, c]) =>
+      `<button data-card="${k}">${svg(k)}<span>${c.short}</span><b></b><small>${c.effect}</small><span class="detail">${c.blurb}</span></button>`
+    ).join('');
     $('#posts').innerHTML = POSTS.map(p => `<button data-v="${p.id}">${p.name}</button>`).join('');
-    $('#cards').onclick = e => { const b = e.target.closest('button'); if (!b) return; this.moving = null; this.card = this.card === b.dataset.card ? null : b.dataset.card; on.sound('ui'); this.tip(this.card ? `${CARDS[this.card].blurb} Tap a glowing spot.` : ''); this.refresh(); };
+    $('#cards').onclick = e => {
+      const b = e.target.closest('button'); if (!b || b.disabled) return;
+      this.closePop(); this.moving = null; this.card = this.card === b.dataset.card ? null : b.dataset.card;
+      on.sound('ui'); this.tip(); this.refresh();
+    };
     $('#court').onclick = e => { const b = e.target.closest('button'); if (b) on.court(b.dataset.v); };
     $('#posts').onclick = e => { const b = e.target.closest('button'); if (b) on.post(b.dataset.v); };
     $('#orders').onclick = () => {
@@ -53,9 +114,10 @@ export class UI {
       this.tip(trace ? 'Only the alley is wide enough to haul the Great Wheel out. Stop the pullers before they reach the gate!' : '');
     };
     $('#undo').onclick = on.undo; $('#erase').onclick = on.erase; $('#ready').onclick = on.ready; $('#go').onclick = on.go; $('#fix').onclick = on.fix;
-    $('#popMove').onclick = () => { this.moving = this.sel; this.card = null; this.closePop(); this.tip('Tap a new spot. Moving cheese makes it Fresh again.'); this.refresh(); };
+    $('#popMove').onclick = () => { this.moving = this.sel; this.card = null; this.closePop(); this.orders(false); this.tip(); this.refresh(); };
     $('#popSell').onclick = () => { const s = this.sel; this.closePop(); on.sell(s); };
-    this.spots = SPOTS.map(s => { const b = document.createElement('button'); b.dataset.spot = s.id; b.onclick = () => this.tapSpot(s.id); $('#spots').append(b); return { s, b }; });
+    $('#popClose').onclick = () => { this.closePop(); this.refresh(); this.tip(); on.sound('ui'); };
+    this.spots = SPOTS.map(s => { const b = document.createElement('button'); b.dataset.spot = s.id; b.dataset.kind = s.kind; b.onclick = () => this.tapSpot(s.id); $('#spots').append(b); return { s, b }; });
     this.names = [0, 1].map(() => { const el = document.createElement('b'); el.hidden = true; el.innerHTML = '<svg><path/></svg><span></span>'; $('#names').append(el); return { el, until: 0, box: null }; });
     this.edges = [0, 1, 2].map(() => { const d = document.createElement('div'); d.hidden = true; d.innerHTML = '<i></i><span></span>'; $('#edges').append(d); return d; });
     $('#winded').innerHTML = '<i></i>'.repeat(6);
@@ -72,66 +134,135 @@ export class UI {
     for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => up(e.pointerId));
     addEventListener('keydown', e => { if (KEYS[e.code] && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) down(e.code, $(KEYS[e.code])); }); addEventListener('keyup', e => up(e.code)); addEventListener('blur', () => { for (const by of [...held.keys()]) up(by); });
   }
-  tip(t) { $('#tip').textContent = t || this.defaultTip || ''; }
+  tip(t) {
+    if (!t && this.sel) t = CARDS[this.plan.items[this.sel].type].blurb;
+    if (!t && this.card) t = CARDS[this.card].blurb;
+    if (!t && this.moving) t = 'Tap a gold spot to move for free. The cheese becomes Fresh again. Tap its old spot to cancel.';
+    if (!t && !$('#commands').hidden) {
+      const action = matchMedia('(pointer: coarse)').matches ? 'tap Indy twice' : 'press E twice';
+      t = `In combat, ${action} to turn the court and spring ready traps near cats.`;
+    }
+    $('#tip').textContent = t || this.defaultTip || '';
+  }
   orders(open) {
     show($('#commands'), open); show($('#equipment'), !open);
     $('#orders').setAttribute('aria-expanded', open);
     $('#plan .scroll').scrollTop = 0;
   }
-  closePop() { this.sel = null; show($('#pop'), false); }
+  closePop() {
+    this.sel = null; show($('#pop'), false);
+    show($('#equipment'), $('#commands').hidden);
+  }
+  clearSelection() { this.card = this.moving = null; this.closePop(); }
   tapSpot(id) {
     const g = this.plan, it = g.items[id];
-    if (this.moving) { const from = this.moving; this.moving = null; if (from !== id) this.on.move(from, id); this.refresh(); return; }
+    if (this.moving) {
+      if (this.moving !== id) return this.on.move(this.moving, id);
+      this.clearSelection(); this.refresh(); this.tip(); return;
+    }
     if (it) {
-      this.card = null; this.sel = id; $('#popName').textContent = `${AGES[it.age]} ${CARDS[it.type].name}`; $('#popSell').textContent = `Pick up (+${CARDS[it.type].cost})`; $('#popMove').hidden = false; show($('#pop'), true); this.refresh(); return;
+      if (this.sel === id) { this.closePop(); this.refresh(); this.tip(); return; }
+      this.card = null; this.sel = id; this.orders(false);
+      const c = CARDS[it.type];
+      $('#popName').textContent = `${SPOT[id].name} · ${AGES[it.age]} ${c.name}`;
+      $('#popInfo').textContent = 'Cheese ages from Fresh to Ripe to Vintage. Moving resets it to Fresh. Pick up for a full refund.';
+      $('#popSell').textContent = `Pick up (+${c.cost})`;
+      show($('#equipment'), false); show($('#pop'), true); this.refresh(); this.tip(); return;
     }
     this.closePop();
     if (this.card) return this.on.place(this.card, id);
-    if (this.chalk[id]) { this.on.place(this.chalk[id], id); return; }
-    this.tip(SPOT[id].kind === 'cannon' ? 'A cannon post. Pick the Gouda Gun first.' : `${SPOT[id].name}. Pick a cheese card first.`);
+    if (this.chalk[id]) return this.on.place(this.chalk[id], id);
+    this.refresh();
+    this.tip(SPOT[id].kind === 'cannon' ? 'A square cannon post. Pick the Gouda Gun first.' : `${SPOT[id].name}. Pick a card first, then tap a gold spot.`);
   }
-  // state: {plan, chalk, counts, fix, edited, canUndo}
+  // A plan refresh follows an edit or a phase change. Inspecting a card only
+  // refreshes the controls, leaving the last change and the Undo stack intact.
   showPlan(state) {
     Object.assign(this, state);
-    const g = this.plan;
+    const g = this.plan, { now, spend, left } = P.budget(g, this.chalk);
+    this.change = lastChange(this.before, g);
     $('#planTitle').textContent = NIGHTS[g.night].title;
-    this.defaultTip = this.fix ? (this.edited ? 'That is your one change. Undo it, or go.' : 'Make one change, or go as you are.') : Object.keys(this.chalk).length ? (g.night === 1 && !g.items.alleyM ? 'Indy left the middle alley to you. Ready builds the rest, or change anything you like.' : 'Indy sketched a plan in chalk. Ready builds it, or change anything you like.') : ![...Object.values(g.items)].some(i => i.type === 'net') ? 'No nets yet. Every cat you beat tonight will get back up.' : 'Pick a cheese card, then tap a spot.';
+    $('#purse').innerHTML = `<b>${now}</b> now · <b>${spend}</b> to build · <b>${left}</b> left`;
+    $('#purse').setAttribute('aria-label', `${wheels(now)} now, ${spend} to build, ${left} left`);
+    $('#viaCourt').textContent = `${this.counts.main} via Court`;
+    $('#viaAlley').textContent = `${this.counts.alley} via Alley`;
+    const exit = EXIT[P.courtFor(g)], undoCourt = !g.courtSet && g.chalkCourt && g.chalkCourt !== g.court;
+    show($('#erase'), !this.fix && (!!undoCourt || Object.keys(g.chalk).length > 0));
+    $('#erase small').textContent = undoCourt ? `Reopens ${EXIT[g.court]}` : `Keeps ${exit}`;
+    $('#undo').disabled = !this.before;
+    $('#ready').textContent = this.fix ? 'Start night' : 'Build plan';
+    $('#summary').innerHTML = this.fix ? (this.edited ? 'Change used' : '1 change left') :
+      `${buildList(this.chalk)} · Open ${exit}<small>Daisy answers next</small>`;
+    this.defaultTip = this.change.text || this.planTip(spend);
     const m = g.memory; show($('#belief'), !!m && !this.fix);
     if (m) {
       const where = m.route === 'main' ? 'Main Street' : 'the side alley', trap = { net: 'nets', swiss: 'Swiss floor' }[m.trap];
       $('#belief').textContent = trap ? `Daisy remembers your ${trap} on ${where}. Every third cat will hop over ${m.trap === 'net' ? 'one' : 'it'}.` : `Daisy remembers how you guarded ${where}. More cats will come the other way.`;
     }
-    show($('#erase'), !this.fix && Object.keys(g.chalk).length > 0); $('#ready').textContent = this.fix ? 'Go' : 'Ready';
     this.tip(); this.refresh();
+  }
+  planTip(spend) {
+    if (this.fix) return 'Change one thing or start the night as you are.';
+    if (spend) return `Tap chalk to buy. Pick a card first to replace it.\nIndy saves ${P.CHALK_RESERVE} wheels as bait. You can spend them.`;
+    if (!Object.values(this.plan.items).some(i => i.type === 'net')) return 'No nets yet. Chased cats return. Pick Net, then tap a gold spot.';
+    return 'Pick a card, then tap a gold spot. Tap built cheese to move it or get a full refund.';
   }
   refresh() {
     const g = this.plan; if (!g) return;
+    const lock = this.fix && this.edited, gun = P.gunSpot(g);
     $('#wheelGuide').setAttribute('aria-pressed', false);
-    const spend = Object.values(this.chalk).reduce((n, t) => n + CARDS[t].cost, 0), lock = this.fix && this.edited;
-    $('#purse').textContent = wheels(g.wheels) + (spend ? ` (chalk ${spend})` : '');
-    for (const b of $('#cards').children) { b.classList.toggle('on', b.dataset.card === this.card); const c = CARDS[b.dataset.card], moves = c.only && P.gunSpot(g); b.disabled = lock || (!moves && c.cost > g.wheels); b.lastElementChild.textContent = moves ? 'Move (free)' : `${c.cost} wheels`; }
-    const open = P.courtFor(g), drawn = !g.courtSet && g.chalkCourt;       // Indy's pick, in chalk, until the player chooses
-    $('#orders').textContent = `Orders · ${open === 'main' ? 'Main Street' : 'Cellar'} · ${POSTS.find(p => p.id === g.post).name}`;
-    for (const b of $('#court').children) { const v = b.dataset.v; b.classList.toggle('on', v === open && !drawn); b.classList.toggle('drawn', v === drawn); b.setAttribute('aria-pressed', v === open); b.disabled = lock && v !== open; b.lastElementChild.textContent = v === drawn ? "Indy's pick" : ''; }
-    for (const b of $('#posts').children) { b.classList.toggle('on', b.dataset.v === g.post); b.disabled = lock && b.dataset.v !== g.post; }
-    $('#undo').disabled = !this.canUndo;
-    const kind = this.card ? CARDS[this.card].kind : this.moving ? CARDS[g.items[this.moving].type].kind : null;
-    for (const { s, b } of this.spots) {
-      const it = g.items[s.id], ch = this.chalk[s.id];
-      b.className = `${it ? 'has' : ch ? 'chalk' : ''} ${kind === s.kind && !it ? 'fit' : ''} ${this.sel === s.id || this.moving === s.id ? 'sel' : ''}`;
-      b.disabled = lock; b.innerHTML = it ? `<small class="age${it.age}">${AGES[it.age]}</small>` : ch && !it ? '<small>chalk</small>' : '';
-      b.setAttribute('aria-label', `${s.name}: ${it ? `${AGES[it.age]} ${CARDS[it.type].name}` : ch ? `chalk ${CARDS[ch].name}` : 'empty'}`);
+    for (const b of $('#cards').children) {
+      const k = b.dataset.card, c = CARDS[k], moves = c.only && gun;
+      b.classList.toggle('on', k === this.card); b.setAttribute('aria-pressed', k === this.card);
+      b.disabled = lock || (!moves && c.cost > g.wheels);
+      b.querySelector('b').textContent = moves ? 'Move free' : c.cost;
+      b.classList.toggle('free', !!moves);
+      b.setAttribute('aria-label', `${c.name}, ${moves ? 'move free' : wheels(c.cost)}. ${c.effect}.`);
     }
-    $('#viaCourt').textContent = `${this.counts.main} via Court`;
-    $('#viaAlley').textContent = `${this.counts.alley} via Alley`;
+    this.refreshOrders(lock);
+    const extra = this.card ? P.previewExtra(g, this.card) : [];
+    show($('#legend'), !this.card && !this.moving); show($('#placement'), !!(this.card || this.moving));
+    const lost = extra.length === 1 ? 'the ' + defense(extra[0], this.chalk[extra[0]]).toLowerCase() : `${extra.length} proposals`;
+    $('#placement').textContent = extra.length ? `Tap a gold spot. An extra ${ITEM[this.card]} skips ${lost}.` :
+      this.moving ? 'Choose a gold spot for the move.' : 'Tap a gold spot, even over chalk.';
+    for (const { s, b } of this.spots) {
+      const id = s.id, it = g.items[id], ch = this.chalk[id];
+      const fits = this.moving ? !P.canMove(g, this.moving, id) : this.card && !P.canPlace(g, this.card, id);
+      const risk = extra.includes(id), showChange = !this.card && !this.moving;
+      const skipped = showChange && this.change.skipped.includes(id), added = showChange && this.change.added === id;
+      b.className = [it ? 'has' : ch ? 'chalk' : '', fits && 'fit', (this.sel === id || this.moving === id) && 'sel',
+        risk && 'risk', added && 'added', skipped && 'skipped'].filter(Boolean).join(' ');
+      b.disabled = lock;
+      const mark = it ? `<small class="age${it.age}">${AGES[it.age]}</small>` : skipped ? '<small>Skipped</small>' : risk ? '<small>At risk</small>' : '';
+      b.innerHTML = `<span class="token">${it || ch ? svg(it?.type || ch) : ''}</span>${mark}`;
+      const label = it ? `${AGES[it.age]} ${CARDS[it.type].name}` : ch ? `Indy’s chalk ${CARDS[ch].name}, buy for ${wheels(CARDS[ch].cost)}` : 'empty';
+      b.setAttribute('aria-label', `${s.name}, ${label}${fits ? ', available' : ''}${skipped ? ', proposal skipped' : ''}`);
+    }
+  }
+  refreshOrders(lock) {
+    const g = this.plan, open = P.courtFor(g), drawn = !g.courtSet && g.chalkCourt;
+    $('#orders').innerHTML = $('#commands').hidden ? `Orders · ${EXIT[open]} · <span>${postName(g.post)}</span>` : 'Back to defenses';
+    for (const b of $('#court').children) {
+      const v = b.dataset.v;
+      b.classList.toggle('on', v === open); b.setAttribute('aria-pressed', v === open); b.disabled = lock;
+      b.lastElementChild.textContent = v === drawn ? 'Indy’s pick' : '';
+    }
+    for (const b of $('#posts').children) {
+      const selected = b.dataset.v === g.post;
+      b.classList.toggle('on', selected); b.setAttribute('aria-pressed', selected); b.disabled = lock;
+    }
+    const empty = !['cellarA', 'cellarB'].some(id => g.items[id] || this.chalk[id]);
+    $('#courtNote').classList.toggle('warning', empty && open === 'cellar');
+    $('#courtNote').textContent = empty && open === 'cellar' ? 'Empty Cellar! After 3 cats, others can climb over.' :
+      'Main Street leads to the Wheel. Cellar is a dead end.';
+    $('#postNote').textContent = squadJob(g);
   }
   placeSpots() {
     const v = this.view, { min, max, abs, sign } = Math;
-    // The overhead camera is stationary. Only a resize or a different selection moves the buttons.
-    if (v.blend < 1) return;
-    if (this.mapSize === v.size && this.mapSelection === this.sel) return;
-    this.mapSize = v.size; this.mapSelection = this.sel; $('#townPlan').style.visibility = '';
-    const { l, r, t, b } = v.inset, right = v.size.w - r, bottom = v.size.h - b;
+    // Once overhead the camera is stationary until the map window changes.
+    if (v.blend < 1 || this.mapSize === v.size) return;
+    this.mapSize = v.size; $('#townPlan').style.visibility = '';
+    const { l, t, b } = v.inset, bottom = v.size.h - b;
     const at = this.spots.map(({ s }) => v.project(s.x, 0.3, s.z));
     const point = Object.fromEntries(this.spots.map(({ s }, i) => [s.id, at[i]]));
     const put = (el, x, y) => { el.style.left = x + 'px'; el.style.top = y + 'px'; };
@@ -146,13 +277,7 @@ export class UI {
         }
       }
     }
-    for (const [i, spot] of this.spots.entries()) {
-      const { x, y } = at[i]; put(spot.b, x, y);
-      if (spot.s.id === this.sel) {
-        const el = $('#pop'), half = el.offsetWidth / 2;
-        put(el, min(right - half, max(l + half, x)), y + 26 + el.offsetHeight < bottom ? y + 26 : y - 26 - el.offsetHeight);
-      }
-    }
+    for (const [i, spot] of this.spots.entries()) put(spot.b, at[i].x, at[i].y);
     const project = ([x, z]) => v.project(x, 0, z), gate = project(NODES.gate), wheel = project(HOME);
     const alley = point.alleyM, spread = max(83, (gate.x - alley.x) * 0.74);
     put($('#gate'), gate.x, max(t, gate.y - 24));

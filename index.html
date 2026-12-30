@@ -46,29 +46,48 @@ window.__slice = { errors: [] };
 
   <aside id="evening" hidden>
     <header>
-      <div class="row"><h2 id="planTitle"></h2><p class="purse" id="purse"></p></div>
-      <p id="objective">Cats enter at the gate. Keep the <strong>Great Wheel</strong> in town until dawn.</p>
+      <div class="row"><h2 id="planTitle"></h2><p class="purse" id="purse" role="status"></p></div>
+      <p id="objective">Cats enter at the gate. <span>Keep the <strong>Great Wheel</strong> in town until dawn.</span></p>
     </header>
     <section id="plan" hidden>
       <div class="scroll">
         <div id="equipment">
+          <div id="legend"></div>
+          <p id="placement" hidden></p>
           <div class="cards" id="cards"></div>
           <p id="belief" hidden></p>
         </div>
         <div id="commands" hidden>
-          <div class="opt"><h3>Court opens to</h3><div class="seg" id="court"><button data-v="main">Main Street<small></small></button><button data-v="cellar">Cellar<small></small></button></div></div>
-          <div class="opt"><h3>Pom squad</h3><div class="seg" id="posts"></div></div>
+          <div class="opt">
+            <h3 id="exitLabel">Court exit</h3>
+            <div class="seg" id="court" role="group" aria-labelledby="exitLabel"><button data-v="main">Main Street<small></small></button><button data-v="cellar">Cellar<small></small></button></div>
+            <p id="courtNote"></p>
+          </div>
+          <div class="opt">
+            <h3 id="squadLabel">Pom squad</h3>
+            <div class="seg" id="posts" role="group" aria-labelledby="squadLabel"></div>
+            <p id="postNote"></p>
+          </div>
+        </div>
+        <div id="pop" hidden>
+          <h3 id="popName"></h3><p id="popInfo"></p>
+          <div class="row"><button id="popMove">Move free</button><button id="popSell">Pick up</button><button id="popClose">Close</button></div>
         </div>
       </div>
-      <button id="orders" aria-controls="commands" aria-expanded="false"></button>
-      <footer><p id="tip" role="status"></p><div class="row"><button id="undo">Undo</button><button id="erase">Erase chalk</button><button id="ready" class="go">Ready</button></div></footer>
+      <div class="row tools">
+        <button id="orders" aria-controls="commands" aria-expanded="false"></button>
+        <button id="erase">Erase chalk<small></small></button>
+      </div>
+      <footer>
+        <div class="row feedback"><p id="tip" role="status"></p><button id="undo">Undo</button></div>
+        <div class="row actions"><p id="summary"></p><button id="ready" class="go">Build plan</button></div>
+      </footer>
     </section>
     <section id="reply" hidden>
       <div class="head"><img src="assets/portraits/por_daisy.png" alt="Queen Daisy"><div><h2>Queen Daisy answers</h2><p id="replyText"></p></div></div>
       <div class="row"><button id="fix">Change one thing</button><button id="go" class="go">Go</button></div>
     </section>
   </aside>
-  <div id="pop" hidden><b id="popName"></b><div class="row"><button id="popMove">Move</button><button id="popSell">Pick up</button></div></div>
 
 
   <div id="hud" hidden>

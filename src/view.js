@@ -579,7 +579,8 @@ export class View {
     for (; n < min(60, plan.wheels); n++) { W.storeSlot(n, slot); W.wheels.setMatrixAt(n, M.makeTranslation(slot.x, slot.y, slot.z)); }
     W.wheels.count = n; W.wheels.instanceMatrix.needsUpdate = true;
     W.great.position.set(HOME[0], 1.5, HOME[1]); W.great.rotation.y = 0.6; this.gx = undefined; this.gz = undefined;
-    for (const s of SPOTS) { const it = plan.items[s.id], ch = !it && plan.showChalk && plan.showChalk[s.id]; this.trap(s.id, s, it ? { type: it.type, age: it.age } : ch ? { type: ch, age: 0, chalk: true } : null); }
+    // The map buttons carry Indy's outlines. Only built cheese stands in the street.
+    for (const s of SPOTS) { const it = plan.items[s.id]; this.trap(s.id, s, it ? { type: it.type, age: it.age } : null); }
     if (this.mode === 'title') { this.v ||= new T.Vector3(); this.drawEyes(NOBODY, t); return; }        // the painted portraits stand where Bella would, and the eyes are already out there
     const p = plan.postAt; this.shadows.blob(0, 9.5 + (this.mode === 'plan' ? 2.6 : 0), this.mode === 'plan' ? 0.75 : 0.5); const big = this.mode === 'plan' ? 1.5 : 1, lick = this.mode === 'window' && this.mood === 'dawn';
     R.bella.push({ x: 0, z: 9.5 + (this.mode === 'plan' ? 2.6 : 0), yaw: 0, scale: SIZE.bella * (this.mode === 'plan' ? 1.25 : 0.8) }, poseOf('idle', t));
