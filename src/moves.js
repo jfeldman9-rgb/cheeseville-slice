@@ -1,10 +1,10 @@
 // Bella's moves by name, and the Night One lesson that teaches them. The buttons, key hints, pop-ups and lesson all
 // use these names, so they always agree. No DOM and no rendering in here, so tests can drive it.
 export const MOVES = {
-  swipe: { name: 'Paw Swipe', shout: 'PAW SWIPE!', key: 'J', does: 'Swats cats in front. Every third hit is a crown headbutt!' },
+  swipe: { name: 'Paw Swipe', shout: 'PAW SWIPE!', key: 'J', does: 'Hold to keep swiping.' },
   butt: { name: 'Crown Headbutt', shout: 'CROWN HEADBUTT!' },          // the third hit of the combo, so it has no button
-  bark: { name: 'Bark', shout: 'BARK!', key: 'K', does: 'A sound blast that shoves back every cat in front.' },
-  roll: { name: 'Roll', shout: 'CHEESE ROLL!', key: 'Space', does: 'Bowl cats over on a cheese wheel. Nothing can hurt you!' },
+  bark: { name: 'Bark', shout: 'BARK!', key: 'K', does: 'Push cats into nets.' },
+  roll: { name: 'Roll', shout: 'CHEESE ROLL!', key: 'Space', does: 'Bowl through cats safely.' },
 };
 export const LESSONS = ['swipe', 'bark', 'roll'];
 export const KEY_HINT = `WASD to run. ${LESSONS.map(k => `${MOVES[k].key}: ${MOVES[k].name}`).join('. ')}.`;

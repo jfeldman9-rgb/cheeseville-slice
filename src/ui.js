@@ -16,6 +16,7 @@ const MARK = {
   wheel: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ffc53d"/><circle cx="9" cy="9" r="2.2" fill="#8a4a00"/><circle cx="15" cy="13" r="2.6" fill="#8a4a00"/><circle cx="9" cy="16" r="1.6" fill="#8a4a00"/></svg>',
 };
 const BUTTON = { swipe: '#bAttack', bark: '#bBark', roll: '#bRoll' };
+const ALERTS = ['#call', '#hint', '#haul'];
 // A comic burst round a box w by h: walk round its edge and pull every other point outward, by a little and a lot in turn.
 const SPIKE = 15;
 function burst(w, h) {
@@ -93,6 +94,35 @@ function lastChange(before, g, fix) {
 function squadJob(g) {
   if (g.post === 'gun' && !P.gunSpot(g) && !Object.values(P.affordableChalk(g)).includes('gouda')) return 'No gun planned. The Poms hold the gate yard.';
   return POST_JOB[g.post];
+}
+
+// Both the move labels and the lesson protect the same crown-to-feet span.
+function projectBella(view, b) {
+  const feet = view.project(b.x, 0, b.z), head = view.project(b.x, 3.2, b.z);
+  const r = Math.max(38, Math.abs(feet.y - head.y) * 0.52);
+  const box = { l: Math.min(feet.x, head.x) - r, r: Math.max(feet.x, head.x) + r,
+    t: Math.min(head.y, feet.y) - 8, b: Math.max(head.y, feet.y) + 8 };
+  return { feet, head, box };
+}
+
+// Prefer Indy's hint slot. If someone is already there, try the edges of
+// the occupied rectangles instead of scanning every pixel of the screen.
+export function lessonAt({ w, h }, safe, { left, top, width, height, boxes }, bella) {
+  const x0 = safe.l + 8, x1 = w - safe.r - width - 8, y0 = safe.t + 6, y1 = h - safe.b - height - 6;
+  const clear = (l, t, r) => l >= r.r + 5 || l + width <= r.l - 5 || t >= r.b + 5 || t + height <= r.t - 5;
+  const fits = (l, t) => l >= x0 && l <= x1 && t >= y0 && t <= y1 && clear(l, t, bella) && boxes.every(r => clear(l, t, r));
+  if (fits(left, top)) return { l: left, t: top };
+  const xs = [left, x0, x1], ys = [top, y0, y1];
+  for (const r of [...boxes, bella]) {
+    xs.push(Math.ceil(r.r + 6), Math.floor(r.l - width - 6));
+    ys.push(Math.ceil(r.b + 6), Math.floor(r.t - height - 6));
+  }
+  let best = null, distance = Infinity;
+  for (const l of xs) for (const t of ys) {
+    const d = Math.abs(l - left) + Math.abs(t - top);
+    if (d < distance && fits(l, t)) { best = { l, t }; distance = d; }
+  }
+  return best;
 }
 
 export class UI {
@@ -363,7 +393,7 @@ export class UI {
     const v = this.view, b = sim.bella, n = this.names.find(q => q.until <= now) || this.names[0], el = n.el, { sin, cos, min, max, abs } = Math; n.until = 0;
     el.className = k; el.lastElementChild.textContent = MOVES[k].shout; show(el, true);
     const bw = el.offsetWidth, bh = el.offsetHeight, w = bw / 2 + SPIKE + 2, h = bh / 2 + bw * 0.044 + SPIKE + 2; el.querySelector('path').setAttribute('d', burst(bw, bh));
-    const feet = v.project(b.x, 0, b.z), head = v.project(b.x, 3.2, b.z), hit = v.project(b.x + sin(b.face) * 2, 0, b.z + cos(b.face) * 2), s = v.safe || { l: 0, r: 0, t: 0, b: 0 }, left = s.l + w, right = v.size.w - s.r - w, foot = v.size.h - s.b - h;
+    const { feet, head } = projectBella(v, b), hit = v.project(b.x + sin(b.face) * 2, 0, b.z + cos(b.face) * 2), s = v.safe || { l: 0, r: 0, t: 0, b: 0 }, left = s.l + w, right = v.size.w - s.r - w, foot = v.size.h - s.b - h;
     const boxes = [...(v.hudBoxes || []), ...['#call', '#hint', '#haul', '#lesson', '#shout'].map(q => this.boxOf(q)), ...this.names.map(q => q.until > now && q.box)].filter(Boolean);
     const wantX = max(left, min(right, feet.x)), wantY = hit.y < feet.y - 12 ? feet.y + h + 4 : head.y - h; let best = { x: wantX, y: max(s.t + h, min(foot, wantY)), cost: Infinity };
     for (const x of [wantX, ...boxes.flatMap(r => [r.l - w, r.r + w])]) if (x >= left && x <= right) for (let y = s.t + h; y <= foot; y += 4) {
@@ -372,14 +402,41 @@ export class UI {
     }
     n.box = { l: best.x - w, r: best.x + w, t: best.y - h, b: best.y + h }; n.until = now + 1.4; el.style.left = best.x + 'px'; el.style.top = best.y + 'px'; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
   }
-  // Night One's lesson: the button to try lights up, and a card beside the buttons shows its picture, its name and what it does.
-  lesson(l, touch, hide) {
-    const k = hide ? null : l.move, shown = k && `${k}${l.learned}`; if (this.taught === shown) return;
-    this.taught = shown; this.boxes = null; for (const m of LESSONS) $(BUTTON[m]).classList.toggle('teach', m === k && !l.learned);
-    const el = $('#lesson'), m = MOVES[k]; show(el, !!k); if (!k) return;
-    el.classList.toggle('done', l.learned); el.querySelector('b').innerHTML = l.learned ? 'Nice!' : touch ? `Tap ${m.name}` : `Press <kbd>${m.key}</kbd> to ${m.name}`; if (el.dataset.move === k && l.learned) return;
-    el.dataset.move = k; el.querySelector('i').innerHTML = $(`${BUTTON[k]} svg`).outerHTML; el.querySelector('p').textContent = m.does; el.querySelector('small').textContent = `${l.step + 1} of ${LESSONS.length}`;
-    for (const a of [el, el.querySelector('i')]) { a.style.animation = 'none'; void a.offsetWidth; a.style.animation = ''; }
+  // Only the copy and glow wait for a new step. Bella can move under an
+  // existing prompt, and a resize or a call can change the free space.
+  lesson(l, touch, hide, sim) {
+    const k = hide ? null : l.move, shown = k && `${k}${l.learned}`;
+    if (!k && this.taught === shown) return;
+    const el = $('#lesson');
+    if (this.taught !== shown) {
+      this.taught = shown; this.boxes = this.lessonRoom = null;
+      for (const m of LESSONS) $(BUTTON[m]).classList.toggle('teach', m === k && !l.learned);
+      show(el, !!k);
+      if (k) {
+        const m = MOVES[k];
+        el.classList.toggle('done', l.learned);
+        el.querySelector('b').innerHTML = l.learned ? 'Nice!' : touch ? `Tap ${m.name}` : `Press <kbd>${m.key}</kbd> for ${m.name}`;
+        if (!l.learned || el.dataset.move !== k) {
+          el.dataset.move = k; el.querySelector('i').innerHTML = $(`${BUTTON[k]} svg`).outerHTML;
+          el.querySelector('p').textContent = m.does;
+          el.querySelector('small').textContent = `${l.step + 1} of ${LESSONS.length}`;
+          for (const a of [el, el.querySelector('i')]) { a.style.animation = 'none'; void a.offsetWidth; a.style.animation = ''; }
+        }
+      }
+    }
+    if (!k) return;
+    const v = this.view, up = ALERTS.map(q => $(q).hidden).join();
+    if (this.lessonRoom?.size !== v.size || this.lessonRoom.up !== up) {
+      const slot = this.boxOf('#talk'), boxes = [...v.hudBoxes, ...ALERTS.map(q => this.boxOf(q)).filter(Boolean)];
+      this.lessonRoom = { size: v.size, up, boxes, left: slot.l, top: slot.t, width: el.offsetWidth, height: el.offsetHeight };
+    }
+    const place = lessonAt(v.size, v.safe, this.lessonRoom, projectBella(v, sim.bella).box);
+    if (!place) {
+      if (!el.style.visibility) { el.style.visibility = 'hidden'; this.boxes = null; }
+    } else if (el.style.visibility || this.lessonX !== place.l || this.lessonY !== place.t) {
+      this.lessonX = place.l; this.lessonY = place.t; this.boxes = null;
+      el.style.visibility = ''; el.style.left = place.l + 'px'; el.style.top = place.t + 'px';
+    }
   }
   // ---------- night ----------
   hud(sim, now) {
@@ -426,8 +483,8 @@ export class UI {
   pop(text, x, z, now) { const p = this.pops.find(q => q.until <= now) || this.pops[0]; Object.assign(p, { x, z, until: now + 1.3 }); p.d.textContent = text; p.d.style.animation = 'none'; void p.d.offsetWidth; p.d.style.animation = ''; }
   pullers(sim) { const n = sim.cats.filter(c => c.state === 'haul').length; return n < 2 ? 'A cat has the Great Wheel!' : `${n} cats have the Great Wheel!`; }
   shout(text, now, s = 1.2) { $('#shout p').textContent = text; this.shoutUntil = now + s; }
-  call(e, now) { $('#call p').textContent = e.text; $('#callDir').hidden = e.x === null; this.callAt = e; this.boxes = null; this.callUntil = now + 2.8; }
-  hint(text, now, s = 5) { $('#hint p').textContent = text; this.boxes = null; this.hintUntil = now + s; }
+  call(e, now) { $('#call p').textContent = e.text; $('#callDir').hidden = e.x === null; this.callAt = e; this.boxes = this.lessonRoom = null; this.callUntil = now + 2.8; }
+  hint(text, now, s = 5, urgent = true) { this.urgentHint = urgent; $('#hint p').textContent = text; this.boxes = this.lessonRoom = null; this.hintUntil = now + s; }
   // Cheese on the lens: it lands off to one side, clear of Bella and the buttons, and slides away.
   lens(mozz) {
     const el = $('#lens'); el.innerHTML = mozz ? BLOB('#fff0c8', '#dcae6c', '#ffffff') : BLOB('#ffb52e', '#c9680c', '#ffe9a8');
@@ -435,7 +492,7 @@ export class UI {
     const { w, h } = this.view.size, left = Math.random() < 0.5, some = Math.random() * 7; el.style.left = some + (h > w ? left ? 17 : 75 : left ? 32 : 61) + '%'; el.style.top = Math.random() * 6 + (h > w ? 34 : 37) + '%'; show(el, true); clearTimeout(this.lensOff); this.lensOff = setTimeout(() => show(el, false), 2900);
   }
   // Where a pop-up sits on screen, measured once each time it changes.
-  boxOf(id) { const el = $(id); if (el.hidden) return null; const r = el.getBoundingClientRect(), o = $('#game').getBoundingClientRect(); return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top }; }
+  boxOf(id) { const el = $(id); if (el.hidden || el.style.visibility === 'hidden') return null; const r = el.getBoundingClientRect(), o = $('#game').getBoundingClientRect(); return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top }; }
   // Up to three markers: a paw for attackers, a wheel for thieves.
   markers(sim) {
     const v = this.view, list = []; const g = sim.great;

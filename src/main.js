@@ -108,16 +108,15 @@ function startNight() {
 }
 // Indy's tips. Short, one at a time, and each only once a night.
 const HINTS = [
-  [1, 'move', () => TOUCH ? 'Drag on the left to run. Hold Paw Swipe to swipe on the beat.' : KEY_HINT + ' Hold J to keep swiping on the beat.', 3.5],
-  [7, 'goal', () => 'Keep the Great Wheel safe until dawn!'],
-  [14, 'bark', () => 'Bark shoves cats back. Shove them at a net!'],
+  [1, 'move', () => TOUCH ? 'Drag on the left to run.' : KEY_HINT, 3.5],
+  [25, 'goal', () => 'Keep the Great Wheel safe until dawn!', 4.5],
 ];
 const onCourt = () => sim.court.charges > 0 && sim.cats.filter(c => sim.hittable(c) && Math.hypot(c.x, c.z) < 5.5).length;
 const courtHint = () => `Cats on the court! ${TOUCH ? 'Tap me' : 'Press E'} twice to turn it.`;
 const hasNet = () => sim.items.some(i => i.type === 'net');
 function tip(key, text, secs = 4.5, wait = true) {
   if (hinted[key] || wait && (ui.hintUntil > now || hold > 0 || sim.moving() || lesson.on)) return;
-  hinted[key] = true; ui.hint(text, now, secs);
+  hinted[key] = true; ui.hint(text, now, secs, !wait);
 }
 function handle(e) {
   view.react(e); audio.hear(e, view.look); samples.event(e, game.night);
@@ -210,7 +209,7 @@ function layout() {
     else i.b = h - drawer.offsetTop + 4;
     i.t += 12; i.b += 8;     // leave room for the Gate and Great Wheel signs
   }
-  view.resize(w, h);
+  view.resize(w, h); ui.boxes = null;
 }
 for (const t of [window, window.visualViewport]) t?.addEventListener('resize', layout);
 addEventListener('orientationchange', () => setTimeout(layout, 250));
@@ -231,8 +230,11 @@ function frame(t) {
     if (acc < STEP) { Object.assign(input.once, once); once = {}; }
     while (acc >= STEP && !sim.outcome) { sim.step({ ...dir, ...once, hold: input.hold }); once = {}; acc -= STEP; }
     for (const e of sim.drain()) handle(e);
-  lesson.tick(sim.time);
-    if (game.night === 0) for (const [at, k, f] of HINTS) if (sim.time > at) tip(k, f(), 5.5);
+    lesson.tick(sim.time);
+    if (lesson.on && !ui.urgentHint) ui.hintUntil = 0;
+    if (game.night === 0) for (const [at, k, f, duration] of HINTS) {
+      if (sim.time > at && sim.time < at + duration) tip(k, f(), duration);
+    }
     if (!hinted.now && game.night === 0 && onCourt() >= 3) tip('now', courtHint(), 6, false);
     if (game.night === 1 && sim.time > 1) tip('n2', 'Big Chonk comes tonight. Roll hits him hardest.', 5.5);
     if (sim.dawnAt - sim.time < LAST_LIGHT && !hinted.light) { hinted.light = true; audio.play('firstlight'); }
@@ -244,7 +246,7 @@ function frame(t) {
   if (state === 'night' && !paused) perf.scene(view.renderer.info.render);
   if (showStats && !document.hidden) { stats.add(raw * 1000, 0, false); if (t - lastStats > 400) { lastStats = t; $('#stats').textContent = stats.brief(view, quality); } }
   if (isPlan() || state === 'reply') ui.placeSpots();
-  if (hudOn() && sim) { ui.hud(sim, now); ui.lesson(lesson, TOUCH, mapOpen || hold > 0); ui.markers(sim); if (((t / 100) | 0) !== lastDebug) { lastDebug = (t / 100) | 0; ui.minimap(sim); } }
+  if (hudOn() && sim) { ui.hud(sim, now); ui.lesson(lesson, TOUCH, mapOpen || hold > 0, sim); ui.markers(sim); if (((t / 100) | 0) !== lastDebug) { lastDebug = (t / 100) | 0; ui.minimap(sim); } }
   // The band counts the simulation's own steps, so the music, the marching, the traps and the turning court share one clock.
   samples.tick();
   audio.tick(state === 'night' ? { p: (sim.tick - sim.tick0 + acc / STEP) / EIGHTH_STEPS, rate: paused ? 0 : timeScale * (mapOpen ? 0.5 : 1), sim, ear: view.look, peak: view.midnight } : state === 'drop' ? { p: (view.blend - 1) * view.blendTime * 4, rate: paused ? 0 : 1, sim, ear: view.look } : {});

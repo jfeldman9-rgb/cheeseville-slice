@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Sim, STEP } from '../src/sim.js';
+import { lessonAt } from '../src/ui.js';
 import { MOVES, LESSONS, KEY_HINT, LESSON_FROM, LESSON_WAIT, LESSON_CHEER, Lesson, usedBy, landedBy } from '../src/moves.js';
 
 const file = name => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
@@ -74,6 +75,36 @@ test('the lesson can be skipped, does not come back on a retry, and belongs to N
   l.begin(0); l.tick(LESSON_FROM); assert.equal(l.on, false);
   const two = new Lesson(); two.begin(1); two.tick(99); assert.equal(two.on, false); assert.equal(two.over, false);
   const cut = new Lesson(); cut.begin(0); cut.tick(LESSON_FROM); cut.begin(0); assert.equal(cut.on, false, 'a night cut short starts it again from the top'); cut.tick(LESSON_FROM); assert.equal(cut.move, 'swipe');
+});
+
+test('a live lesson clears the radar, controls and Bella as she moves or the phone resizes', () => {
+  for (const [w, h, t] of [[390, 844, 47], [375, 667, 44]]) {
+    const safe = { l: 0, r: 0, t, b: 34 };
+    const room = { left: 122, top: t + 115, width: w - 130, height: 72, boxes: [
+      { l: 8, t: t + 8, r: w - 8, b: t + 36 },
+      { l: 8, t: t + 41, r: w - 8, b: t + 108 },
+      { l: 8, t: t + 98, r: 116, b: t + 206 },
+      { l: w - 256, t: h - 234, r: w - 12, b: h - 46 },
+    ] };
+    const check = bella => {
+      const p = lessonAt({ w, h }, safe, room, bella);
+      assert.ok(p && p.l >= 8 && p.t >= t && p.l + room.width <= w - 8 && p.t + room.height <= h - safe.b);
+      for (const box of [bella, ...room.boxes]) assert.ok(p.l + room.width <= box.l || p.l >= box.r || p.t + room.height <= box.t || p.t >= box.b);
+      return p;
+    };
+    const low = { l: w / 2 - 60, r: w / 2 + 60, t: h * 0.55, b: h * 0.77 };
+    const normal = check(low);
+    assert.deepEqual(normal, { l: room.left, t: room.top });
+    assert.notDeepEqual(check({ ...low, t: t + 130, b: t + 212 }), normal, 'the same step moves when Bella comes under it');
+    room.boxes.push({ l: 122, t: room.top, r: w - 8, b: room.top + 48 });
+    assert.notDeepEqual(check(low), normal, 'leave room for an urgent call');
+    if (h === 667) {
+      room.height = 65;
+      const shorter = check({ l: 139, r: 237, t: 286, b: 394 });
+      assert.ok(shorter.t >= 212 && shorter.t + room.height <= 281, 'compact lesson fits between the call and the crown');
+    }
+    assert.equal(lessonAt({ w, h }, safe, room, { l: 0, r: w, t: 0, b: h }), null, 'yield when there is no safe position');
+  }
 });
 
 test('the buttons, the key hint and the controls table all use the same names and keys', () => {
