@@ -7,7 +7,7 @@ import { Builder, G } from './geom.js';
 import { town } from './paint.js';
 import { banner } from './mat-town.js';
 import { Fixed } from './batch.js';
-import { Kit, INK, trim } from './kit.js';
+import { Kit, INK, trim, inSight } from './kit.js';
 import { ivy, planting, fir } from './foliage.js';
 import { createCharacter } from './characters.js';
 import { STORES, HOME, HOUSES, LAMPS, LAMP_Y } from './config.js';
@@ -283,8 +283,9 @@ export class Town {
     const still = this.still = new Fixed();
     // What fadeFor() in world.js thins out: the box to test, the outline that shows instead, and the house on its own.
     this.fade = HOUSES.map((spec, i) => { const b = new Builder(), f = house(b, ...spec, i); f.piece = still.add(b); scene.add(f.edges); return f; });
-    still.add(rest(new Builder())); const land = new Builder(); new Kit(land).of('wild', 0x2f5a45).flat([-350, -0.06, 150], [350, -0.06, 150], [350, -0.06, -270], [-350, -0.06, -270], [0, 1, 0]); still.add(land, { casts: false });      // the land all round
-    trim(still.build(scene, 'town', paint));
+    const others = still.add(rest(new Builder())), land = new Builder(); new Kit(land).of('wild', 0x26493c).flat([-350, -0.06, 150], [350, -0.06, 150], [350, -0.06, -270], [-350, -0.06, -270], [0, 1, 0]); still.add(land, { casts: false });      // the land all round
+    // Houses from north to south, the land, then all the rest from south to north: what is too far up the picture to be seen is then at both ends.
+    trim(still.build(scene, 'town', paint)); inSight(still, [...HOUSES.map((h, i) => [this.fade[i].piece, h[2] + h[3]]).sort((a, b) => a[1] - b[1]).map(([i]) => [i, 0]), [others + 1, 0], [others, -1]]);
     this.fade.forEach((f, i) => { const mat = town(), m = f.ghost = new T.Mesh(still.piece(f.piece), mat); f.mats = [mat]; m.name = `house ${i}, see-through`; m.receiveShadow = true; m.visible = false; scene.add(m); });
     this.banners = banners(); this.textures = [this.banners.material.map]; scene.add(this.banners);
   }

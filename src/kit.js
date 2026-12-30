@@ -262,4 +262,19 @@ export function trim(fixed, { picture = true } = {}) {
   if (fixed.cast) { const g = fixed.cast.geometry, ix = g.index.array; g.setIndex(new T.BufferAttribute(Index.from(keep(ix, 0, ix.length, casts, [])), 1)); }
   return fixed;
 }
+// Draws only the stretch of a Fixed that can be in the picture. That takes no extra draw call and sends nothing to the graphics chip: the triangles are sorted once,
+// and before each picture one range is picked, from the first slice in sight to the last.
+//   order: [piece, how] for every piece, how: 0 in one go, 1 in slices from north to south, -1 from south to north.
+const F = new T.Frustum(), PV = new T.Matrix4(), SLICE = 2;
+export function inSight(fixed, order) {
+  const g = fixed.mesh.geometry, p = g.attributes.position.array, { full, ranges } = fixed, all = [], bins = [], next = [], top = q => max(p[full[q] * 3 + 2], p[full[q + 1] * 3 + 2], p[full[q + 2] * 3 + 2]);
+  const put = l => { if (!l.length) return; const box = new T.Box3(), start = all.length; for (const i of l) { all.push(i); box.expandByPoint(P.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2])); } bins.push({ start, end: all.length, box: box.expandByScalar(0.15) }); };      // leaves sway a little
+  for (const [i, how] of order) {
+    const { start, count } = ranges[i], at = all.length; if (!how) put(full.subarray(start, start + count)); else { const cut = new Map(); for (let q = start; q < start + count; q += 3) { const k = Math.floor(top(q) / SLICE); if (!cut.has(k)) cut.set(k, []); cut.get(k).push(full[q], full[q + 1], full[q + 2]); } for (const k of [...cut.keys()].sort((a, b) => (a - b) * how)) put(cut.get(k)); }
+    next[i] = { start: at, count: all.length - at };
+  }
+  if (all.length !== full.length) throw Error('inSight: a piece is missing'); fixed.ranges = next; fixed.full = full.constructor.from(all); g.setIndex(new T.BufferAttribute(fixed.full.slice(), 1));
+  fixed.mesh.onBeforeRender = (r, scene, camera) => { F.setFromProjectionMatrix(PV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth); let a = 0, b = bins.length; while (a < b && !F.intersectsBox(bins[a].box)) a++; while (b > a && !F.intersectsBox(bins[b - 1].box)) b--; g.setDrawRange(a < b ? bins[a].start : 0, a < b ? bins[b - 1].end - bins[a].start : 0); };
+  return fixed;
+}
 export const tau = TAU, mix = lerp, rows = (len, step) => max(1, ceil(len / step));

@@ -57,9 +57,9 @@ void surface(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 
   } else if (skin == 28) alb *= (.8 + .34 * g.r) * (.88 + .22 * fine);     // cloth
   else if (skin == 32) {                                              // the dark country outside: a meadow, and a cart track that winds past the south wall
     // Blades run up the picture in two sizes and lean this way and that with the ground.
-    float far = texture2D(tGrain, p.xz * .021).r, near = texture2D(tGrain, p.xz * .093).r; vec2 w = p.xz + (near - .5) * vec2(2.2, .8);
-    float blade = texture2D(tGrain, vec2(w.y * .43, w.x * .19)).b, tip = texture2D(tGrain, vec2(w.y * .87 + .3, w.x * .37 + .6)).b, tuft = smoothstep(.3, .7, blade * .6 + tip * .4);
-    alb *= (.55 + .9 * far) * (.5 + .9 * near) * (.36 + 1.15 * tuft); alb = mix(alb, alb * vec3(1.55, 1.4, .6), smoothstep(.3, .7, far * .6 + tuft * .4) * .8); n = normalize(n + vec3(blade - tip, 0., tuft - .5) * .9);
+    float far = texture2D(tGrain, p.xz * .021).r, near = texture2D(tGrain, p.xz * .093).r; vec2 w = p.xz + (near - .5) * vec2(.8, .5);
+    float blade = texture2D(tGrain, vec2(w.y * .71, w.x * .25)).b, tip = texture2D(tGrain, vec2(w.y * 1.23 + .3, w.x * .43 + .6)).b, calm = clamp(1.25 - fwidth(p.x) * 16., .12, 1.), tuft = mix(.42, smoothstep(.3, .7, blade * .6 + tip * .4), calm);      // from high above it is one quiet green
+    alb *= (.55 + .9 * far) * (.5 + .9 * near) * (.36 + 1.15 * tuft); alb = mix(alb, alb * vec3(1.35, 1.25, .72), smoothstep(.3, .7, far * .6 + tuft * .4) * .7); n = normalize(n + vec3(blade - tip, 0., tuft - .5) * .8 * calm);
     // Two ruts, and grass between them.
     float off = p.z - 27.4 - 1.7 * sin(p.x * .17 + .6), lane = smoothstep(1.3, .8, abs(off) + .6 * (near - .5) + .5 * (fine - .5)), rut = smoothstep(.26, .1, abs(abs(off) - .48)), mid = lane * (1. - smoothstep(.1, .3, abs(off) + .3 * (fine - .5)));
     alb = mix(alb, vec3(.17, .11, .105) * (.55 + .8 * fine) * (.7 + .5 * near) * (1. - .45 * rut), lane - mid * .75);
@@ -89,8 +89,9 @@ const BODY = `
     vec3 v = normalize(cameraPosition - p); c = uWindow * max(alb - 1., 0.) * 1.9 * (.72 + .5 * texture2D(tGrain, p.xy * .2 + p.zz * .17).r) + mirror(reflect(-v, n), .1, 0.) * bend(vec3(.04), max(dot(n, v), 0.), 1.);
   } else {
     float sm = vLook.z, me = vLook.y, ao = vLook.w, glow = vLook.x > .13 ? vLook.x : 0.; surface(alb, n, sm, ao, p); bool leafy = abs(vLook.x * 255. - 24.) < .5 || abs(vLook.x * 255. - 34.) < .5;
-    float open = ao * opening(p, normalize(vWN)), key = moonlight() * (leafy ? 1. : smoothstep(-.02, .22, dot(normalize(vWN), uMoonDir))); if (abs(vLook.x * 255. - 32.) < .5) key = mix(key, 1., smoothstep(0., 2.5, max(abs(p.x) - 19.5, max(p.z - 25.5, -p.z - 21.5))));      // past the edge of the shadow map there is only moonlight
-    c = lightUp(alb, n, p, sm, me, open, key, 0.) + alb * glow * 2.;
+    // Past the edge of the baked pictures and the shadow map there is only open sky and moonlight.
+    float past = abs(vLook.x * 255. - 32.) < .5 ? smoothstep(-1.5, 0., max(abs(p.x - uBox.x - .5 / uBox.z) - .5 / uBox.z, abs(p.z - uBox.y - .5 / uBox.w) - .5 / uBox.w)) : 0., open = ao * mix(opening(p, normalize(vWN)), 1., past);
+    float key = mix(moonlight() * (leafy ? 1. : smoothstep(-.02, .22, dot(normalize(vWN), uMoonDir))), 1., past); c = lightUp(alb, n, p, sm, me, open, key, 0.) + alb * glow * 2.;
     float hot = max(c.r, max(c.g, c.b)); if (hot > 1.3) c *= (1.3 + (hot - 1.3) / (1. + (hot - 1.3) * .7)) / hot;         // gold glints, it does not glare
     if (leafy) {                              // light comes through a leaf, green and soft: moon from behind, and any lantern near by
       float sky; vec3 v = normalize(cameraPosition - p); vec4 lamp = lantern(p, n, sky); c += alb * vec3(1.05, 1.2, .5) * (uMoon * key * .34 * pow(max(dot(-v, uMoonDir) * .5 + .5, 0.), 1.5) + uLamp * min(lamp.w, 1.2) * .5 * (1. - .7 * morning(p))) * (.35 + .65 * ao); c = below(c);

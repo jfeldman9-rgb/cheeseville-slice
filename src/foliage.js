@@ -9,7 +9,7 @@ import * as T from 'three';
 import { Builder } from './geom.js';
 import { Fixed } from './batch.js';
 import { town } from './mat-town.js';
-import { Kit, trim } from './kit.js';
+import { Kit, trim, inSight } from './kit.js';
 
 const { PI, sin, cos, min, max, hypot, sqrt } = Math, GOLDEN = PI * (3 - sqrt(5)), mix = (a, b, k) => a + (b - a) * k;
 const unit = (x, y, z) => { const l = hypot(x, y, z) || 1; return [x / l, y / l, z / l]; }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], tone = hex => { const c = new T.Color(hex); return [c.r, c.g, c.b]; };
@@ -115,7 +115,7 @@ export class Foliage {
   constructor(view) {
     this.view = view; const plants = new Builder(); GARDEN.forEach(([what, ...a], i) => GROW[what](new Kit(plants, 31 + i * 613), ...a));
     // Leaves are seen from both sides. The shader is the town's own, so it is built with the rest while the game loads.
-    const paint = town({ side: T.DoubleSide }); paint.userData.kind = 'leaves'; this.still = new Fixed(); this.still.add(plants); trim(this.still.build(view.scene, 'foliage', paint), { picture: false }); this.mesh = this.still.mesh; this.all = this.mesh.geometry.index.count;
+    const paint = town({ side: T.DoubleSide }); paint.userData.kind = 'leaves'; this.still = new Fixed(); this.still.add(plants); inSight(trim(this.still.build(view.scene, 'foliage', paint), { picture: false }), [[0, 1]]); this.mesh = this.still.mesh;
   }
   react(e) {}
   frame(dt, sim) {}

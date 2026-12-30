@@ -9,7 +9,7 @@ const pen = new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) =>
 globalThis.document = { createElement: () => ({ getContext: () => pen }) };
 
 const T = await import('three'), { World } = await import('../src/world.js'), { Foliage } = await import('../src/foliage.js'), { Kit, SKIN, seen, casts } = await import('../src/kit.js'), { Builder } = await import('../src/geom.js');
-const { NODES, EDGES, HAUL_PATH, HOUSES, HOME } = await import('../src/config.js');
+const { NODES, EDGES, HAUL_PATH, HOUSES, HOME } = await import('../src/config.js'), { nightView } = await import('../src/frame.js');
 
 function district() { const scene = new T.Scene(), world = new World(scene), foliage = new Foliage({ scene, world, tier: { name: 'phone' }, step: {} }); scene.updateMatrixWorld(true); return { scene, world, foliage }; }
 const D = district(), OURS = /^(town|foliage|banner|lantern)/, meshes = []; D.scene.traverse(o => { if ((o.isMesh || o.isPoints) && OURS.test(o.name)) meshes.push(o); });
@@ -25,6 +25,17 @@ test('what trim() leaves out nobody could see from inside the town, and no shado
   const moon = Array.from({ length: 21 }, (_, i) => { const f = i / 20; return new T.Vector3(20 - 38 * f, 34, 7 + 3 * Math.sin(f * Math.PI)).normalize(); }); let lit = 0;
   for (let i = 0; i < 4000; i++) { const y = 1 - (i + 0.5) / 2000, r = Math.sqrt(1 - y * y), a = i * 2.39996, n = [Math.cos(a) * r, y, Math.sin(a) * r]; if (y > -0.9) assert.ok(seen(...n, 1, 5), 'inside the walls every side is there, whichever way a camera looks'); if (!casts(...n)) { lit++; assert.ok(moon.every(m => m.x * n[0] + m.y * n[1] + m.z * n[2] > 0), `${n} throws a shadow`); } }
   assert.ok(lit > 800 && !seen(0, -1, 0, 0.5, 5) && !seen(0, 0, -1, 2, -20) && seen(0, 0, -1, 2, 21));
+});
+test('what is left out of a picture for being out of sight really is out of sight', () => {
+  const eye = (w, h, fov, pos, look) => { const c = new T.PerspectiveCamera(fov, w / h, 1, 420); c.position.set(...pos); c.lookAt(...look); c.updateMatrixWorld(); return c; }, cams = [];
+  for (const [w, h] of [[390, 844], [844, 390], [1280, 720]]) { for (const [x, z] of [[0, 9], [0, 0], [0, -13], [-12.8, 1.5], [-12.8, -12], [13, 0], [6.4, 15], [-8, 15], [0, 17]]) for (const [wide, yaw] of [[0, 0], [1, 0], [0, -0.5]]) { const n = nightView({ w, h, x, z, yaw, wide }); cams.push([`night ${w}x${h} at ${x},${z}`, eye(w, h, 40, n.pos, n.look)]); }
+    cams.push(['title', eye(w, h, 40, [0, 7.5, 28], [0, 3.8, -14])], ['plan', eye(w, h, 20, [1, 130, 2.5], [1, 0, 1.2])], ['through the gate', eye(w, h, 40, [0, 5.2, -5], [0, 1.1, -25])], ['front', eye(w, h, 34, [2, 2.1, 4], [0, 1.15, 9])]); }
+  const F = new T.Frustum(); let phone = 0, whole = 0;
+  for (const [name, cam] of cams) { F.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const o of [D.world.town.still.mesh, D.foliage.mesh]) { o.onBeforeRender(null, null, cam); const g = o.geometry, ix = g.index.array, { start, count } = g.drawRange, p = g.attributes.position; if (cam === cams[0][1]) { phone += count / 3; whole += ix.length / 3; }
+    // A triangle is out of sight if all of it lies on the wrong side of one of the six planes.
+    const m = F.planes.map(f => [f.normal.x, f.normal.y, f.normal.z, f.constant]), P = p.array; let lost = 0; for (let q = 0; q < ix.length; q += 3) { if (q >= start && q < start + count) continue; const i = ix[q] * 3, j = ix[q + 1] * 3, k = ix[q + 2] * 3; if (i === j) continue; let out = false; for (const [X, Y, Z, W] of m) if (P[i] * X + P[i + 1] * Y + P[i + 2] * Z + W < 0 && P[j] * X + P[j + 1] * Y + P[j + 2] * Z + W < 0 && P[k] * X + P[k + 1] * Y + P[k + 2] * Z + W < 0) { out = true; break; } if (!out) lost++; }
+    assert.equal(lost, 0, `${name}: ${o.name} loses ${lost} triangles`); } }
+  assert.ok(phone < whole * 0.8, `the phone shot still draws ${phone} of ${whole}`); for (const o of [D.world.town.still.mesh, D.foliage.mesh]) o.geometry.setDrawRange(0, Infinity);
 });
 test('nothing stands higher than the camera expects', () => {
   // view.js keeps the camera clear of these: the clock tower, the Gate, and each house with its eaves. Anything else stays under 4.6 m.
