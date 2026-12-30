@@ -39,7 +39,7 @@ void main() {
     float head = mix(-1.9, 1.75, quick), tail = mix(-1.9, 1.75, pow(smoothstep(.16, 1., f), 1.5)), th = mix(tail, head, u), r = a3.x * (1. + .06 * f); vec2 fwd = vec2(s, c); float x = a3.z + v * a3.y; vN.x = th;
     p = vec3(uHero.x, a0.y + cos(th) * r, uHero.z) + vec3(fwd.x, 0., fwd.y) * sin(th) * r + vec3(fwd.y, 0., -fwd.x) * x;
   } else if (kind > 4.5) {                                      // a3: radius at first, radius at last, how far it flies, seed. a1.w: how deep it is
-    float go = 1. - pow(1. - f, 1.7), th = u * 6.28319, back = (1. - w) * a1.w * (.35 + .65 * go), R = mix(a3.x, a3.y, go) * (1. - .4 * (1. - w)); vec3 fwd = vec3(s, 0., c);
+    float go = 1. - pow(1. - f, 1.7), th = u * 6.28319, back = (1. - w) * a1.w * (.35 + .65 * go), R = mix(a3.x, a3.y, go) * (1. - .52 * (1. - w)); vec3 fwd = vec3(s, 0., c);
     p = a0.xyz + fwd * (a3.z * go - back) + (vec3(c, 0., -s) * sin(th) + vec3(0., 1., 0.) * cos(th)) * R; vLand = ${QUAY} - p.z;
   } else {                                                      // a3: where round the net it starts, how thick
     vec3 o = string_(u, t, a3.x), d = normalize(string_(u + .02, t, a3.x) - o + vec3(0., 1e-4, 0.)), eye = normalize(cameraPosition - a0.xyz - o), side = normalize(cross(d, eye)); float fat = (a3.y * (1. - .45 * u) + .05 * smoothstep(.9, 1., u)) * (1. + .18 * sin(u * 17. + a3.x * 5.)) * 1.12;
@@ -74,8 +74,8 @@ void main() {
       float lane = w * 7., id = floor(lane), h = fract(sin(id * 12.9 + vSeed * 40.) * 437.58), mid = 1. - abs(id - 3.) / 4., from = mix(.55, .02, mid * (.4 + .6 * h)), t = clamp((u - from) / (1. - from), 0., 1.), x = (fract(lane) - .5 + (h - .5) * .24) / max(.02, (.3 + .17 * mid) * sqrt(t) * (1.1 - .3 * t)), l = max(0., 1. - x * x);
       float grain = texture2D(tGrain, vec2(u * .8 - uTime * 2.1, w * .9)).b, haze = (1. - pow(abs(w * 2. - 1.), 3.)) * u * (.16 + .62 * smoothstep(.3, .7, grain)); k = max(sqrt(l) * smoothstep(0., .4, t) * (.72 + .5 * grain), haze); hot = l * t * t * (.35 + .65 * mid); cover = .8;
     } else { float from = .3 + .5 * vSeed, t = clamp((u - from) / (1. - from), 0., 1.), x = abs(w - .5) * 2. / (.1 + .9 * t); k = sqrt(max(0., 1. - x * x)) * smoothstep(0., .5, t); hot = k * smoothstep(.3, .9, t); cover = .8; } k *= 1. - smoothstep(.96, 1., u);
-  } else if (kind > 4.5) {                                      // a hoop: a hard bright lip in front, pressed air behind it, thinner and torn the older it is
-    float grain = texture2D(tGrain, vec2(u * 2. + vSeed, w * .45 - f * .7 + vSeed)).b, lip = pow(smoothstep(.62, .92, w), 1.6) * (1. - smoothstep(.96, 1., w)), air = w * w * (.12 + .6 * smoothstep(.34, .74, grain));
+  } else if (kind > 4.5) {                                      // a hoop: a hard bright lip in front and pressed air behind it, in bands, as sound comes; thinner and torn the older it is
+    float grain = texture2D(tGrain, vec2(u * 2. + vSeed, w * .45 - f * .7 + vSeed)).b, lip = pow(smoothstep(.66, .92, w), 1.6) * (1. - smoothstep(.96, 1., w)), wave = .5 + .5 * cos((1. - w) * 21.), air = w * w * (.1 + .42 * wave * wave + .45 * smoothstep(.34, .74, grain));
     k = max(lip, air) * smoothstep(0., .06, f); k *= smoothstep(f * f * 1.2 - .25, f * f * 1.2 + .1, grain * .55 + lip * .5); hot = lip * (1. - smoothstep(.15, .75, f)); cover = .3;
   } else {                                                      // the crown: a broad gold sweep, bright along the middle, hard along both rims
     float x = abs(w - .5) * 2. / max(.02, sqrt(u) * (1. - .85 * smoothstep(.82, 1., u))), px = fwidth(w) * 3., grain = texture2D(tGrain, vec2(u * .45 - uTime * 1.2 + vSeed, w * vR.y * 1.3 + vSeed)).b, core = 1. - smoothstep(0., .2 + .2 * u, x), rims = max(blade(x, 1., .28, px), blade(x, .6, .2, px) * .7);

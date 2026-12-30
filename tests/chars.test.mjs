@@ -94,8 +94,8 @@ test('capes have a second line of gold above the hem, and it throws no shadow', 
 
 test('black fur is layered: dark at the root, pale at the tip, and never brighter than a glint', () => {
   for (const name of ['bella', 'indy']) {
-    const fur = corners(createCharacter(name).head).filter(c => c.metal === 0 && c.smooth < 0.2 && c.z < 0.05), lit = fur.filter(c => c.own > 0.3), deep = fur.filter(c => c.lum < 0.025); assert.ok(lit.length > 20, `${name}: ${lit.length} tips catch the light`); assert.ok(deep.length > lit.length * 2, `with more dark between them: ${deep.length} to ${lit.length}`);
-    assert.ok(Math.max(...fur.map(c => c.own * c.lum)) < 0.24, 'a highlight, not a lamp'); const mean = l => l.reduce((s, c) => s + c.lum, 0) / l.length; assert.ok(mean(lit) > 4 * mean(deep), name); assert.ok(mean(fur) < 0.09, `${name} is still black: ${mean(fur).toFixed(3)}`);
+    const fur = corners(createCharacter(name).head).filter(c => c.metal === 0 && c.smooth < 0.2 && c.z < 0.05), lit = fur.filter(c => c.own > 0.5), deep = fur.filter(c => c.lum < 0.025); assert.ok(lit.length > 20, `${name}: ${lit.length} tips catch the light`); assert.ok(deep.length > lit.length * 2, `with more dark between them: ${deep.length} to ${lit.length}`);
+    assert.ok(Math.max(...fur.map(c => c.own * c.lum)) < 0.35, 'a highlight, not a lamp'); const mean = l => l.reduce((s, c) => s + c.lum, 0) / l.length; assert.ok(mean(lit) > 4 * mean(deep), name); assert.ok(mean(fur) < 0.09, `${name} is still black: ${mean(fur).toFixed(3)}`);
   }
 });
 

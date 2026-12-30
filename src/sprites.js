@@ -90,8 +90,8 @@ const KIND = {
 };
 // Whose blow it was. Gold and teal are ours, magenta is theirs.
 export const TEAM = { gold: 0xffb52a, teal: 0x36d6e0, foe: 0xff2f74, fire: 0xff7a1c, cheese: 0xffb42c, cream: 0xffebc4, dust: 0xc3b1d6, steel: 0x9fd4ff, stone: 0x9d92b4 };
-// What burns in their eyes, as the chip counts light: the same amber and green as in characters.js.
-const SHINE = { grunt: [1, 0.5, 0.045], chonk: [1, 0.43, 0.03], zoomie: [0.27, 1, 0.16] };
+// What burns in their eyes, as the chip counts light: the same yellow and green as in characters.js.
+const SHINE = { grunt: [1, 0.68, 0.07], chonk: [1, 0.62, 0.05], zoomie: [0.32, 1, 0.18] };
 const BLOW = { bella: ['gold', 1], roll: ['fire', 1.15], gun: ['fire', 1.35], indy: ['teal', 0.72], pom: ['teal', 0.42], trap: ['cream', 0.8] };
 
 export class Sprites {
@@ -194,8 +194,9 @@ export class Sprites {
   // Cats' eyes shine in the dark. Close by you see the eyes themselves; the further off he is the more there is of the shine, so that out of the mist in the Gate a cat comes as two
   // lights first, then as a helmet, and then as a cat. Only for whoever looks this way. actors.js says where they are.
   shine() {
-    const eye = this.view.camera?.position, cast = eye ? this.view.troupes : null; let n = 0;
-    for (const key in cast) { const t = cast[key], E = t.eyes; if (!E) continue; const [r, g, b] = SHINE[t.name] || SHINE.grunt; for (let i = 0; i < t.awake && n < EYES - 1; i++) { const o = i * 8, x = E[o], y = E[o + 1], z = E[o + 2], dx = eye.x - x, dz = eye.z - z, flat = hypot(dx, dz) || 1, far = hypot(flat, eye.y - y), k = min(1, max(0, (far - 9) / 9)) * min(1, max(0, ((E[o + 6] * dx + E[o + 7] * dz) / flat - 0.2) / 0.4)); if (k < 0.03) continue; const big = hypot(E[o + 3], E[o + 5]) / 0.15 * (0.07 + min(30, far) * 0.0042);
+    // near: how much closer than he is the lens brings him. What counts is how big his eyes are in the picture: where you can see the pupils, nothing may lie over them.
+    const eye = this.view.camera?.position, cast = eye ? this.view.troupes : null, near = max(0.5, (this.view.camera?.projectionMatrix?.elements[5] || 2.2) / 2.2); let n = 0;
+    for (const key in cast) { const t = cast[key], E = t.eyes; if (!E) continue; const [r, g, b] = SHINE[t.name] || SHINE.grunt; for (let i = 0; i < t.awake && n < EYES - 1; i++) { const o = i * 8, x = E[o], y = E[o + 1], z = E[o + 2], dx = eye.x - x, dz = eye.z - z, flat = hypot(dx, dz) || 1, far = hypot(flat, eye.y - y), k = min(1, max(0, (far / near - 10.5) / 8)) * min(1, max(0, ((E[o + 6] * dx + E[o + 7] * dz) / flat - 0.2) / 0.4)); if (k < 0.03) continue; const big = hypot(E[o + 3], E[o + 5]) / 0.15 * (0.06 + min(30, far / near) * 0.0042);
       for (const s of [-1, 1]) this.pool.put(this.eyeAt + n++, x + E[o + 3] * s, y + E[o + 4] * s, z + E[o + 5] * s, this.time - 1, 0, 0, 0, 1e6, r, g, b, big, ...BOOKS.glow, FACE, 0, 0, 0, 2.6 * k, 1 + 0.25 * k, 1, 1, 0.9, 0); } }
     for (let i = n; i < this.shining; i++) this.pool.off(this.eyeAt + i); this.shining = n;
   }
