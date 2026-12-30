@@ -83,7 +83,7 @@ const BODY = `
   c = below(c + alb * vLook.x * 1.4) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
   c = mix(c, vec3(1.7), vHit * .92);`;
 
-const LIFT = { bella: 1.02, indy: 1.02, pom: 1.3, cat: 1.42 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };
+const LIFT = { bella: 1.02, indy: 0.92, pom: 1.3, cat: 1.42 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };
 // Daisy's side is edged in violet, and brighter, because they come out of the dark. Friends keep the moon's own blue.
 const EDGE = { cat: 0xb06bff }, GLEAM = { cat: 1.6 };
 // name: bella, indy, pom, or any cat. grain: metres in one unit of a model's own corners. fur: what a model's fur is multiplied by, for one that comes in neutral grey.

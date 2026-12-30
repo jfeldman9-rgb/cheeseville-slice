@@ -253,7 +253,7 @@ function bella() {
   cape(p.cape, { color: RED, lining: 0x5a0a1e, wide: 0.46, long: 0.52, steps: 28, rows: 5, deep: 0.042 }); return p;
 }
 function indy() {
-  const p = parts(), FUR = 0x302b3e, TOP = 0x484060, TIP = 0x6a608a, GREY = 0x4b445d, TEAL = 0x0fa9ad, h = p.head;
+  const p = parts(), FUR = 0x2a2537, TOP = 0x3d3652, TIP = 0x6a608a, GREY = 0x453e57, TEAL = 0x0b9097, h = p.head;
   torso(p.body, { fur: FUR, belly: 0x504a63 }); collar(p.body, { color: TEAL }); skull(h, { fur: FUR, top: TOP, under: 0x16121f });
   mane(h, [...[1, -1].flatMap(s => [-4, -22, -38].map((el, i) => ({ el, from: s * (84 - i * 6), to: s * (84 - i * 6), n: 1, long: 0.14, wide: 0.13, off: 38 }))), { el: -26, from: 112, to: 248, n: 5, long: 0.18, wide: 0.2, off: 9, curl: 0.15 }], { root: FUR, tip: 0x4c4465 });
   for (const i of [-1, 0, 1]) h.join(lock([i * 0.045, 0.565, 0.05], [i * 0.5, 1, 0.12], [0, 0, 1], 0.13 - abs(i) * 0.03, 0.08, { root: FUR, tip: TIP, curl: 0.2 }));
