@@ -44,6 +44,18 @@ const POST_JOB = {
   gun: 'Double the gun’s fire rate while they crew it.',
 };
 const postName = id => POSTS.find(p => p.id === id).name;
+const NET_LOCATION = {
+  yard: 'in the gate yard', throat: 'at the court entrance', street: 'on Main Street',
+  cellarA: 'at the cellar mouth', cellarB: 'at the end of the cellar',
+  alleyN: 'at the top of the alley', alleyM: 'in the middle of the alley', alleyS: 'at the foot of the alley',
+};
+export function bamaPraise(catches) {
+  let best, count = 0;
+  for (const [spot, n] of catches) if (n > count) { best = spot; count = n; }
+  const praise = count ? `Your net ${NET_LOCATION[best]} caught ${count} cat${count === 1 ? '' : 's'}, Bella!` : 'The Great Wheel is safe, Bella!';
+  return `${praise} We held the town together!`;
+}
+
 const emptyCellar = (g, chalk) => !['cellarA', 'cellarB'].some(id => g.items[id] || chalk[id]);
 function defense(spot, type) {
   const where = { yard: 'Gate', alleyS: 'Alley', gunYard: 'Gate', gunWest: 'West', gunEast: 'East' };
@@ -531,9 +543,9 @@ export class UI {
     p.querySelectorAll('button[data-i]').forEach(b => { b.onclick = () => buttons[b.dataset.i].f(b); }); show(p, true); p.querySelector('.go')?.focus({ preventScroll: true });
   }
   clock(s) { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
-  dawn(night, r, d, buttons, extra = '') {
-    const names = { main: 'Main Street', alley: 'the side alley' }, ripe = d.ripened.map(x => `${SPOT[x.spot].name}: ${CARDS[x.type].name} is now ${AGES[x.age]}`);
-    this.panel(`<div class="head"><img src="assets/portraits/por_bama.png" alt="Bama"><div><h2>Dawn after ${NIGHTS[night].title}</h2><p>Bama has counted the stores.</p></div></div>
+  dawn(night, r, d, netCatches, buttons, extra = '') {
+    const names = { main: 'the court route', alley: 'the alley' }, ripe = d.ripened.map(x => `${SPOT[x.spot].name}: ${CARDS[x.type].name} is now ${AGES[x.age]}`);
+    this.panel(`<div class="head"><img src="assets/portraits/por_bama.png" alt="Bama"><div><h2>Dawn after ${NIGHTS[night].title}</h2><p>${bamaPraise(netCatches)}</p></div></div>
       <ul class="medals">${medal(true, 'Great Wheel safe')}${medal(r.netted >= NIGHTS[night].goal, `${NIGHTS[night].goal} cats caught`, `Goal: catch ${NIGHTS[night].goal} cats`, `Tonight: ${r.netted}`)}${medal(r.haul < WHEEL_MEDAL, 'Great Wheel hardly moved', `Goal: Great Wheel dragged under ${pct(WHEEL_MEDAL)}`, `Tonight: ${pct(r.haul)}`)}</ul>
       <dl><dt>Cats caught</dt><dd>${r.netted}</dd><dt>Helmets knocked off</dt><dd>${r.chased}</dd><dt>Great Wheel dragged</dt><dd>${pct(r.haul)}</dd><dt>Wheels stolen</dt><dd>${r.stolen}</dd><dt>Wheels won back</dt><dd>${r.recovered}</dd><dt>Wheels saved</dt><dd>${r.wheels}</dd><dt>Lanterns still lit</dt><dd>${r.lamps} of ${r.lampCount}</dd><dt>Income: town ${d.income.base}, caught cats ${d.income.netted}, cellar ${d.income.cellar}</dt><dd>+${d.income.base + d.income.netted + d.income.cellar}</dd></dl>
       ${ripe.length ? `<div><h3>Ripened overnight</h3><p>${ripe.join('<br>')}</p></div>` : ''}<div><h3>What Daisy learned</h3><p>You guard ${names[d.memory.route]} most${d.memory.trap ? `, and the ${CARDS[d.memory.trap].name} did the most work` : ''}.</p></div>${extra}`, buttons);

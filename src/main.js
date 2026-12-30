@@ -96,8 +96,10 @@ view.onLens = mozz => { if (hudOn()) ui.lens(mozz); };
 
 // ---------- night ----------
 let hinted = {};
+const netCatches = new Map();
 const lesson = new Lesson(), named = new Set();      // the moves already named since the page loaded
 function startNight() {
+  netCatches.clear();
   unlockAll(); samples.nightStart(game.night); view.drawArrows({}, '', false); hinted = {}; perf = new Perf(); acc = 0; mapOpen = false; hold = 0; ui.callUntil = ui.shoutUntil = ui.hintUntil = ui.tapUntil = 0;
   sim = new Sim({ items: game.items, court: game.court, post: game.post, wheels: game.wheels, waves: P.waves(game, reply), memory: game.memory, seed: SEED + game.night, dawn: P.dawnOf(game) });
   lesson.begin(game.night); ui.newSky(sim); for (const s of SPOTS) if (!game.items[s.id]) view.world.setItem(s.id, s, null);      // no chalk left behind
@@ -125,7 +127,10 @@ function handle(e) {
   const hit = landedBy(e); if (hit && !named.has(hit)) { named.add(hit); ui.name(hit, sim, now); }
   if (e.type === 'now') { ui.shout('Now, Bella!', now); ui.hintUntil = ui.callUntil = 0; view.setMode('now', 0.3); hold = 1; }          // two knocks, two beats
   if (e.type === 'sunrise') { ui.shout(e.swept ? 'Every cat caught!' : 'Dawn! You held!', now, 2.4); ui.hintUntil = ui.callUntil = 0; if (mapOpen) toggleMap(); }
-  if (e.type === 'net') ui.pop(`+${e.n} caught`, e.x, e.z, now);
+  if (e.type === 'net') {
+    netCatches.set(e.spot, (netCatches.get(e.spot) || 0) + e.n);
+    ui.pop(`+${e.n} caught`, e.x, e.z, now);
+  }
   if (game.night === 0) {
     if (e.type === 'helmet') tip('helmet', 'Helmet off! He will be back without it.');
     if (e.type === 'dazed') tip('dazed', hasNet() ? 'Seeing stars! Knock him into a net.' : 'He gets back up. Only a net would keep him.');
@@ -146,7 +151,7 @@ function endNight() {
   const r = sim.result(), night = game.night; perfText = perf.report(view); const numbers = phoneNumbers(night, r.outcome); mapOpen = false; paused = false; lastResult = r.outcome;
   if (r.outcome === 'won') {
     const d = P.dawn(game, r); game = d.next; store(game); view.mood = 'dawn'; view.setMode('window', 3); setState('dawn');
-    ui.dawn(night, r, d, [...numbers.button, { t: 'Continue', go: true, f: continueDawn }], numbers.html);
+    ui.dawn(night, r, d, netCatches, [...numbers.button, { t: 'Continue', go: true, f: continueDawn }], numbers.html);
   } else {
     view.mood = 'dusk'; view.setMode('window', 2); setState('lost');
     ui.panel(`<div class="head"><img src="assets/portraits/por_daisy.png" alt="Queen Daisy"><div><h2>The Great Wheel was taken!</h2><p>Daisy's cats got it out of the gate with ${ui.clock(sim.dawnAt - sim.time)} left until dawn. ${r.netted ? `You caught ${r.netted} cats.` : 'Not one cat was caught.'}</p><p>${game.night === 0 && !hasNet() ? 'Only nets keep cats. Try the plan Indy draws in chalk.' : 'Bella is already planning how to win it back.'}</p></div></div>${numbers.html}`, [...numbers.button, { t: 'Retry night', go: true, f: continueDawn }]);

@@ -215,6 +215,7 @@ h1 { font:700 clamp(24px,5vh,46px)/1 var(--head); color:#e4ebff; text-shadow:0 2
 
 /* ---------- the buttons you fight with ---------- */
 #pad { position:absolute; right:calc(12px + var(--sr)); bottom:calc(12px + var(--sb)); width:244px; height:188px; pointer-events:none; }
+#game[data-phase=drop] #pad { visibility:hidden; }
 /* Enamel domes in turned brass. Each has its own color, its picture on top, and its name on a dark plate underneath. --k is how much of a move's rest is left, and sweeps off like a clock. */
 #pad button,#lesson i { --hi:#a99cff; --c:#5a48b8; --lo:#211a5c; } :is(#pad #bAttack,#lesson[data-move=swipe] i) { --hi:#da9120; --c:#bd6c10; --lo:#5f2d06; } :is(#pad #bBark,#lesson[data-move=bark] i) { --hi:#3f8ed4; --c:#205ea2; --lo:#0b2652; } :is(#pad #bRoll,#lesson[data-move=roll] i) { --hi:#e96d48; --c:#b63c27; --lo:#511320; } #pad #bSquad { --hi:#62d6cc; --c:#1b848d; --lo:#093846; }
 #pad button { --metal:var(--turned); --rim:3px; position:absolute; padding:0; border:0; border-radius:50%; display:grid; place-items:center;
