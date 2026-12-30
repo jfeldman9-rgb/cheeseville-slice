@@ -3,7 +3,7 @@
 import * as T from 'three';
 import { Builder, G } from './geom.js';
 import { Stage } from './batch.js';
-import { town } from './paint.js';
+import { figure } from './paint.js';
 
 const { sin, cos, PI } = Math;
 export const RIDE_R = 0.86;                       // the wheel she rolls on; she stands this far above its middle
@@ -11,7 +11,7 @@ export const RIDE_R = 0.86;                       // the wheel she rolls on; she
 // A fat wheel of cheese with rounded shoulders and holes all over, so it reads as cheese from behind as well as from the side.
 // It has the stores' orange rind. The red band belongs to the Great Wheel.
 function rideWheel() {
-  const b = new Builder().of('cheese'), R = RIDE_R, flat = [0, 0, PI / 2], round = [[0, 0.5], [0.62, 0.5], [0.84, 0.43], [0.96, 0.28], [1, 0.1]];
+  const b = new Builder(), R = RIDE_R, flat = [0, 0, PI / 2], round = [[0, 0.5], [0.62, 0.5], [0.84, 0.43], [0.96, 0.28], [1, 0.1]];
   const shape = new T.LatheGeometry([...round.map(([r, y]) => new T.Vector2(r * R, -y)), ...round.reverse().map(([r, y]) => new T.Vector2(r * R, y))], 18);
   b.add(shape, 0xffcb45, 0, 0, 0, 1, 1, 1, ...flat); b.add(G.cyl, 0xff9a1f, 0, 0, 0, R * 1.035, 0.17, R * 1.035, ...flat);
   b.fine = true;
@@ -26,8 +26,8 @@ function rideWheel() {
 export class MoveFx {
   constructor(scene) {
     this.all = new T.Group(); this.all.name = 'the wheel she rides'; scene.add(this.all); this.ride = new T.Group(); this.ride.visible = false; this.ride.rotation.order = 'YXZ'; this.all.add(this.ride);
-    // The wheel goes out with the traps and the other cheese in town (batch.js), so riding it costs no draw of its own.
-    const stage = Stage.of(scene), geo = rideWheel(); this.paint = stage.paint('things', town, { receive: true }); this.shape = this.paint.shape([{ geo }]); this.dark = stage.shadows.moving.shape([{ geo, shell: true }]); this.line = stage.lines.shape([{ geo, shell: true, width: 0.045, color: 0x2a1346 }]); this.joint = stage.room(1); stage.players.push(this);
+    // The wheel goes out with the cats (batch.js), whose paint keeps it bright at night, so riding it costs no draw of its own.
+    const stage = Stage.of(scene), geo = rideWheel(); this.paint = stage.paint('cats', () => figure('wheel')); this.shape = this.paint.shape([{ geo }]); this.dark = stage.shadows.moving.shape([{ geo, shell: true }]); this.line = stage.lines.shape([{ geo, shell: true, width: 0.045, color: 0x2a1346 }]); this.joint = stage.room(1); stage.players.push(this);
     this.x = this.z = this.spin = 0;
     // view.js sets how bright these three are. They are sprites and ribbons now, which look after that themselves.
     const stub = () => ({ material: { color: new T.Color() } }); this.flash = stub(); this.wave = stub(); this.slashes = [];

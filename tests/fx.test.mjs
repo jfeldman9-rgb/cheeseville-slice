@@ -11,7 +11,7 @@ const pen = new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) =>
 globalThis.document = { createElement: () => ({ getContext: () => pen }) };
 
 const T = await import('three'), { Effects, MARKS, MARK } = await import('../src/fx.js'), { MoveFx } = await import('../src/movefx.js'), { Sprites, BOOKS, SHEET, TEAM, QUAY, reach } = await import('../src/sprites.js'), { Trails, RIBBONS, NETS, STRANDS } = await import('../src/trails.js');
-const { REACT } = await import('../src/react.js'), { AREAS } = await import('../src/config.js'), { BOX } = await import('../src/glow.js'), bakery = await import('../tools/bake-flipbooks.mjs');
+const { REACT } = await import('../src/react.js'), { AREAS } = await import('../src/config.js'), { BOX } = await import('../src/glow.js'), { Stage } = await import('../src/batch.js'), bakery = await import('../tools/bake-flipbooks.mjs');
 
 // As much of view.js as the effects ever see, with a graphics chip that only counts.
 function stage({ sprites = 420 } = {}) {
@@ -63,6 +63,11 @@ test('warnings are always magenta, ours never are', () => {
 
 test('nothing flickers: no mark on the ground has a beat faster than three a second', () => {
   const { own } = stage(), { fragmentShader } = own().find(o => o.name === 'effect marks').material; assert.ok(!/sin\(\s*f\s*\*/.test(fragmentShader)); for (const [, speed] of fragmentShader.matchAll(/(?:sin|cos)\([^)]*uTime\s*\*\s*([\d.]+)/g)) assert.ok(speed / 6.283 < 3, `${speed} is too fast`);
+});
+
+test('the wheel she rides goes out with the cats, in their bright paint, not in a draw of its own', () => {
+  const { view, scene } = stage(), batch = Stage.of(scene), meshes = []; scene.traverse(o => { if (o.isMesh) meshes.push(o); }); assert.equal(view.moves.paint, batch.paint('cats', () => assert.fail('made twice'))); assert.equal(view.moves.paint.mesh.material.uniforms?.uLift?.value ?? 1.5, 1.5);
+  view.moves.follow(0, 9, 0, 1, 1 / 60); assert.ok(view.moves.ride.visible); let after = 0; scene.traverse(o => { if (o.isMesh) after++; }); assert.equal(after, meshes.length); view.moves.hide(); assert.ok(!view.moves.ride.visible);
 });
 
 test('nothing lies on the water beyond the street', () => {
