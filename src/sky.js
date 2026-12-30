@@ -46,3 +46,24 @@ export const LIGHTS = Object.fromEntries(Object.entries(KEY).map(([name, k]) => 
   }];
 }));
 export { times };
+
+// What the light model needs on top of the key's own colours, in linear light.
+//   shadeK, moonK   lift the key's fill and moonlight, channel by channel, so that every hour stays bright enough to play in
+//   shine           the moon's highlight on smooth things         mirror   the town and its sky, as polished things reflect them
+//   stage           how much brighter the fight is than the town around it
+export const NIGHT = {
+  dusk: { shadeK: [1.7, 1.65, 1.75], moonK: [1.55, 1.5, 1.5], shine: [1.5, 1.1, 0.95], mirror: [0.5, 0.3, 0.42], stage: 0 },
+  deep: { shadeK: [1.25, 1.5, 1.6], moonK: [0.98, 1.08, 1.12], shine: [1.5, 1.75, 2.3], mirror: [0.42, 0.4, 0.62], stage: 0.1 },
+  midnight: { shadeK: [2.3, 1.9, 1.35], moonK: [3.6, 2.5, 1.35], shine: [1.2, 1.7, 2.6], mirror: [0.28, 0.34, 0.62], stage: 0.6 },
+  dawn: { shadeK: [1, 1, 1], moonK: [1, 1, 1], shine: [1.9, 1.5, 1.2], mirror: [0.75, 0.6, 0.68], stage: 0 },
+};
+
+// The last touch for each hour, on what the screen shows (0 to 1). post.js bakes these into one small colour table.
+//   exposure   before the tone curve               shadows, lights   what is added to the dark and the bright end
+//   color      saturation in the dark, in the light          contrast   0 leaves it alone, 1 is a full S-curve
+export const GRADES = {
+  dusk: { exposure: 1.3, shadows: [0.02, -0.02, 0.06], lights: [0.03, 0.005, -0.03], color: [0.95, 1.04], contrast: 0.16 },
+  deep: { exposure: 1, shadows: [-0.01, -0.015, 0.07], lights: [0.04, 0.01, -0.04], color: [0.9, 1.05], contrast: 0.18 },
+  midnight: { exposure: 1.06, shadows: [-0.02, 0, 0.08], lights: [0.05, 0.01, -0.05], color: [0.88, 1.06], contrast: 0.16 },
+  dawn: { exposure: 1.05, shadows: [0.03, -0.01, 0.05], lights: [0.04, 0.015, -0.02], color: [0.95, 1.03], contrast: 0.12 },
+};

@@ -71,7 +71,7 @@ export class Radar {
     const g = this.g, m = this.mid, k = this.beat.since(audio, sim.time) / BEAT; this.pulse = k < 1 && !this.calm.matches ? k : null;
     const state = this.read(sim, view), [daisy, great, ...others] = state.blips;
     const at = (x, y, turn = 0, size = 1) => { g.setTransform(1, 0, 0, 1, m + x, m + y); g.rotate(turn); g.scale(size, size); };
-    const ring = (r, wide, color, fill = '#0000') => { g.beginPath(); g.arc(0, 0, r, 0, 7); g.fillStyle = fill; g.fill(); g.lineWidth = wide; g.strokeStyle = color; g.stroke(); };
+    const ring = (r, wide, color, fill = '#0000') => { g.beginPath(); g.arc(0, 0, max(0, r), 0, 7); g.fillStyle = fill; g.fill(); g.lineWidth = wide; g.strokeStyle = color; g.stroke(); };
     at(0, 0); g.globalAlpha = 1; g.lineJoin = 'round'; g.clearRect(-m, -m, m * 2, m * 2);
     ring(RIM, 4, '#7d5bb5', '#160a32dd'); ring(REACH / 2, 2, '#ffffff2b');
     if (this.pulse !== null) { g.globalAlpha = 1 - k; ring(RIM * k, 6, '#cdb8ff'); }

@@ -7,9 +7,20 @@ import { LIGHT } from './paint.js';
 import { Effects, MAP_W, MAP_H } from './fx.js';
 import { REACT } from './react.js';
 import { nightMix } from './sky.js';
-import { SPOT, SPOTS, HOME, DAZE_TIME, BEAT_STEPS, NET_REARM } from './config.js';
+import { SPOT, SPOTS, HOME, HOUSES, DAZE_TIME, BEAT_STEPS, NET_REARM } from './config.js';
 import { nightShot, nightView, LENS, CROWD, THIN, beside } from './frame.js';
 import { MoveFx, RIDE_R } from './movefx.js';
+import { hour } from './paint.js';
+import { Bakes, dress, lookOf } from './light.js';
+import { TURN } from './mat-street.js';
+import { Shadows, REACH_NEAR, REACH_TOWN } from './shadows.js';
+import { Post, choosePath, finishInMaterials } from './post.js';
+import { TIERS, ratioFor } from './tiers.js';
+import { Fog } from './fog.js';
+import { Sprites } from './sprites.js';
+import { Trails } from './trails.js';
+import { Foliage } from './foliage.js';
+import { Hero } from './hero.js';
 
 const { sin, cos, min, max, abs, PI, hypot, atan2, floor, exp } = Math;
 const PLAN_FOV = 14;               // a long lens keeps rooftops from leaning over the map
@@ -17,11 +28,16 @@ const lerp = (a, b, k) => a + (b - a) * k, ease = t => t * t * (3 - 2 * t), clam
 // Everyone is drawn a little larger than life, and Bella most of all, so faces still read with the camera back.
 const SIZE = { bella: 1.57, indy: 1.2, pom: 1, grunt: 1.06, zoomie: 1, chonk: 1.85 };
 const OUTLINE_R = 15;              // cats further than this from the middle of the view go without an outline
+const COURT_LOOK = lookOf([[0xf8a220, [0, 1, 0.74]], [0xd9780f, [0, 1, 0.5]]]);      // on the turntable gold paint is brass, not cheese
+// Nothing in town stands taller than LOW metres but the tower, the gate and the houses: x from, x to, top, z from, z to.
+const LOW = 4.6, TALL = [[12.5, 19.5, 13.6, 12.5, 19.5], [-7.5, 7.5, 9.4, -21, -14.8], ...HOUSES.map(([x0, x1, z0, z1]) => [x0 - 0.9, x1 + 0.9, 6.1, z0 - 0.9, z1 + 0.9])];
 const DROP_VIA = { pos: [0, 5.2, -5], look: [0, 1.1, -25] };       // on the way down from the map, look out through the gate
 const PATHS = {
   main: court => court === 'main' ? [[0, -20], [0, 13.5]] : [[0, -20], [0, 0], [14, 0]],
   alley: () => [[-0.8, -15], [-12.8, -15], [-12.8, 14], [-8.5, 15.5]],
 };
+// A roof is a cylinder with three sides, smoothed as if it were round, so its slopes would catch light as if they were curled. Make them flat.
+{ const flat = G.wedge.toNonIndexed(); flat.computeVertexNormals(); G.wedge = flat; }
 const NAMES = ['bella', 'indy', 'pom', 'grunt', 'zoomie', 'chonk'], NOBODY = { queue: [], waves: [], away: [], time: 0, light: 0 };
 
 // The camera's body language. A blow shoves it the way the blow went, and a spring brings it back.
@@ -41,36 +57,81 @@ class Recoil {
 }
 
 export class View {
-  constructor(canvas) {
-    this.canvas = canvas;
-    this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = T.PCFShadowMap;
+  // tier: from tiers.js. path: hdr, noaa or direct, see post.js.
+  constructor(canvas, { tier = TIERS.phone, path = 'hdr', ink = false } = {}) {
+    this.canvas = canvas; this.tier = tier; this.step = tier.steps[tier.start]; const how = choosePath(path, tier), direct = how.path === 'direct'; if (direct) finishInMaterials();
+    // Only the direct path needs smoothing and depth on the canvas itself. Elsewhere the last pass covers it whole.
+    const r = this.renderer = new T.WebGLRenderer({ canvas, antialias: direct, depth: direct, stencil: false, alpha: false, powerPreference: 'high-performance' }); r.info.autoReset = false;
+    this.post = new Post(r, how);
     this.scene = new T.Scene(); this.camera = new T.PerspectiveCamera(40, 1, 1, 420);
     this.world = new World(this.scene); this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 1;
+    this.liftSnow(this.world.far.geometry);
     this.troupes = Object.fromEntries(NAMES.map(n => [n, new Troupe(this.scene, n)]));
-    this.ratio = min(devicePixelRatio || 1, 2); this.inset = { l: 0, t: 0, r: 0, b: 0 };
+    this.ratio = 1; this.inset = { l: 0, t: 0, r: 0, b: 0 };
     this.mode = 'title'; this.blend = 1; this.blendTime = 1; this.clock = 0; this.yaw = 0; this.focus = new T.Vector3(0, 0, 9); this.recoil = new Recoil(this.calm);
     this.pos = new T.Vector3(0, 6, 4); this.look = new T.Vector3(0, 3, -18); this.fromPos = this.pos.clone(); this.fromLook = this.look.clone(); this.via = null;
     this.wide = this.wideFor = this.lean = this.leanFor = this.show = this.showFor = 0; this.helmets = [];
     this.mood = 'dusk'; this.tmp = new T.Vector3(); this.size = { w: 1, h: 1 }; this.beat = 0; this.beatN = 0; this.anim = new Map(); this.licking = 0; this.lensAt = -99; this.lensLeft = 2;
-    this.effects(); this.warmUp();
+    this.effects(); if (!ink) this.dropInk(); this.brighten(); this.dressUp(this.scene);
+    const W = this.world, still = o => !o.isInstancedMesh && !o.geometry.isInstancedBufferGeometry && /^(town|street)/.test(o.material.userData.kind || '') && !this.moving(o);
+    this.shadows = new Shadows(r, this.scene, W.moon, tier.maps); this.shadows.movers.push(W.court, W.great, this.moves.all, this.shotMesh, W.wheels); this.shadows.adopt();
+    this.bakes = new Bakes(r, tier.stone); this.bake = () => this.bakes.run(this.scene, still); this.bake();
+    // Whatever later sessions add. Each looks after itself; the loops below keep them in step.
+    this.parts = [this.fog = new Fog(this), this.sprites = new Sprites(this), this.trails = new Trails(this), this.foliage = new Foliage(this), this.hero = new Hero(this)];
+    this.warmUp(); this.watchChip();
+  }
+  // iOS may take the graphics chip away and give it back empty. three.js restarts itself; what was only ever on the chip is made again here:
+  // the paving and openness pictures, both shadow maps, the grade, every shader, and tonight's cheese, from a list of the splats so far.
+  watchChip() {
+    const fx = this.fx, splat = fx.splat.bind(fx); this.splats = []; fx.splat = (...a) => { const n = fx.queue.length; splat(...a); for (let i = n; i < fx.queue.length && this.splats.length < 4000; i++) this.splats.push(fx.queue[i]); };
+    this.canvas.addEventListener('webglcontextlost', () => { this.lost = true; this.onLost?.(); });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this.lost = false; this.renderer.info.autoReset = false; this.bake(); this.shadows.restore(); this.post.restore(); const n = fx.splats; fx.wipe(); fx.queue.push(...this.splats); fx.splats = n; while (fx.queue.length) fx.stampAll();
+      for (const p of this.parts) p.restore(); this.warmUp(); this.onBack?.();
+    });
+  }
+  moving(o) { for (let p = o; p; p = p.parent) if (p === this.world.court || p === this.world.great || p === this.moves.all) return true; return false; }
+  // The lower half of the snow on the far mountains lies just inside the rock, and 16 bits of depth turn the line where it goes in into a saw.
+  // So each cap ends at that line, a fifth of the way down, and lies a little proud of the rock.
+  liftSnow(g) {
+    const p = g.attributes.position, c = g.attributes.color;
+    for (let i = 0; i < p.count; i++) if (c.getX(i) > 0.6) { const n = Math.round((p.getX(i) + 90) / 15), x = n * 15 - 90, z = -92 - n % 3 * 9, top = (26 + n * 17 % 18) * 1.01 - 2; p.setXYZ(i, x + (p.getX(i) - x) * 0.53, top + (p.getY(i) - top) * 0.5, z + (p.getZ(i) - z) * 0.53); }
+    p.needsUpdate = true;
+  }
+  // Shapes that arrive without a `look` get one from their paint. See light.js.
+  dressUp(root) { root.traverse(o => { if (o.isMesh && o.material.userData?.kind) dress(o.geometry, o.parent === this.world.court ? COURT_LOOK : null); }); }
+  // Comic-book outlines are off unless the page is opened with ?ink=1.
+  dropInk() {
+    const inked = o => o.isMesh && String(o.material?.customProgramCacheKey?.()).startsWith('hull'), out = []; this.scene.traverse(o => { if (inked(o)) out.push(o); }); for (const o of out) o.removeFromParent();
+    this.scene.traverse(o => o.geometry?.deleteAttribute('hull')); this.noHull = true;           // the smoothed normals only outlines use
+    for (const n of NAMES) for (const p of this.troupes[n].parts || []) p.hull = null; if (this.world.stage) this.world.stage.ink = false;
+  }
+  // Lamps, the moon and the flashes of a fight are really bright, so that they glow. Everything else stays under 1.
+  brighten() {
+    const W = this.world, M = this.moves; W.glass.material.color.setRGB(5.6, 3.7, 1.9); W.moonDisc.material.color.multiplyScalar(2.4); W.halos.material.uniforms.uLamp = this.halo = { value: new T.Color() };
+    this.eyes.material.color.setScalar(2); this.stars.material.color.multiplyScalar(1.7); M.flash.material.color.setScalar(1.9); M.wave.material.color.setScalar(1.3); for (const s of M.slashes) s.m.material.color.setScalar(1.08);
   }
   resize(w, h) {
-    this.size = { w, h };
-    this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(w, h, false);
+    this.size = { w, h }; const screen = min(devicePixelRatio || 1, 2); this.ratio = ratioFor(this.tier, this.step, w, h, screen);
+    this.renderer.setPixelRatio(this.post.path === 'direct' ? this.ratio : screen); this.renderer.setSize(w, h, false); this.post.resize(Math.round(w * this.ratio), Math.round(h * this.ratio));
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
-  setRatio(r) { if (r === this.ratio) return; this.ratio = r; this.resize(this.size.w, this.size.h); }
-  setShadows(on) {
-    if (this.renderer.shadowMap.enabled === on) return;
-    this.renderer.shadowMap.enabled = on; this.world.moon.castShadow = on;
-    this.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
-  }
+  // One step from tiers.js. Only sizes, counts and uniforms change here, so no shader is ever built during a night.
+  setQuality(step) { this.step = step; this.post.levels = step.bloom; LIGHT.uWet.value = step.wet; for (const p of this.parts) p.quality(step); this.resize(this.size.w, this.size.h); }
   // Build every shader now, including the see-through houses, so the first time one is needed in a fight costs nothing.
   warmUp() {
+    this.renderer.setRenderTarget(this.post.target);           // a shader is built for the picture it draws into
+    const spare = [this.routePaint, this.scoutPaint].map(m => new T.Mesh(G.box, m)); this.scene.add(...spare);           // the evening's painted routes do not exist yet
     const thin = on => { for (const f of this.world.fade) for (const m of f.mats) { m.transparent = on; m.needsUpdate = true; } this.renderer.compile(this.scene, this.camera); };
-    thin(true); thin(false);
+    thin(true); thin(false); for (const m of spare) m.removeFromParent(); this.moves.warmed = true;
+    this.renderer.setRenderTarget(this.fx.map); this.renderer.compile(this.fx.stampScene, this.fx.stampCam); this.renderer.setRenderTarget(null);           // cheese landing on the street
+    // A shadow's shader is only built once something throws that shadow, so for two unseen frames everything does, out or not, near or far. Two, because
+    // three.js keeps the last shader if the next thing seems to fit it, and only redraws the town's shadows in the first. Which one a thing gets depends on what came before.
+    const was = [], set = (o, k, v) => { if (o[k] !== v) { was.push([o, k, o[k]]); o[k] = v; } }; this.scene.traverse(o => { if (o.isMesh && o.castShadow) { set(o, 'frustumCulled', false); for (let p = o; p; p = p.parent) set(p, 'visible', true); } });
+    this.shadows.restore(); for (let i = 0; i < 2; i++) { this.shadows.frame(0, this.look, this.pos, REACH_NEAR, 'warm', 0, 1); this.draw(); } for (const [o, k, v] of was) o[k] = v; this.shadows.restore();
   }
+  // Draw what is there now: shadows, the scene, then everything post.js does to it.
+  draw() { if (this.lost) return; const r = this.renderer; r.setRenderTarget(this.post.target); r.render(this.scene, this.camera); this.post.finish(this.clock); }
 
   effects() {
     const s = this.scene, fx = this.fx = new Effects(s, this.renderer); this.moves = new MoveFx(s); fx.calm = this.calm < 1 ? 0.5 : 1;
@@ -91,31 +152,31 @@ export class View {
     this.eyes = new T.InstancedMesh(eyes.build(), glow({ fog: false }), 24); this.eyes.frustumCulled = false; this.eyes.count = 0; s.add(this.eyes);
     this.shotMesh = new T.InstancedMesh(this.world.wheelGeo, this.world.solid, 24); this.shotMesh.castShadow = true; this.shotMesh.frustumCulled = false; this.shotMesh.count = 0; s.add(this.shotMesh);
     // Daisy's routes, drawn in purple on the planning map
-    this.arrows = new T.Group(); s.add(this.arrows);
+    this.arrows = new T.Group(); s.add(this.arrows); this.routePaint = new T.MeshBasicMaterial({ color: 0xc06bff, transparent: true, opacity: 0.62, depthTest: false }); this.scoutPaint = new T.MeshBasicMaterial({ color: 0xff7ac8, transparent: true, depthTest: false });
   }
   animOf(id) { let a = this.anim.get(id); if (!a) { if (this.anim.size > 90) this.anim.clear(); this.anim.set(id, a = { age: 9, k: 0, way: 0, thump: 9 }); } return a; }
   // A clean street, two fresh blobs for the lens, and nobody mid-tumble.
-  newNight() { this.fx.wipe(); this.fx.clear(); this.anim.clear(); this.helmets.length = 0; this.licking = 0; LIGHT.uLick.value = 0; this.lensLeft = 2; this.lensAt = this.clock - 20; this.recoil = new Recoil(this.calm); for (const f of this.world.flames) f.lit = true; }
+  newNight() { for (const p of this.parts) p.newNight(); this.fx.wipe(); this.splats.length = 0; this.fx.clear(); this.anim.clear(); this.helmets.length = 0; this.licking = 0; LIGHT.uLick.value = 0; this.lensLeft = 2; this.lensAt = this.clock - 20; this.recoil = new Recoil(this.calm); for (const f of this.world.flames) f.lit = true; }
   react(e) {
     if (e.type === 'swing') this.moves.swing(e); else if (e.type === 'strike' && e.third) this.moves.crown(e); else if (e.type === 'bark') this.moves.bark(e);
-    const r = REACT[e.type]; if (!r) return; r.fx(this.fx, e); r.cam(this.recoil, e);
+    const r = REACT[e.type]; if (r) { r.fx(this.fx, e); r.cam(this.recoil, e); }
+    for (const p of this.parts) p.react(e);
   }
 
   drawArrows(counts, court, show) {
-    for (const c of [...this.arrows.children]) { this.arrows.remove(c); c.geometry.dispose(); c.material.dispose(); }
+    for (const c of [...this.arrows.children]) { this.arrows.remove(c); c.geometry.dispose(); }        // the paint stays, or its shader would be built anew every evening
     if (!show) return;
-    const line = (pts, n, color) => {
+    const line = (pts, n) => {
       const b = new Builder(), w = 0.35 + min(1.1, n * 0.035);
       for (let i = 1; i < pts.length; i++) {
         const [ax, az] = pts[i - 1], [bx, bz] = pts[i], l = hypot(bx - ax, bz - az), a = atan2(bx - ax, bz - az);
         b.add(G.box, 0xffffff, (ax + bx) / 2, 0.3, (az + bz) / 2, w, 0.06, l + w, 0, a);
         if (i === pts.length - 1) b.add(G.cone, 0xffffff, bx + sin(a) * 0.9, 0.3, bz + cos(a) * 0.9, w * 1.5, 2, 0.06, PI / 2, a, 0);
       }
-      const m = new T.Mesh(b.build(), new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.62, depthTest: false })); m.renderOrder = 3; this.arrows.add(m);
+      const m = new T.Mesh(b.build(), this.routePaint); m.renderOrder = 3; this.arrows.add(m);
     };
-    const purple = 0xc06bff;
-    if (counts.main) line(PATHS.main(court), counts.main, purple);
-    if (counts.alley) line(PATHS.alley(), counts.alley, purple);
+    if (counts.main) line(PATHS.main(court), counts.main);
+    if (counts.alley) line(PATHS.alley(), counts.alley);
   }
   // Daisy's answer: a scout runs the new route and leaves a dashed trail behind him.
   startScout(route, court) {
@@ -125,10 +186,10 @@ export class View {
       const [ax, az] = pts[i - 1], [bx, bz] = pts[i], l = hypot(bx - ax, bz - az), a = atan2(bx - ax, bz - az);
       for (let d = 0.5; d < l; d += 1.7) { const x = ax + sin(a) * d, z = az + cos(a) * d; b.add(G.cone, 0xffffff, x, 0.35, z, 0.75, 1.15, 0.06, PI / 2, a, 0); dash.push([x, z, a]); }
     }
-    const m = new T.Mesh(b.build(), new T.MeshBasicMaterial({ color: 0xff7ac8, depthTest: false, transparent: true })); m.renderOrder = 4; this.scene.add(m);
+    const m = new T.Mesh(b.build(), this.scoutPaint); m.renderOrder = 4; this.scene.add(m);
     this.scout = { m, dash, t: 0, d: 2.6, each: m.geometry.attributes.position.count / dash.length }; m.geometry.setDrawRange(0, 0);
   }
-  stopScout() { const s = this.scout; if (!s) return; this.scene.remove(s.m); s.m.geometry.dispose(); s.m.material.dispose(); this.scout = null; }
+  stopScout() { const s = this.scout; if (!s) return; this.scene.remove(s.m); s.m.geometry.dispose(); this.scout = null; }
   drawScout(dt) {
     const s = this.scout; if (!s) return;
     s.t = min(s.d, s.t + dt); const f = s.t / s.d * (s.dash.length - 1), i = floor(f), p = s.dash[i], q = s.dash[min(i + 1, s.dash.length - 1)];
@@ -203,7 +264,16 @@ export class View {
     else if (this.mode === 'night') { const d = this.pos.distanceTo(this.look), n = nightShot(this.size.w, this.size.h, 0); this.fogTo(d + 3, max(n.fogFar, d + 26), this.blend < 1 ? 1 : min(1, dt * 5)); } else this.fogTo(60, 150, min(1, dt * 6));
     const r = this.recoil; r.x = this.look.x; r.z = this.look.z; r.step(dt);
     const eye = this.camera.position, t = this.tmp3 ||= new T.Vector3(); if (!top) { t.copy(this.look).sub(eye).normalize().multiplyScalar(r.p[3]); eye.add(t); eye.x += r.p[0] + r.jx; eye.y += r.p[1] + r.jy; eye.z += r.p[2]; t.set(this.look.x + r.p[0], this.look.y + r.p[1], this.look.z + r.p[2]); } else t.copy(this.look);
-    this.camera.lookAt(t); this.camera.updateMatrixWorld();
+    this.camera.lookAt(t); this.camera.updateMatrixWorld(); const near = this.nearLimit(); if (abs(near - this.camera.near) > near * 0.02) { this.camera.near = near; this.camera.updateProjectionMatrix(); }
+  }
+  // As far out as nothing in the picture can be nearer than. Depth is finest just behind this limit, so 16 bits of it then go as far as 24 did.
+  nearLimit() {
+    const p = this.camera.position, e = this.camera.matrixWorld.elements, ty = Math.tan(this.camera.fov * PI / 360), tx = ty * this.camera.aspect, fall = e[9] + ty * e[5]; let n = fall > 0.01 ? (p.y - LOW) / fall : 1;          // where the lowest line of sight comes down to LOW
+    for (const [x0, x1, top, z0, z1] of TALL) {
+      let d = 1e9, l = 1e9, r = -1e9, b = 1e9, t = -1e9; for (let i = 0; i < 8; i++) { const x = (i & 1 ? x1 : x0) - p.x, y = (i & 2 ? top : 0) - p.y, z = (i & 4 ? z1 : z0) - p.z, u = x * e[0] + y * e[1] + z * e[2], v = x * e[4] + y * e[5] + z * e[6]; d = min(d, -(x * e[8] + y * e[9] + z * e[10])); l = min(l, u); r = max(r, u); b = min(b, v); t = max(t, v); }
+      n = min(n, max(d, l / tx, -r / tx, b / ty, -t / ty));                         // a thing off to one side only comes into the picture further away
+    }
+    return max(1, n * 0.9);
   }
   project(x, y, z) {
     const v = this.pv ||= new T.Vector3(); v.set(x, y, z).project(this.camera);
@@ -237,28 +307,34 @@ export class View {
   // ---------- frame ----------
   // camDt is real time: camera moves keep their length even when frames are slow.
   frame(dt, sim, alpha, plan, camDt = dt) {
-    this.clock += dt;
+    this.clock += dt; this.renderer.info.reset();           // counts cover every pass of the frame
     const t = this.clock, W = this.world, R = this.troupes;
     // One clock for everything: beats since the music's downbeat. Before the night starts it simply runs at the same 120 a minute.
     const was = this.beatN; this.beat = sim ? (sim.tick - sim.tick0 + alpha) / BEAT_STEPS : t * 2; this.beatN = floor(this.beat); this.onBeat = this.beatN !== was;
     // The sky keeps time: Deep Night, Midnight for the biggest waves, then first light over the mountains.
     const playing = sim && this.mood === 'night', mix = playing ? nightMix(sim.time, sim.dawnAt, sim.light) : this.mood === 'night' ? { deep: 1, leak: 0 } : { [this.mood]: 1, leak: this.mood === 'dawn' ? 2 : 0 };
     W.setNight(mix, min(1, dt * 1.6), mix.leak); this.midnight = mix.midnight || 0;
+    const st = LIGHT.uStage.value; st.x = this.focus.x; st.y = this.focus.z; if (!sim) st.z = 0;
     W.setMoon(sim && isFinite(sim.dawnAt) ? min(1, sim.time / sim.dawnAt) : 0.12);
     for (const n of NAMES) R[n].begin();
+    this.shadows.begin();
     const at = e => { const o = this.o ||= {}; o.x = lerp(e.px ?? e.x, e.x, alpha); o.z = lerp(e.pz ?? e.z, e.z, alpha); return o; };
     if (sim) this.drawSim(dt, sim, at, t); else this.drawPlan(plan, t);
     this.drawScout(camDt);
     // Short-lived lights: a glow Bella carries, a warm one on the Great Wheel, and every flash from fx.js.
-    const lights = this.lit ||= []; lights.length = 0; if (sim) lights.push({ x: sim.bella.vx, z: sim.bella.vz, r: 2.7, k: 0.3 }, { x: W.great.position.x, z: W.great.position.z, r: 3.2, k: 0.42 }); lights.push(...this.fx.lights);
+    const lights = this.lit ||= []; lights.length = 0; if (sim) lights.push({ x: sim.bella.vx, z: sim.bella.vz, r: 2.7, k: 0.3 }, { x: W.great.position.x, z: W.great.position.z, r: 3.2, k: 0.42 }); for (const l of this.fx.lights) lights.push({ x: l.x, z: l.z, r: l.r, k: l.k * 0.45 });          // enough to feel the blow, not so much that it bleaches whoever throws it
     W.burn(dt, t, this.beat - this.beatN, sim ? sim.lamps : null, lights); this.fx.update(dt, W.courtAngle); this.moves.frame(dt, this.camera);
     if (this.licking) { this.licking += dt; LIGHT.uLick.value = min(1, this.licking / 2.2); }
     const map = this.mode === 'plan' || this.mode === 'map', turning = !!sim && sim.court.phase !== 'idle';
     W.runSeams(camDt, sim ? sim.court.pos : plan ? plan.court : 'main', this.mode === 'title' || this.mode === 'window' ? 0.35 : turning ? 0.5 : 1, turning ? 1 : 0, map ? 1 : 0);
     for (const n of NAMES) R[n].end();
+    this.shadows.end(); TURN.value = W.court.rotation.y; this.halo.value.copy(LIGHT.uLamp.value).multiplyScalar(0.8); this.halo.value.g *= 0.86; this.halo.value.b *= 0.6; for (const p of this.parts) p.frame(dt, sim);
     this.moveCamera(camDt, sim ? sim.bella : null, sim);
     W.fadeFor(this.camera, sim ? sim.bella.vx : 0, sim ? sim.bella.vz : 0, dt, !!sim && this.mode === 'night');
-    this.renderer.render(this.scene, this.camera);
+    // From above, the fighters' map stretches over the whole town. The town's own map follows the moon and the traps.
+    const top = this.mode === 'plan' || this.mode === 'map' || this.mode === 'window', traps = Object.values(W.items).map(i => i.key).join() + this.mode;
+    this.shadows.frame(camDt, this.look, this.camera.position, top ? REACH_TOWN : REACH_NEAR, traps, this.count = (this.count || 0) + 1, this.step.figures);
+    this.post.setHour(hour); this.draw();
   }
   // Bella, Indy and the Poms. Bella's clock stops with her during hit-stop; nobody else's does.
   // Two swipes turn her from side to side. For the headbutt she rears back, then throws herself forward behind the crown.
@@ -279,13 +355,13 @@ export class View {
     if (this.rode && !rolling) this.fx.burst({ x: p.x, z: p.z }, 'crumb', 12, 0xffc53d, { v: 4, up: 3, y: 0.7, size: 0.14 }); this.rode = rolling;
     if (b.curl > 0) { r.sq = 0.6 + sin(t * 3) * 0.03; R.bella.push(r, poseOf('dizzy', t * 0.4)); } else if (rolling) { r.y += Math.abs(sin(t * 24)) * 0.06; r.roll = sin(t * 15) * 0.1; r.pitch = 0.12; R.bella.push(r, poseOf('ride', t)); } else if (b.strike > 0) {
       this.strikePose(b, r, t, hurt);
-    } else if (b.barkCool > 1.1) {
     } else if (b.barkCool > 1.1) { const f = (1.4 - b.barkCool) / 0.3; r.sq = 1 + 0.2 * sin(f * PI); r.way = b.face; r.lean = -0.25 * sin(f * PI); R.bella.push(r, poseOf('bark', t), hurt); } else if (b.moving) { r.y = abs(sin(bt * PI * 2)) * 0.1; r.way = b.face; r.lean = 0.12; R.bella.push(r, poseOf('march', bt), hurt); } else R.bella.push(r, poseOf('idle', t), hurt);
     const i = sim.indy; p = at(i);
+    this.shadows.blob(r.x, r.z, 0.62, r.y); this.shadows.blob(p.x, p.z, 0.46);
     R.indy.push({ x: p.x, z: p.z, yaw: turnY(i, dt), scale: SIZE.indy, y: i.moving ? abs(sin(bt * PI * 2)) * 0.09 : 0 }, i.slash > 0 ? poseOf('slash', t, 1 - i.slash / 0.3) : sim.court.phase === 'rumble' && sim.court.shout ? poseOf('up', t) : i.moving ? poseOf('march', bt) : poseOf('idle', t + 1));
     for (const m of sim.poms) {
       p = at(m); const lick = this.licking > 0 && m.dizzy <= 0 && !m.moving, k = m.dizzy > 0 ? 'dizzy' : lick ? 'lick' : m.tug ? 'reach' : m.moving ? 'march' : 'idle';
-      R.pom.push({ x: p.x, z: p.z, yaw: turnY(m, dt), scale: SIZE.pom, sq: m.dizzy > 0 ? 0.7 : lick ? 0.85 : 1, y: m.moving ? abs(sin(bt * PI * 2)) * 0.1 : 0 }, poseOf(k, k === 'march' ? bt : t + m.i * 0.7));
+      this.shadows.blob(p.x, p.z, 0.42); R.pom.push({ x: p.x, z: p.z, yaw: turnY(m, dt), scale: SIZE.pom, sq: m.dizzy > 0 ? 0.7 : lick ? 0.85 : 1, y: m.moving ? abs(sin(bt * PI * 2)) * 0.1 : 0 }, poseOf(k, k === 'march' ? bt : t + m.i * 0.7));
     }
   }
   turnY(e, dt, k = 14) { e.vy_ = e.vy_ === undefined ? e.face : e.vy_ + atan2(sin(e.face - e.vy_), cos(e.face - e.vy_)) * min(1, dt * k); return e.vy_; }
@@ -315,7 +391,7 @@ export class View {
       if (a.thump < 0.6) o.sq *= 1 - 0.5 * exp(-a.thump * 9) * cos(a.thump * 22);
     }
     const ps = poseOf(k, tt, heavy); if (c.carry) { ps.armL[0] = ps.armR[0] = -2.8; ps.armL[2] = 0.2; ps.armR[2] = -0.2; }
-    this.troupes[c.type].push(o, ps); return o.y;
+    if (c.state !== 'hole') this.shadows.blob(o.x, o.z, big ? 1.05 : 0.44, o.y); this.troupes[c.type].push(o, ps); return o.y;
   }
   drawSim(dt, sim, at, t) {
     const W = this.world, R = this.troupes, b = sim.bella;
@@ -325,7 +401,7 @@ export class View {
     let nw = 0; const slot = this.slot ||= new T.Vector3();
     const wheel = (x, y, z, rx = 0, ry = 0, rz = 0, k = 1) => { if (nw < 90) W.wheels.setMatrixAt(nw++, M.compose(v.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz, 'YXZ')), one.setScalar(k))); };
     for (let k = 0; k < min(60, sim.wheels); k++) { W.storeSlot(k, slot); wheel(slot.x, slot.y, slot.z); }
-    for (const w of sim.dropped) wheel(w.x, 0.5 + abs(sin(this.beat * PI)) * 0.25, w.z, PI / 2, t * 2);
+    for (const w of sim.dropped) this.shadows.blob(w.x, w.z, 0.5, 0.3), wheel(w.x, 0.5 + abs(sin(this.beat * PI)) * 0.25, w.z, PI / 2, t * 2);
     // Near cats first, with outlines. Then the far ones without.
     const near = c => hypot(c.x - this.look.x, c.z - this.look.z) < OUTLINE_R; this.starN = 0;
     this.drawHelmets(dt, sim, false);
@@ -344,14 +420,15 @@ export class View {
     const mark = sim.barkTarget && sim.hittable(sim.barkTarget) && sim.items.some(z => z.type === 'gouda') ? sim.barkTarget : null;
     this.fx.keep('target', !!mark, mark?.x, mark?.z, mark && 0.85 + mark.r + sin(this.beat * PI) ** 2 * 0.14, 0xffffff, 0.85);
 
-    const p = at(sim.great), g = W.great; g.position.x = p.x; g.position.z = p.z; g.position.y = sim.great.s > 0 ? 1.3 : 1.5;
+    const p = at(sim.great), g = W.great; this.shadows.blob(p.x, p.z, 1.15, 0.1); g.position.x = p.x; g.position.z = p.z; g.position.y = sim.great.s > 0 ? 1.3 : 1.5;
     const d = hypot(p.x - (this.gx ?? p.x), p.z - (this.gz ?? p.z)); if (d > 0.0005) { g.rotation.y = atan2(p.x - this.gx, p.z - this.gz); g.children.forEach(c => { c.rotation.x += d / 1.25; }); } else if (!sim.great.s) g.rotation.y = 0.6; this.gx = p.x; this.gz = p.z;
 
     let ns = 0; for (const s of [...sim.shots, ...sim.blocks]) { if (ns >= 24) break; const w = at(s); this.shotMesh.setMatrixAt(ns++, M.compose(v.set(w.x, 0.55 + abs(sin(s.t * 9)) * 0.35, w.z), q.setFromEuler(e.set(t * 14, atan2(s.vx, s.vz), PI / 2, 'YXZ')), this.big ||= new T.Vector3(1.35, 1.35, 1.35))); }
     this.shotMesh.count = ns; this.shotMesh.visible = ns > 0; this.shotMesh.instanceMatrix.needsUpdate = true;
 
     for (const it of sim.items) {
-      const m = W.setItem(it.spot, SPOT[it.spot], { type: it.type, age: it.age, spent: it.spent }); if (!m) continue;
+      const m = this.trap(it.spot, SPOT[it.spot], { type: it.type, age: it.age, spent: it.spent }); if (!m) continue;
+      if (it.type === 'gouda') this.shadows.blob(SPOT[it.spot].x, SPOT[it.spot].z, 1.35, 0, 0.7);
       // The gun rears back when it fires, and settles again before the next shot.
       if (m.turret) { const full = [3, 2.5, 2][it.age], f = (full - it.cool) / 0.45, back = it.cool > 0 && f < 1 ? (1 - f) ** 2 : 0; m.turret.rotation.y = it.aim; m.turret.scale.set(1 + 0.18 * back, 1 + 0.12 * back, 1 - 0.3 * back); m.turret.position.set(-sin(it.aim) * 0.45 * back, 0, -cos(it.aim) * 0.45 * back); }
       // Cheddar shivers at every bite and sinks as it goes.
@@ -360,6 +437,8 @@ export class View {
       if (m.web) { const grown = it.cool > 0 ? 1 - it.cool / NET_REARM[it.age] : 1; m.web.visible = grown > 0.04; m.web.scale.set(grown, 1, grown); m.web.position.y = it.fuse ? abs(sin(t * 40)) * 0.06 : 0; }
     }
   }
+  // Traps are built as they are placed, so each new one is dressed here.
+  trap(id, spot, state) { const m = this.world.setItem(id, spot, state); if (m?.group?.isObject3D && !m.dressed) { m.dressed = true; if (this.noHull) m.group.traverse(o => o.geometry?.deleteAttribute('hull')); this.dressUp(m.group); } return m; }
   drawEyes(sim, t) {
     let soon = sim.queue.length; for (const w of sim.waves) if (w.left > 0 && w.next - sim.time < 8.5) soon += w.left; for (const a of sim.away) if (a.t - sim.time < 5) soon++;
     // Even when nobody is due, three pairs watch from the dark. They bob on the beat, all together.
@@ -381,17 +460,20 @@ export class View {
     for (; n < min(60, plan.wheels); n++) { W.storeSlot(n, slot); W.wheels.setMatrixAt(n, M.makeTranslation(slot.x, slot.y, slot.z)); }
     W.wheels.count = n; W.wheels.instanceMatrix.needsUpdate = true;
     W.great.position.set(HOME[0], 1.5, HOME[1]); W.great.rotation.y = 0.6; this.gx = undefined; this.gz = undefined;
-    for (const s of SPOTS) { const it = plan.items[s.id], ch = !it && plan.showChalk && plan.showChalk[s.id]; W.setItem(s.id, s, it ? { type: it.type, age: it.age } : ch ? { type: ch, age: 0, chalk: true } : null); }
+    for (const s of SPOTS) { const it = plan.items[s.id], ch = !it && plan.showChalk && plan.showChalk[s.id]; this.trap(s.id, s, it ? { type: it.type, age: it.age } : ch ? { type: ch, age: 0, chalk: true } : null); }
     if (this.mode === 'title') { this.v ||= new T.Vector3(); this.drawEyes(NOBODY, t); return; }        // the painted portraits stand where Bella would, and the eyes are already out there
-    const p = plan.postAt; const big = this.mode === 'plan' ? 1.5 : 1, lick = this.mode === 'window' && this.mood === 'dawn';
+    const p = plan.postAt; this.shadows.blob(0, 9.5 + (this.mode === 'plan' ? 2.6 : 0), this.mode === 'plan' ? 0.75 : 0.5); const big = this.mode === 'plan' ? 1.5 : 1, lick = this.mode === 'window' && this.mood === 'dawn';
     R.bella.push({ x: 0, z: 9.5 + (this.mode === 'plan' ? 2.6 : 0), yaw: 0, scale: SIZE.bella * (this.mode === 'plan' ? 1.25 : 0.8) }, poseOf('idle', t));
     R.indy.push({ x: 1.8, z: 10.6 + (this.mode === 'plan' ? 1.6 : 0), yaw: -0.3, scale: SIZE.indy * big }, poseOf('idle', t + 1));
     for (let i = 0; i < 4; i++) R.pom.push({ x: p.x + (i % 2 ? 1 : -1) * 0.9, z: p.z + (i > 1 ? 0.8 : -0.8) + (p.id === 'bella' ? 3.4 : 0), yaw: p.id === 'bella' ? 0 : PI * (this.mode === 'plan' ? 0 : 1), scale: SIZE.pom * big }, poseOf(lick ? 'lick' : 'idle', t + i));
   }
   // Rough GPU texture memory in MB, counted the way the build plan asks.
   memory() {
-    let m = MAP_W * MAP_H * 2; for (const t of this.world.textures) m += t.image.width * t.image.height * 4 * 1.33;
-    m += 1024 * 1024 * 4; const d = this.renderer.getDrawingBufferSize(new T.Vector2()); m += d.x * d.y * 4 * 2 * 4;   // shadow map, 4x MSAA color + depth
-    return m / 1048576;
+    const r = this.renderer, d = r.getDrawingBufferSize(new T.Vector2()); let m = d.x * d.y * 4 + this.post.bytes() + this.shadows.bytes() + this.bakes.bytes() + MAP_W * MAP_H * 2;
+    for (const t of this.world.textures || []) if (r.properties.has(t)) m += t.image.width * t.image.height * 4 * 1.33;      // only what was really sent
+    const seen = new Set(); this.scene.traverse(o => { const g = o.geometry; if (!g) return; for (const a of [...Object.values(g.attributes), g.index, o.instanceMatrix, o.instanceColor]) if (a?.array && !seen.has(a.array)) { seen.add(a.array); m += a.array.byteLength; } });
+    for (const c of document.querySelectorAll('canvas')) if (c !== this.canvas) m += c.width * c.height * 4;           // the radar and the small map
+    m += this.world.stage?.bytes?.() || 0;                     // batch.js keeps its shapes in textures
+    for (const p of this.parts) m += p.bytes(); return m / 1048576;
   }
 }
