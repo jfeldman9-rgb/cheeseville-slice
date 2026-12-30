@@ -144,6 +144,9 @@ export const NIGHTS = [
       { wave: 1, t: 26, type: 'zoomie', n: 3, gap: 1, route: 'main' },
       { wave: 2, t: 38, type: 'chonk', n: 1, gap: 1, route: 'main' },
       { wave: 2, t: 41, type: 'grunt', n: 7, gap: 0.5, route: 'main' },
+      // A single net can be resetting as the second heavy arrives. Give the player
+      // a reason to delay the pair, catch them earlier or meet them in person.
+      { wave: 2, t: 48, type: 'chonk', n: 2, gap: 1.5, route: 'alley', flex: true },
       { wave: 3, t: 60, type: 'grunt', n: 8, gap: 0.5, route: 'alley', flex: true },
       { wave: 3, t: 70, type: 'zoomie', n: 3, gap: 0.9, route: 'alley', flex: true },
       { wave: 4, t: 86, type: 'grunt', n: 8, gap: 0.45, route: 'main' },

@@ -10,6 +10,14 @@ Serve the folder over HTTP (modules do not load from `file://`):
 
 Then open http://localhost:8000/. All paths are relative, so it also works from a subfolder.
 
+## Evening planning
+
+Cats enter at the gate. Keep the Great Wheel in town until dawn. The purple paths show tonight's traffic through the court and alley. Tap the Wheel to trace its only way out.
+
+White outlines are Indy's proposals. Solid marks belong to the town. The purse shows what you have, what the chalk costs and what will remain. Indy saves four wheels to distract thieves, but you can spend them. Tap a proposal to buy it immediately or choose a different card first to replace it. Open **Orders** to change the court exit or send the Poms to a post.
+
+**Build plan** buys the affordable proposals. Daisy then sends an extra group to the weaker side. **Start night** accepts the plan. **Change one thing** lets you respond once, with Undo available until you start. A pickup spends the change, so use **Move free** to relocate cheese.
+
 ## Controls
 
 | Action | Desktop | Phone |
@@ -38,13 +46,13 @@ Then open http://localhost:8000/. All paths are relative, so it also works from 
 - The town keeps time at 120 beats a minute. A tap swings at once; holding the button lands each blow on the beat: one, two, three, rest. Nets, cannon shots, falls and bites go off on the nearest eighth note. The Great Move is two knocks, three clunks and a breath, then one trap on each eighth note.
 - A blow stops Bella and the cats she hit for an instant, and nobody else: 35 ms for a light hit, 90 ms for the third, 140 ms for Big Chonk.
 - A cat that lingers under a lantern puts it out, and Bella lights it again by running past. Lanterns change what you see, never who wins.
-- Indy's Night Two sketch leaves the middle alley bare, so the player has a decision to make.
+- Indy's Night Two sketch leaves the middle alley bare. Two Big Chonks join a flexible group in wave two. A net can catch them, and a wall makes a Chonk sit and rest after smashing it.
 - The view steps back when five cats crowd the court, and follows the cats when the court tips them. Nothing can hurt Bella unless she and the cat are both in the picture.
 - There is one Gouda Gun. Placing it again moves it.
 - Dawn gives up to three medals: the Great Wheel is safe, enough cats caught (24, then 40), and the Great Wheel dragged less than 15% of the way out.
 - A squad next to the Gouda Gun doubles its fire rate. Next to a damaged wall, it repairs it.
 - Cheese that survives a night ripens. Moving it makes it Fresh again. Ripe and Vintage cheese draws an extra cat.
-- On Night Two, Daisy sends more cats down the route you guarded least, and every third cat hops the floor trap you used most.
+- On Night Two, flexible groups avoid the side you guarded most on Night One. Every third new cat tries to hop the most-used floor trap anywhere in town. Daisy picks the extra group separately, after seeing tonight's build.
 - Closing the game mid-night returns you to that evening's plan.
 
 ## Files
@@ -116,3 +124,5 @@ Then open http://localhost:8000/. All paths are relative, so it also works from 
 ## Test
 
     node --test tests/*.mjs
+
+Run the longer paired-seed balance check with `node tools/check-balance.mjs`. To check a single case, use e.g. `node tools/check-balance.mjs kid wall`. The players are `kid`, `idle` and `good`. The responses are `untouched`, `net` and `wall`. Each run carries its own Night One results through dawn, then starts Night Two with the next seed. The shipped pair is reported separately.

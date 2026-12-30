@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, STEP } from '../src/sim.js';
 import * as P from '../src/plan.js';
-import { SPOTS, NODES, CARDS, NIGHTS, postAt, RETURN_AFTER, DAZE_TIME, STREET_CAP, NET_HOLD, NET_REARM, SUNRISE } from '../src/config.js';
+import { SPOTS, NODES, CARDS, NIGHTS, WHEEL_MEDAL, DAWN_INCOME, postAt, RETURN_AFTER, DAZE_TIME, STREET_CAP, NET_HOLD, NET_REARM, SUNRISE } from '../src/config.js';
 import { play } from './bots.mjs';
 
 const quiet = [{ t: 9999, type: 'grunt', n: 1, gap: 1, route: 'main' }];
@@ -177,6 +177,16 @@ test('Daisy’s shortcuts only suggest affordable open spots and a different Pom
   assert.deepEqual(P.responses(g, second).cards, []);
 });
 
+test('Continue retires the old Night Two cellar proposal and keeps a paid cellar net', () => {
+  const g = P.newGame(); g.night = 1; P.sketch(g);
+  const current = P.copy(g);
+  g.chalk.cellarA = 'net';
+  assert.deepEqual(P.repair(g), current);
+  assert.equal(P.place(g, 'net', 'cellarA'), '');
+  const bought = P.copy(g);
+  assert.deepEqual(P.repair(g), bought);
+});
+
 test('Daisy remembers the defended route and shifts groups away from it', () => {
   const g = P.newGame(); P.buildChalk(g);
   const base = { outcome: 'won', wheels: 6, netted: 2, items: {}, used: { net: 2, wall: 0, swiss: 0, gouda: 1 } };
@@ -196,7 +206,7 @@ test('cheese that survives ripens one step; spent cheese is gone', () => {
 
 // The game always plays the same two seeds, so those must work. The others show it is not luck.
 const REAL = 1207, SEEDS = [REAL, 1, 32, 94, 1208];
-test('every night finishes for every bot, and Ready plus mashing wins Night One', () => {
+test('every night finishes for every bot, and building plus mashing wins Night One', () => {
   for (const seed of SEEDS) for (const bot of ['idle', 'kid', 'good']) {
     const a = play(P.newGame(), bot, { seed });
     assert.ok(a.result.outcome, `${bot} night 1 seed ${seed}`);
@@ -206,20 +216,47 @@ test('every night finishes for every bot, and Ready plus mashing wins Night One'
   }
 });
 
-test('Ready alone wins Night One, even if nobody touches the controls', () => {
+test('Building alone wins Night One, even if nobody touches the controls', () => {
   assert.equal(play(P.newGame(), 'idle', { seed: REAL }).result.outcome, 'won');
 });
 
-test('planning matters: a masher holds both nights with Indy\'s plan and loses both with none', () => {
-  for (const chalk of [true, false]) {
-    let g = P.newGame();
-    for (const night of [0, 1]) {
-      const r = play(g, 'kid', { seed: REAL + night, chalk });
-      assert.equal(r.result.outcome, chalk ? 'won' : 'lost', `night ${night + 1}, chalk ${chalk}`);
-      if (chalk) assert.ok(r.result.netted >= 15, `caught ${r.result.netted}`); else assert.equal(r.result.netted, 0);
-      g = P.dawn(r.plan, r.result).next;
-    }
+test('without any chalk, a masher loses both nights and catches nobody', () => {
+  let g = P.newGame();
+  for (const night of [0, 1]) {
+    const { plan, result } = play(g, 'kid', { seed: REAL + night, chalk: false });
+    assert.equal(result.outcome, 'lost', `night ${night + 1}`);
+    assert.equal(result.netted, 0);
+    g = P.dawn(plan, result).next;
   }
+});
+
+test('Indy saves Night One for a masher, then responding to Daisy saves Night Two', () => {
+  const a = play(P.newGame(), 'kid', { seed: REAL });
+  assert.equal(a.result.outcome, 'won');
+  assert.ok(a.result.netted >= 15);
+  const { next } = P.dawn(a.plan, a.result);
+  assert.equal(next.wheels, a.result.wheels + DAWN_INCOME + a.result.netted + Math.floor(a.result.wheels / 5));
+  assert.deepEqual(next.chalk, { throat: 'swiss' });
+  assert.equal(P.budget(next).spend, CARDS.swiss.cost);
+  const runSecond = type => play(next, 'kid', { seed: REAL + 1, afterReply(g, reply) {
+    assert.equal(reply.route, 'alley');
+    assert.equal(reply.wave.wave, 3); assert.equal(reply.wave.n, 4);
+    const { cards, spot } = P.responses(g, reply);
+    assert.deepEqual(cards, ['net', 'wall']); assert.equal(spot, 'alleyM');
+    if (type) assert.equal(P.place(g, type, spot), '');
+  } }).result;
+  assert.equal(runSecond().outcome, 'lost');
+  const net = runSecond('net'), wall = runSecond('wall');
+  assert.equal(net.outcome, 'won'); assert.ok(net.netted >= NIGHTS[1].goal, `caught ${net.netted}`);
+  assert.equal(wall.outcome, 'won'); assert.ok(wall.haul < WHEEL_MEDAL, `haul ${wall.haul}`);
+  assert.equal(next.items.alleyM, undefined, 'each response starts from the same evening');
+});
+
+test('active play can win both nights with the shipped seeds', () => {
+  const a = play(P.newGame(), 'good', { seed: REAL });
+  assert.equal(a.result.outcome, 'won');
+  const b = play(P.dawn(a.plan, a.result).next, 'good', { seed: REAL + 1 });
+  assert.equal(b.result.outcome, 'won');
 });
 
 test('there is only ever one Gouda Gun', () => {

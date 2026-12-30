@@ -4,10 +4,10 @@ import { CARDS, SPOT, SPOTS, NIGHTS, START_WHEELS, DAWN_INCOME, WALL_HP } from '
 const copy = v => JSON.parse(JSON.stringify(v));
 
 // Indy's chalk sketch for each night, in the order he would build it. He turns the court toward his cellar nets.
-// On Night Two he leaves the middle alley to the player: with a net there as well, the plan wins without anyone playing.
+// Night Two protects the cellar end but leaves the extra layer of defense to the player.
 const CHALK = [
   { court: 'cellar', build: [['net', 'cellarB'], ['gouda', 'gunYard'], ['net', 'street'], ['net', 'alleyS']] },
-  { court: 'cellar', build: [['net', 'cellarB'], ['net', 'alleyS'], ['net', 'street'], ['swiss', 'throat'], ['gouda', 'gunWest'], ['net', 'cellarA']] },
+  { court: 'cellar', build: [['net', 'cellarB'], ['net', 'alleyS'], ['net', 'street'], ['swiss', 'throat'], ['gouda', 'gunWest']] },
 ];
 
 // Indy always leaves some cheese in the stores, so thieves have something else to chase.
@@ -40,6 +40,9 @@ export function setCourt(g, v) { g.court = v; g.courtSet = true; }
 // Evenings saved before the one-gun rule may hold two: keep the first, refund the rest.
 export function repair(g) {
   g.history ||= [];
+  // Old Night Two evenings may still contain the retired automatic proposal.
+  // A net the player already bought lives in items and stays there.
+  if (g.night === 1 && g.chalk?.cellarA === 'net') delete g.chalk.cellarA;
   if (g.chalkCourt === undefined) g.chalkCourt = Object.keys(g.chalk || {}).length ? CHALK[g.night]?.court || null : null;
   const keep = gunSpot(g);
   for (const s of Object.keys(g.items)) if (CARDS[g.items[s].type].only && s !== keep) sell(g, s);

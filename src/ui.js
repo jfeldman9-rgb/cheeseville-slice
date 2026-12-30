@@ -1,5 +1,5 @@
 // DOM screens and HUD.
-import { CARDS, SPOTS, SPOT, POSTS, AGES, NIGHTS, NODES, HOME, HAUL_PATH, LAST_LIGHT, WHEEL_MEDAL } from './config.js';
+import { CARDS, CATS, SPOTS, SPOT, POSTS, AGES, NIGHTS, NODES, HOME, HAUL_PATH, LAST_LIGHT, WHEEL_MEDAL } from './config.js';
 import * as P from './plan.js';
 import { MOVES, LESSONS } from './moves.js';
 
@@ -68,7 +68,7 @@ function lastChange(before, g, fix) {
     const item = defense(added, g.items[added].type);
     text = removed ? `${item} moved. It’s Fresh again.` : `${item} placed.`;
     if (fix && !removed) {
-      const effects = { net: 'Only nets keep cats caught.', wall: 'Cats stop to chew while your traps reset.', swiss: 'Cats pop back out dizzy.', gouda: 'Bark to aim the gun at a group.' };
+      const effects = { net: 'Only nets keep cats caught.', wall: 'A wall buys time for a net to reset.', swiss: 'Cats pop back out dizzy.', gouda: 'Bark to aim the gun at a group.' };
       text += ' ' + effects[g.items[added].type];
     }
     if (skipped.length) {
@@ -155,6 +155,8 @@ export class UI {
       const action = matchMedia('(pointer: coarse)').matches ? 'tap Indy twice' : 'press E twice';
       t = `In combat, ${action} to turn the court and spring ready traps near cats.`;
     }
+    const memory = !t && this.plan?.memory && !this.before && !this.reply;
+    show($('#belief'), !!memory); show($('#tip'), !memory);
     $('#tip').textContent = t || this.defaultTip || '';
   }
   orders(open) {
@@ -206,7 +208,16 @@ export class UI {
     $('#viaCourt').textContent = `${counts.main} via Court`;
     $('#viaAlley').textContent = `${counts.alley} via Alley`;
     $('#plan').classList.toggle('locked', this.edited);
-    show($('#objective'), !this.fix);
+    show($('#objective'), !this.fix && !g.memory);
+    show($('#goals'), !!g.memory && !this.fix);
+    if (g.memory) {
+      const { route, trap } = g.memory;
+      const strong = route === 'main' ? 'court' : 'alley';
+      const jump = trap === 'net' ? 'Nets were used most. Every third new cat tries to hop one anywhere in town.' :
+        trap === 'swiss' ? 'Swiss floors were used most. Every third new cat tries to hop one anywhere in town.' : '';
+      $('#belief').innerHTML = `Flexible groups avoid the better-guarded ${strong}.<br>${jump}`;
+      $('#goals').innerHTML = `Win by keeping the <strong>Great Wheel</strong> until dawn.<br><strong>Bonus medals</strong> · Catch ${NIGHTS[g.night].goal} cats · Wheel travel under ${pct(WHEEL_MEDAL)}`;
+    }
     show($('#warning'), !!this.reply);
     this.options = this.reply ? P.responses(g, this.reply) : null;
     $('#viaCourt').classList.toggle('threat', this.reply?.route === 'main');
@@ -219,11 +230,6 @@ export class UI {
     $('#ready').textContent = this.fix ? 'Start night' : 'Build plan';
     $('#summary').innerHTML = `${buildList(this.chalk)} · Open ${exit}<small>Daisy answers next</small>`;
     this.defaultTip = this.change.text || this.planTip(spend);
-    const m = g.memory; show($('#belief'), !!m && !this.fix);
-    if (m) {
-      const where = m.route === 'main' ? 'Main Street' : 'the side alley', trap = { net: 'nets', swiss: 'Swiss floor' }[m.trap];
-      $('#belief').textContent = trap ? `Daisy remembers your ${trap} on ${where}. Every third cat will hop over ${m.trap === 'net' ? 'one' : 'it'}.` : `Daisy remembers how you guarded ${where}. More cats will come the other way.`;
-    }
     this.tip(); this.refresh();
   }
   daisy() {
@@ -247,9 +253,13 @@ export class UI {
     const offer = cards.length === 2 ? 'Add a net for catches or a wall for delay.' :
       cards.length ? `A net costs ${wheels(CARDS.net.cost)} and leaves ${g.wheels - CARDS.net.cost}.` :
       post ? `Send the Poms to the ${post} for free.` : 'Keep your plan or make one change.';
-    $('#advice').textContent = `${cover} ${offer}`;
+    const heavy = cards.length === 2 && P.waves(g).find(w => w.route === route && w.type === 'chonk' && w.wave < wave.wave && w.n > 1);
+    $('#advice').textContent = heavy ?
+      `Wave ${heavy.wave} brings ${heavy.n} Big Chonks first. In the middle of the alley, add a net for catches or a wall for delay.` :
+      `${cover} ${offer}`;
   }
   planTip(spend) {
+    if (this.fix && this.options.cards.length === 2) return `A Big Chonk takes ${CATS.chonk.weight} spaces in a net. If he smashes a wall, he has to sit and rest.`;
     if (this.fix) return this.options.post && this.plan.post === 'court' ?
       'Send the Poms away from the court and you lose the rewind while they’re gone.' :
       'Pick a card or tap a built defense. You can also start without a change.';

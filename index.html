@@ -48,6 +48,7 @@ window.__slice = { errors: [] };
     <header>
       <div class="row"><h2 id="planTitle"></h2><p class="purse" id="purse" role="status"></p></div>
       <p id="objective">Cats enter at the gate. <span>Keep the <strong>Great Wheel</strong> in town until dawn.</span></p>
+      <p id="goals" hidden></p>
       <div id="warning" role="status" hidden><strong id="waveChange"></strong><span id="allowance"></span></div>
     </header>
     <section id="plan" hidden>
@@ -57,7 +58,6 @@ window.__slice = { errors: [] };
           <div id="legend"></div>
           <p id="placement" hidden></p>
           <div class="cards" id="cards"></div>
-          <p id="belief" hidden></p>
         </div>
         <div id="commands" hidden>
           <div class="opt">
@@ -81,7 +81,7 @@ window.__slice = { errors: [] };
         <button id="erase">Erase chalk<small></small></button>
       </div>
       <footer>
-        <div class="row feedback"><p id="tip" role="status"></p><button id="undo">Undo</button></div>
+        <div class="row feedback"><p id="belief" hidden></p><p id="tip" role="status"></p><button id="undo">Undo</button></div>
         <div class="row actions"><p id="summary"></p><button id="ready" class="go">Build plan</button></div>
       </footer>
     </section>
