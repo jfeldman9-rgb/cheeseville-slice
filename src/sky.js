@@ -42,7 +42,7 @@ export const LIGHTS = Object.fromEntries(Object.entries(KEY).map(([name, k]) => 
   return [name, {
     sky: linear(k.sky), lamp: linear(k.lamp), shade, moon: all.map((v, i) => Math.max(0, v - shade[i])),
     cheese: over(linear(k.cheese), linear(KEY.deep.cheese)), fig: FIGURE[name][0], figMoon: FIGURE[name][1],
-    lampK: { dusk: 0.7, deep: 0.95, midnight: 1, dawn: 0.12 }[name], rim: { dusk: 0.35, deep: 0.8, midnight: 1.25, dawn: 0.25 }[name],
+    lampK: { dusk: 0.62, deep: 0.88, midnight: 0.9, dawn: 0.12 }[name], rim: { dusk: 0.35, deep: 0.8, midnight: 1.25, dawn: 0.25 }[name],
   }];
 }));
 export { times };

@@ -54,7 +54,7 @@ void main() {
     p.xz += .7 * vec2(sin(uTime * .13 + seed * 6.3), cos(uTime * .1 + seed * 9.1)); p.y += (1. - up) * .16 * sin(p.x * .8 + uTime * .37 + seed * 5.) * cos(p.z * .7 - uTime * .29);
     vec3 v = eye - p; float off = length(v), seen = smoothstep(.07, .38, abs(mix(v.y, v.z, up)) / off) * smoothstep(3., 9., off);
     float clear = mix(1., smoothstep(3.6, 8.4, distance(p.xz, uStage.xy)), step(.001, uStage.z));
-    vLamp = warm * vec3(1., 1.12, 1.3) * min(pow(lampAt(p.xz), 1.25), 1.15) * .72; vK = vec4(q, up, way.y * seen * clear * uThick * uShow);
+    vLamp = warm * vec3(1., 1.16, 1.5) * min(pow(lampAt(p.xz), 1.7), .9) * .3; vK = vec4(q, up, way.y * seen * clear * uThick * uShow);
   }
   vP = p; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
 }`;
@@ -67,13 +67,13 @@ void main() {
     c = vLamp; k = side * side * smoothstep(.28, .72, ray) * (.55 + .9 * dust) * (1. - smoothstep(.5, 1., vK.y)) * smoothstep(0., .14, vK.y) * vK.w; cover = 0.;
   } else if (vCone > .5) {
     float side = 1. - vK.x * vK.x, dust = texture2D(tGrain, vec2(vK.x * .16 + vK.z, vP.y * .12 - uTime * .021)).r; side *= side;
-    c = vLamp; k = side * (.1 + .9 * vK.y * vK.y) * (1. - smoothstep(.86, 1., vK.y)) * smoothstep(0., .3, vK.y) * (.35 + 1.1 * dust) * .62 * vK.w; cover = 0.;
+    c = vLamp; k = side * (.1 + .9 * vK.y * vK.y) * (1. - smoothstep(.86, 1., vK.y)) * smoothstep(0., .3, vK.y) * (.35 + 1.1 * dust) * .3 * vK.w; cover = 0.;
   } else {
     vec2 e = vK.xy * vK.xy; float rim = (1. - e.x * e.x) * (1. - e.y * e.y); rim *= rim; if (vK.w * rim < .004) discard;
     vec3 v = normalize(vP - cameraPosition); vec2 at = mix(vP.xz, vec2(vP.x * .45, vP.y * 1.1 + vP.z), vK.z), on = mix(v.xz / max(.35, -v.y), v.xy, vK.z);
     // Two layers of the same bank, drifting apart; the second one is seen further along the line of sight. The first one bends the second, which curls it into wisps.
     float a = texture2D(tGrain, at * .047 + uTime * vec2(.0078, .003)).r, slow = texture2D(tGrain, at * .017 + uTime * .0021).a, b = texture2D(tGrain, (at + on * .8 + (a - .5) * 3.4) * .088 - uTime * vec2(.0042, .0086) + .37).r;
-    float n = a * .5 + b * .4 + slow * .2; k = min(smoothstep(.28, .66, n) * rim * vK.w * 1.3, .84);
+    float n = a * .5 + b * .4 + slow * .2; k = min(smoothstep(.28, .66, n) * rim * vK.w * 1.1, .6);          // never so thick that a cat could hide in it
     // Thick places catch the moon, thin ones are in the shade of what lies above them.
     // Near a flame its gold drowns the moon's blue; the two added together would come out pink.
     c = mix(uHaze, uMist, clamp((n - .3) * 2.4, .25, 1.25)) * (1. - .8 * min(vLamp.r * 1.3, 1.)) + vLamp * (.45 + 1.1 * b);

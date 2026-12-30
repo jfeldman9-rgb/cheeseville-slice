@@ -4,11 +4,14 @@ import { Builder, G, GOLD, DARK } from './geom.js';
 import { Kit } from './kit.js';
 import { things } from './props.js';
 import { SPOTS } from './config.js';
+import { SEAM } from './mat-street.js';
 
 const { PI, sin, cos, min, max, round } = Math, W = 0xffffff, BLACK = 0x1d0c28, PARTS = ['web', 'body', 'turret'], GONE = new T.Matrix4().makeScale(0, 0, 0);
 // Cheese darkens as it ages, and a trap that has gone off is grey until it is ready again. Those colours are not in the shapes, which are white there,
 // but in the tint of the joint they hang from. So a trap is built once and can change colour in the middle of a fight for nothing.
-const of = (...l) => l.map(c => new T.Color(c)), AGES = of(0xffc02e, 0xf78f1c, 0xd8600f), TINTS = { own: of(W, W), cheese: of(W, 0x6f6788), pale: of(0xefa52c, 0x7d7596), hole: of(0xa84c0c, 0x4f4766) };      // ready, gone off
+const of = (...l) => l.map(c => new T.Color(c)), AGES = of(0xffc02e, 0xf78f1c, 0xd8600f), TINTS = { own: of(W, W), cheese: of(W, 0x6f6788), pale: of(0xefa52c, 0x7d7596), hole: of(0xa84c0c, 0x4f4766), cord: of(W, 0x77748a) };      // ready, gone off
+// A net is paler and quieter than any other trap: fresh mozzarella, then straw, then smoked. It is only bright for the moment between a cat stepping on it and the net going off.
+const CORDS = of(0xb3a994, 0xb39c74, 0xa07f58), LIVE = new T.Color(1.5, 1.3, 0.95), SLACK = CORDS.map(c => c.clone().multiplyScalar(0.62)), NET = 1.6, MESH = NET / 4;
 
 // Builds one kind of trap, w metres wide. to(part, tint) is the Builder to use: tint is one of TINTS, and `own` keeps the colours it is given.
 // A shape whose paint is not shaded (low and high at 1) has its tint exactly as it is written above.
@@ -23,21 +26,21 @@ function build(type, w, to) {
   const kits = new Map(), kit = (part, tint) => { const b = to(part, tint); let k = kits.get(b); if (!k) kits.set(b, k = new Kit(b, 97 + kits.size * 31)); return k; };
   // A hole in cheese: a lip that stands up a little, and a dish that goes dark. It lies flat; turn it with at().
   const hole = (skin, dark, r, n = 8) => { skin.of('rind', W).turn(0, 0, 0, [[r * 1.34, 0], [r, 0.045]], n, { low: 1, high: 1.22 }); dark.of('plain', W).turn(0, 0, 0, [[r, 0.045], [0, 0.012]], n, { low: 0.32, high: 1 }); };
-  if (type === 'net') {                // ropes of cheese string, twisted, knotted where they cross, slung from four carved cats
-    // The web is its own part: it whips away when the net goes off, then grows back until the net is ready again.
-    const r = 1.6, N = Kit.rich ? 18 : 12, web = kit('web', 'cheese').of('rind', W), lift = (x, z) => 0.1 + 0.42 * (Math.abs(x * z) / (r * r)) ** 3;
-    for (let i = -3; i <= 3; i++) for (const turned of [0, 1]) {
-      const a = i * r / 3, edge = Math.abs(i) === 3, at = u => { const x = turned ? u : a, z = turned ? a : u, over = cos(u / r * 3 * PI + (i + turned) * PI) * 0.024; return [x, lift(x, z) + 0.02 + over, z]; };
-      rope(web, Array.from({ length: N + 1 }, (_, j) => at(-r + j * 2 * r / N)), edge ? 0.082 : 0.062, 3, 3.4 * 12 / N);
-      if (!turned) for (let j = 0; j <= 6; j++) { const z = -r + j * r / 3; web.of('rind', W).turn(a, lift(a, z) - 0.07, z, [[0.08, 0], [0.135, 0.1], [0, 0.21]], 4, { low: 0.8, high: 1.25, hard: 0.2, from: PI / 4 }); }
-    }
+  if (type === 'net') {                // a net of mozzarella cord, staked out flat on the cobbles
+    // Whoever fights here stands right on it, so it lies low and thin and lets the street show through. It is its own part: it whips away when the net goes off, then grows
+    // back until the net is ready again. Held only at its corners, its edges draw in between them.
+    const web = kit('web', 'cord').of('plain', W), step = Kit.rich ? 0.15 : 0.27, lie = (x, z, wave = 0) => { const u = (x / NET) ** 2, v = (z / NET) ** 2; return [x * (1 - 0.1 * u * u * (1 - v)) + wave, 0.032 + 0.15 * (u * v) ** 3, z * (1 - 0.1 * v * v * (1 - u)) - wave]; };
+    for (const way of [1, -1]) for (let i = -3; i <= 3; i++) { const half = NET - Math.abs(i) * MESH, n = Math.ceil(half * 2.83 / step); cord(web, Array.from({ length: n + 1 }, (_, j) => { const u = -half + 2 * half * j / n; return lie(i * MESH + u, way * (i * MESH - u), 0.013 * sin(u * 6 + i * 2.3 + way) * (1 - (u / half) ** 2)); }), 0.021, i + way * 3); }
+    for (const e of [-1, 1]) for (const turned of [0, 1]) { const n = Math.ceil(2 * NET / step); cord(web, Array.from({ length: n + 1 }, (_, j) => { const u = -NET + 2 * NET * j / n; return turned ? lie(u, e * NET) : lie(e * NET, u); }), 0.03, e + turned * 2); }
+    for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) if (!((i + j) % 2) && Math.abs(i * j) < 16) { const [x, y, z] = lie(i * MESH, j * MESH); web.turn(x, y - 0.012, z, [[0.052, 0], [0, 0.046]], 5, { low: 0.92, high: 1.2, hard: -1, from: i }); }
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      const x = sx * (r + 0.1), z = sz * (r + 0.1), own = kit('body', 'own'), knob = kit('body', 'cheese'); own.of('post', 0x6a3824).turn(x, 0, z, [[0.17, 0], [0.17, 0.09], [0.1, 0.15], [0.1, 0.36], [0.14, 0.44], [0.14, 0.55], [0.095, 0.62], [0.095, 0.7]], 6, { flat: true, ...EVEN });
-      own.of('wax', WAX).turn(x, 0.2, z, [[0.112, 0], [0.118, 0.07]], 6, EVEN); own.of('gilt', GILT).turn(x, 0.68, z, [[0.1, 0], [0.165, 0.03], [0.1, 0.07]], 7, { hard: 2 });
-      // On each post a head of cheese with two ears, looking out over the street, and under its chin a brass bell that tells the town what has walked in.
-      knob.at(x, 0.72, z, 0, () => { knob.of('rind', W).turn(0, 0, 0, [[0.08, 0], [0.19, 0.09], [0.17, 0.22], [0, 0.3]], 8, { hard: 0.3, high: 1.15 }); for (const e of [-1, 1]) knob.at(e * 0.105, 0.19, 0, 0, () => knob.turn(0, 0, 0, [[0.085, 0], [0, 0.19]], 4, { low: 0.95, high: 1.25 }), 0, e * -0.3); });
-      own.fine(() => { for (const e of [-1, 1]) own.of('plain', BLACK).at(x + e * 0.07, 0.87, z + 0.172, 0, () => own.cut([[-0.03, 0], [0, -0.035], [0.03, 0], [0, 0.04]], 0, 0.012, { c: 0 })); });
-      const bx = x - sx * 0.1, bz = z + 0.16; own.of('gold', GOLD).turn(bx, 0.4, bz, [[0.1, 0], [0.075, 0.05], [0.055, 0.12], [0, 0.15]], 7, { hard: 0.3 }); own.fine(() => own.of('iron', DARK).turn(bx, 0.365, bz, [[0, 0], [0.03, 0.03], [0, 0.07]], 4)); rope(web, [[x, 0.52, z], [sx * (r + 0.04), 0.55, sz * (r + 0.04)], [sx * r, 0.53, sz * r]], 0.066, 3, 1.4);
+      // Slim poles, no thicker than a broom, lean away from the pull, so the corners can still be found in a crowd. On each sits the head of a cat no bigger than a fist.
+      // Where the cord is tied on there is a bead of the cheese it was pulled from: that is what shows how old the net is.
+      const [x, y, z] = lie(sx * NET, sz * NET), own = kit('body', 'own'), at = NET + 0.06; cord(web, [[x, y, z], [sx * (at + 0.055), 0.27, sz * (at + 0.055)]], 0.028, 0); kit('web', 'cheese').of('plain', W).turn(x, y - 0.03, z, [[0.045, 0], [0.07, 0.035], [0, 0.085]], 6, EVEN);
+      own.at(at * sx, 0, at * sz, 0, () => {
+        own.of('post', 0x6a3824).turn(0, -0.02, 0, [[0.042, 0], [0.028, 0.66]], 5, { flat: true, ...EVEN }); own.of('gilt', 0xb9812c).turn(0, 0.25, 0, [[0.036, 0], [0.052, 0.02], [0.036, 0.045]], 6, { hard: 2 });
+        own.of('plain', 0xb3a994).turn(0, 0.62, 0, [[0.03, 0], [0.082, 0.05], [0.07, 0.115], [0, 0.15]], 7, { hard: 0.3, low: 0.9, high: 1.2 }); for (const e of [-1, 1]) own.turn(e * 0.048, 0.71, 0, [[0.036, 0], [0, 0.12]], 4, { low: 1, high: 1.25 });
+      }, sz * 0.17, sx * -0.17);
     }
   } else if (type === 'wall') {        // a rampart of cheddar right across the street: fat blocks bound with iron, their tops dipped in red wax, and the town's arms in the middle
     const n = Math.round(w / 1.15), s = w / n, dark = kit('body', 'hole'), own = kit('body', 'own'), mid = (n - 1) / 2;
@@ -89,14 +92,22 @@ function build(type, w, to) {
     }, 0, s * -PI / 2);
   }
 }
-// A twisted rope: a bar with n sides that wind round it, one light, one dark, twist radians further at every place.
-function rope(k, pts, r, n, twist) {
-  const t = new T.Vector3(), u = new T.Vector3(), w = new T.Vector3(); let last = null;
-  pts.forEach((p, i) => { const a = pts[max(0, i - 1)], b = pts[min(pts.length - 1, i + 1)]; t.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(); u.set(0, 1, 0).cross(t).normalize(); w.crossVectors(t, u); const l = Array.from({ length: n }, (_, j) => { const q = j / n * PI * 2 + i * twist / n, c = cos(q), s = sin(q), N = [u.x * c + w.x * s, u.y * c + w.y * s, u.z * c + w.z * s]; return k.v(p[0] + N[0] * r, p[1] + N[1] * r, p[2] + N[2] * r, ...N, j ? j === 1 ? 1 : 0.62 : 1.28); }); if (last) for (let j = 0; j < n; j++) { const e = (j + 1) % n; k.q(last[j], last[e], l[e], l[j]); } last = l; });
+// A cord of cheese string that lies on the ground: soft on top, open below, and hand-pulled, so a little thicker here than there. r: half its width.
+function cord(k, pts, r, seed) {
+  let last = null; pts.forEach((p, i) => {
+    const a = pts[max(0, i - 1)], b = pts[min(pts.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, x = -(b[2] - a[2]) / l, z = (b[0] - a[0]) / l, q = r * (1 + 0.2 * sin(i * 2.1 + seed * 1.7));
+    const row = [-1, 0, 1].map(e => k.v(p[0] + x * q * e, p[1] + (e ? 0 : q * 0.9), p[2] + z * q * e, x * e * 0.8, e ? 0.6 : 1, z * e * 0.8, e ? 0.8 : 1.08)); if (last) for (const e of [0, 1]) k.q(last[e], last[e + 1], row[e + 1], row[e]); last = row;
+  });
+}
+// The same net from high above, on the planning map, where a cord would be thinner than a pixel: a few broad bands and four corners.
+function plainNet(to) {
+  const k = new Kit(to('web', 'cord')).of('plain', W), band = (x0, z0, x1, z1, w) => { const l = Math.hypot(x1 - x0, z1 - z0), x = -(z1 - z0) / l * w, z = (x1 - x0) / l * w; k.flat([x0 + x, 0.09, z0 + z], [x1 + x, 0.09, z1 + z], [x1 - x, 0.09, z1 - z], [x0 - x, 0.09, z0 - z], [0, 1, 0], 1, 1.3); };
+  for (const way of [1, -1]) for (const i of [-1, 0, 1]) { const h = NET - Math.abs(i) * NET / 2, c = i * NET / 2; band(c - h, way * (c + h), c + h, way * (c - h), 0.065); } for (const e of [-1, 1]) { band(-NET, e * NET, NET, e * NET, 0.085); band(e * NET, -NET, e * NET, NET, 0.085); }
+  const own = new Kit(to('body', 'own')); for (const x of [-1, 1]) for (const z of [-1, 1]) own.of('post', 0x8a5636).turn(x * NET, 0, z * NET, [[0.2, 0], [0.2, 0.12], [0, 0.13]], 6);
 }
 // The mark on the ground where a trap may go: only its plain outline, because chalk is see-through.
 function sketch(type, w, to) {
-  if (type === 'net') { const r = 1.6, web = to('web', 'cheese').of('cheese'); for (let i = -3; i <= 3; i++) { web.add(G.box, W, i * r / 3, 0.17, 0, 0.09, 0.07, r * 2); web.add(G.box, W, 0, 0.19, i * r / 3, r * 2, 0.07, 0.09); } for (const sx of [-1, 1]) for (const sz of [-1, 1]) { to('body', 'own').add(G.rod, W, sx * r, 0.35, sz * r, 0.1, 0.7, 0.1); to('body', 'cheese').add(G.small, W, sx * r, 0.75, sz * r, 0.16); } }
+  if (type === 'net') { const r = NET, web = to('web', 'cord'); for (const way of [1, -1]) for (const i of [-1, 0, 1]) web.add(G.box, W, i * r / 2, 0.1, way * i * r / 2, 0.09, 0.05, (r - Math.abs(i) * r / 2) * 2.83, 0, way * -PI / 4); for (const e of [-1, 1]) { web.add(G.box, W, e * r, 0.1, 0, 0.1, 0.05, r * 2); web.add(G.box, W, 0, 0.1, e * r, r * 2, 0.05, 0.1); } for (const sx of [-1, 1]) for (const sz of [-1, 1]) to('body', 'own').add(G.rod, W, sx * r, 0.2, sz * r, 0.12, 0.4, 0.12); }
   else if (type === 'wall') { const n = Math.round(w / 1.15); for (let i = 0; i < n; i++) for (let y = 0; y < 2; y++) to('body', 'cheese').add(G.box, W, (i - (n - 1) / 2) * w / n, 0.42 + y * 0.8, 0, w / n - 0.05, 0.76, 0.85); }
   else if (type === 'swiss') { to('body', 'cheese').add(G.cyl, W, 0, 0.1, 0, 1.75, 0.2, 1.75); }
   else if (type === 'gouda') { to('body', 'own').add(G.cyl, W, 0, 0.2, 0, 1, 0.4, 1); to('turret', 'own').add(G.box, W, 0, 0.75, 0, 0.9, 0.5, 1); to('turret', 'own').add(G.cyl, W, 0, 1.15, 0.35, 0.36, 1.7, 0.36, PI / 2); for (const s of [-1, 1]) to('turret', 'own').add(G.cyl, W, s * 0.6, 0.75, 0, 0.45, 0.16, 0.45, 0, 0, PI / 2); }
@@ -104,7 +115,7 @@ function sketch(type, w, to) {
 // Blue mould, on the oldest cheese only: tufts of little glowing caps. On a wall it throws a shadow, as the rest of the wall does.
 function mould(type, w) {
   const b = new Builder(), k = new Kit(b), wall = type === 'wall', cap = (x, y, z, r, color) => k.at(x, y, z, 0, () => k.of('wax', color).turn(0, 0, 0, [[r * 0.8, -r * 0.4], [r, r * 0.15], [r * 0.6, r * 0.75], [0, r]], 6, { hard: 0.1, low: 1, high: 1 }), wall ? PI / 2 : 0);
-  for (let i = 0; i < 9; i++) { const x = sin(i * 2.4) * (wall ? w / 2.4 : 1.2), y = wall ? 0.5 + (i % 4) * 0.35 : 0.24, z = wall ? 0.43 : cos(i * 2.4) * 1.2; cap(x, y, z, 0.1, 0x5a8cff); for (const a of [0.4, 2.9]) cap(x + cos(a + i) * 0.13, y + (wall ? sin(a + i) * 0.13 : -0.02), z + (wall ? 0 : sin(a + i) * 0.13), 0.055, 0x4a78f0); } return b.build();
+  for (let i = 0; i < 9; i++) { const x = sin(i * 2.4) * (wall ? w / 2.4 : 1.2), y = wall ? 0.5 + (i % 4) * 0.35 : type === 'net' ? 0.06 : 0.24, z = wall ? 0.43 : cos(i * 2.4) * 1.2; cap(x, y, z, 0.1, 0x5a8cff); for (const a of [0.4, 2.9]) cap(x + cos(a + i) * 0.13, y + (wall ? sin(a + i) * 0.13 : -0.02), z + (wall ? 0 : sin(a + i) * 0.13), 0.055, 0x4a78f0); } return b.build();
 }
 
 const BLOCK = 1.15, blocks = w => round(w / BLOCK);
@@ -121,9 +132,9 @@ export class Items {
     const list = [], to = (part, tint) => { if (chalk) tint = 'own'; let g = list.find(g => g.part === part && g.tint === tint); if (!g) list.push(g = { part, tint, b: new Builder() }); return g.b; };
     (chalk ? sketch : build)(type, w, to); if (chalk) list.sort((a, b) => PARTS.indexOf(a.part) - PARTS.indexOf(b.part)); const parts = list.map(({ b }, joint) => ({ geo: b.build(), joint })); let reach = 0;
     for (const { geo } of parts) { geo.computeBoundingSphere(); const s = geo.boundingSphere; reach = max(reach, s.center.length() + s.radius); }
-    const k = this.kinds[key] = { joints: list.map(g => [g.part, g.tint]), reach: reach * 1.3, shape: null, dark: null, mould: null, bumps: null };      // some room for a cannon that rears back or a wall that has slumped
+    const k = this.kinds[key] = { joints: list.map(g => [g.part, g.tint]), reach: reach * 1.3, shape: null, plain: null, dark: null, mould: null, bumps: null };      // some room for a cannon that rears back or a wall that has slumped
     if (chalk) { k.shape = this.chalk.shape(parts.map(p => ({ ...p, color: W }))); return k; }
-    const casts = parts.filter(p => type === 'wall' || list[p.joint].part === 'turret'); k.shape = this.paint.shape(parts); if (casts.length) k.dark = this.dark.shape(casts.map(p => ({ ...p, shell: type !== 'wall' }))); return k;
+    const casts = parts.filter(p => type === 'wall' || list[p.joint].part === 'turret'); k.shape = this.paint.shape(parts); if (type === 'net') { const far = []; plainNet((part, tint) => { const joint = list.findIndex(g => g.part === part && g.tint === tint), p = { joint, b: new Builder() }; far.push(p); return p.b; }); k.plain = this.paint.shape(far.map(({ joint, b }) => ({ geo: b.build(), joint }))); } if (casts.length) k.dark = this.dark.shape(casts.map(p => ({ ...p, shell: type !== 'wall' }))); return k;
   }
   // state: {type, age, chalk, spent}, or null for an empty spot. Returns {group, type, key, body, web, turret}: move, turn, stretch or hide the last three at will.
   set(spot, def, state) {
@@ -139,9 +150,11 @@ export class Items {
   draw(stage) {
     for (const spot in this.at) {
       const it = this.at[spot], { kind, joint, spent } = it, p = it.group.matrixWorld.elements;
-      for (let i = 0; i < kind.joints.length; i++) { const [part, tint] = kind.joints[i], o = it[part]; stage.move(joint + i, o.visible ? o.matrixWorld : GONE, tint === 'cheese' && !spent ? AGES[it.age] : TINTS[tint][spent ? 1 : 0]); }
+      // view.js shakes a web while its fuse burns and lets it grow while it is not ready, and that is all this has to go by.
+      const web = kind.plain && it.web, cords = web && (web.position.y > 0 ? LIVE : web.scale.x < 1 ? SLACK[it.age] : CORDS[it.age]);
+      for (let i = 0; i < kind.joints.length; i++) { const [part, tint] = kind.joints[i], o = it[part]; stage.move(joint + i, o.visible ? o.matrixWorld : GONE, spent ? TINTS[tint][1] : tint === 'cheese' ? AGES[it.age] : tint === 'cord' && web ? cords : TINTS[tint][0]); }
       if (kind.dark) this.dark.put(kind.dark, joint); if (it.mouldy && kind.bumps) this.dark.put(kind.bumps, joint); if (!stage.sees(p[12], p[13], p[14], kind.reach)) continue;
-      if (it.chalk) this.chalk.put(kind.shape, joint); else this.paint.put(kind.shape, joint); if (it.mouldy) this.paint.put(kind.mould, joint);
+      if (it.chalk) this.chalk.put(kind.shape, joint); else this.paint.put(kind.plain && SEAM.sMap.value > 0.5 ? kind.plain : kind.shape, joint); if (it.mouldy) this.paint.put(kind.mould, joint);
     }
   }
 }

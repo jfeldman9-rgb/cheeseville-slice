@@ -1,5 +1,8 @@
 // People and cats: fur, cloth, gold, eyes and helmets, shaped by the moon on one side and lanterns on the other.
-// They are lit apart from the town, a little kinder, so they always read against the street.
+// They are lit apart from the town, a little kinder, so they always read against the street. Three things do that, for dark and for light fighters alike:
+//   value   the street keeps to the middle of the scale. Bella and Indy stay well below it, Poms and cats well above, and lanterns tint them but never burn them out
+//   edge    a hard cold line from the moon along whatever faces up or back, and a dark one along whatever faces down, so that every outline is closed
+//   ground  everybody gets darker toward the feet, where the shade of shadows.js takes over
 //
 // One shader for the sculpted characters and for finished models. A sculpted one says what each corner is made of in `look`; a model brings maps
 // instead: colour, and one packed picture with openness in red, roughness in green and metal in blue, on whichever UV set the file says, and
@@ -57,9 +60,9 @@ const BODY = `
   float lift = mix(uLift, 1., k) * sqrt(max(1., stage(vWP.xz))); vec3 sky = mix(uFig, uFig2, k) * lift, moon = mix(uFigMoon, uFigMoon2, k) * lift, lampc = mix(uOn, vec3(1., .86, .7), .25);
   // Light creeps round soft things and stops short on hard ones, and turns to shade along a clear line.
   float wrap = mix(.08, .3, soft_), day = clamp((nl + wrap) / (1. + wrap), 0., 1.); day = mix(day, day * day * (3. - 2. * day), .7);
-  vec3 body = alb * (1. - me * .84), key = moon * 2.35 * sh * day * mix(.6, 1., ao), fill = sky * mix(.15, .5, up) * shut, warm = lampc * lit * smoothstep(-.35, 1., nk) * 2.7 / (1. + 1.9 * lum(alb)) * mix(.5, 1., ao);
+  vec3 body = alb * (1. - me * .84), key = moon * 2.35 * sh * day * mix(.6, 1., ao), fill = sky * mix(.15, .5, up) * shut, warm = lampc * lit * smoothstep(-.35, 1., nk) * 1.7 / (1. + 1.9 * lum(alb)) * mix(.5, 1., ao);
   // The lit street throws lantern light back up under chins, arms and capes.
-  vec3 bounce = lampc * (.05 + .5 * lit) * (1. - up) * mix(.35, 1., ao); warm *= mix(1., .4, uHero * fur); bounce *= mix(1., .55, uHero * fur);
+  vec3 bounce = lampc * (.04 + .24 * lit) * (1. - up) * mix(.35, 1., ao); warm *= mix(1., .4, uHero * fur); bounce *= mix(1., .55, uHero * fur);
   c = body * (key + fill + warm + bounce);
   // Gold is gold from every side, also from behind, where all it could mirror is the night.
   c += alb * me * (sky * (.25 + .6 * up) + moon * (.25 + .5 * sh) + lampc * .3 * lit) * mix(vec3(1.), vec3(1.25, 1.02, .72), step(alb.b * 1.6, alb.r)) * mix(.5, 1., ao);
@@ -74,13 +77,15 @@ const BODY = `
   float away = 1. - nv; c += soft_ * away * away * away * (alb * 1.5 + .02) * (sky * up + moon * sh) * shut;
   vec3 glint = f0 * uShine * shine(max(dot(n, h), 0.), max(dot(l, h), 0.), rough) * max(nl, 0.) * sh * 1.5 + f0 * lampc * shine(max(dot(n, hl), 0.), max(dot(lamp.xyz, hl), 0.), rough) * max(nk, 0.) * lit * 2.8;
   if (sm > .5) glint += mirror(reflect(-v, n), rough, .35 + .65 * min(1., lit)) * bend(f0, nv, sm) * mix(.3, 1., shut) * 1.35 * (1. - soft_);
-  // The edge decides whether somebody reads. Dark heroes get a bright, hard line from the moon, a warm one toward the nearest flame, and go darker everywhere else, so that they
-  // stand out from lit and from dark stone alike. Light fighters stay light right up to their outline, on every side, and the pool of shade that shadows.js lays round them does the rest.
-  float edge = smoothstep(mix(.6, .52, uHero), mix(.74, .67, uHero), away) * (.4 + .6 * open_) * mix(.3, 1., ao), side = smoothstep(-.15, .5, dot(n, normalize(vec3(l.x * .9, .55, -.6)))) * smoothstep(-.6, .1, n.y), flame = smoothstep(.05, .7, nk) * lit, pale = 1. - smoothstep(.12, .6, uHero);
-  c *= 1. - mix(.1, .62, 1. - pale) * smoothstep(.42, .8, away) * (1. - side) * (1. - min(1., flame)) * soft_;
-  c += (alb * .8 + .05) * pale * soft_ * smoothstep(.4, .78, away) * (sky * .75 + moon * .55) * mix(.45, 1., ao);
-  c += mix(uRim, vec3(.72, .84, 1.), .45) * edge * side * uRimK * mix(1.5, 3.4, uHero) * mix(.55, 1., both) * (1. - .6 * k);
-  c += lampc * edge * flame * mix(1., 1.8, uHero);
+  // The edge decides whether somebody reads. Dark heroes get a bright, hard line from the moon all the way round, strongest on top, and go darker just inside it. Light fighters get the
+  // same line on top, thinner, and a dark one underneath, so that a Pom ends clearly in front of a lit wall and a cat in front of another cat.
+  float edge = smoothstep(mix(.6, .52, uHero), mix(.74, .67, uHero), away) * (.4 + .6 * open_) * mix(.3, 1., ao), side = smoothstep(-.15, .5, dot(n, normalize(vec3(l.x * .9, .55, -.6)))) * smoothstep(-.6, .1, n.y), flame = smoothstep(.05, .7, nk) * lit, pale = 1. - smoothstep(.12, .6, uHero), rim_ = edge * mix(side, 1., .3 * uHero);
+  c *= 1. - mix(.7, .62, 1. - pale) * smoothstep(mix(.42, .5, pale), mix(.8, .86, pale), away) * (1. - side) * (1. - .5 * min(1., flame)) * mix(soft_, 1., pale);
+  c += (alb * .8 + .05) * pale * soft_ * smoothstep(.4, .78, away) * (sky * .75 + moon * .55) * mix(.45, 1., ao) * side;
+  c += mix(uRim, vec3(.7, .86, 1.), .62) * rim_ * uRimK * mix(1.5, 3.6, uHero) * mix(.7, 1., both) * (1. - .6 * k);
+  c += lampc * edge * flame * mix(.5, .9, uHero);
+  // Down into the shade at everybody's feet.
+  c *= mix(vec3(.5, .52, .62), vec3(1.), smoothstep(.02, .66, vWP.y));
   // Fur, cloth and bright edges stay under the glow, or they lay a haze over whoever wears them. Gold and steel may still glint.
   c = below(c + alb * vLook.x * 1.4) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
   c = mix(c, vec3(1.7), vHit * .92);`;
