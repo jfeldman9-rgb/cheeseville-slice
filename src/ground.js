@@ -26,7 +26,7 @@ export class Ground {
     const m = this.cobbles = new T.Mesh(new T.PlaneGeometry(36, 41).rotateX(-Math.PI / 2), street({ map: tex })); m.name = 'cobbles'; m.position.set(0, 0, 1.6); m.receiveShadow = true; scene.add(m);
     const b = new Builder().of('stone'); b.add(G.box, 0x7f5a9e, 0, -0.02, -34, 5.4, 0.08, 34);
     b.of('timber'); b.add(G.box, 0x6b4036, 11.6, 0.02, 0, 12.4, 0.05, 5.8);          // the cellar's plank floor
-    for (let i = 0; i < 10; i++) b.add(G.box, GAP, 5.9 + i * 1.25, 0.05, 0, 0.06, 0.02, 5.8);
+    b.of('plain'); for (let i = 0; i < 10; i++) b.add(G.box, GAP, 5.9 + i * 1.25, 0.05, 0, 0.06, 0.02, 5.8);
     kerb(b.of('stone')); const flat = new Fixed(); flat.add(b, { casts: false }); this.flat = flat.build(scene, 'road, planks and kerb', street({ vertexColors: true }));
   }
 }
