@@ -38,3 +38,16 @@ test('both pupils stay in view from the front and across the street, even under 
     }
   }
 });
+
+test('the nose stands clear of the smile and the whisker pads meet under it', () => {
+  for (const name of cast) {
+    const face = faceOf(name), nose = face(0, 0.18, 0.38);
+    assert.equal(nose.part, 'head');
+    for (const x of [-0.058, 0, 0.058]) {
+      const lip = face(x, 0.119, 0.36);
+      assert.equal(lip.part, 'head', name);
+      assert.equal(lip.look.getZ(lip.face.a), Math.round(0.975 * 255) / 255, name);
+      assert.ok(nose.point.z > lip.point.z + 0.018, name);
+    }
+  }
+});

@@ -62,6 +62,18 @@ vec3 eyeColor(vec2 p, vec3 iris, vec3 n, vec3 viewDir) {
   c += .2 * uShine * pow(max(dot(n, normalize(viewDir + uMoonDir)), 0.), 96.);
   return mix(ink, c, disc(p + vec2(0., .022), .93, px));
 }
+
+// Two short curls share the crease below the nose. Painting them on the fur
+// keeps the smile attached even when the head pitches well back for a bark.
+vec3 smile(vec2 p, vec3 fur) {
+  float px = clamp(length(fwidth(p)) * .37, .014, .39);
+  p.x = abs(p.x);
+  float t = clamp(p.x / .46, 0., 1.);
+  vec2 lip = vec2(t * .46, mix(-.065, -.015, t) - .145 * (4. * t * (1. - t)));
+  float line = max(disc(p - lip, .049, px), disc(vec2(p.x, min(0., p.y + .065)), .035, px) * step(p.y, .42));
+  float dots = disc(p - vec2(.4, .17), .044, px) + disc(p - vec2(.58, .085), .038, px) + disc(p - vec2(.56, .29), .034, px);
+  return mix(fur, vec3(.012, .005, .015), max(line, .82 * min(1., dots)));
+}
 `;
 const BODY = `
   #include <map_fragment>
@@ -79,6 +91,8 @@ const BODY = `
   if (vLook.z > .995) {
     c = eyeColor((vLook.xw - .5) * 2.4, alb, n, v);
   } else {
+  bool muzzle = vLook.z > .965;
+  if (muzzle) { sm = .12; ao = 1.; }
   // Fur is drawn in fine strands that run down from the crown of the head, a little wavy and in clumps. The sheet is read at a sharpness worked out here, because the angle jumps where a full turn ends.
   vec3 at = vLP * uGrain; float soft_ = (1. - me) * (1. - smoothstep(.55, .7, sm)), fur = (1. - me) * (1. - smoothstep(.18, .32, sm)), cloth = soft_ - fur; vec4 spots = texture2D(tGrain, vec2(at.x + at.z * .7, at.y * .5) * 2.4);
   float fuzz = spots.g - .5, clump = spots.r - .5, strand = textureLod(tGrain, vec2(at.y * 2.2 + clump * .16, atan(at.x, at.z + .0001) * .95493 + clump * .07), log2(length(fwidth(at)) * max(122. / (length(at.xz) + .02), 282.))).b - .5;
@@ -127,7 +141,8 @@ const BODY = `
   // Down into the shade at everybody's feet.
   c *= mix(vec3(.55, .56, .62), vec3(1.), smoothstep(.02, .53, vWP.y));
   // Fur, cloth and bright edges stay under the glow, or they lay a haze over whoever wears them. Gold and steel may still glint.
-  c = below(c + alb * vLook.x * 1.4) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
+  c = below(c + alb * (muzzle ? .13 : vLook.x * 1.4)) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
+  if (muzzle) c = smile((vLook.xw - .5) / .49, c);
   }
   c = mix(c, vec3(1.7), vHit * .92);`;
 
