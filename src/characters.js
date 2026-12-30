@@ -194,13 +194,13 @@ function mane(b, rows, o) {
 // A shallow dome, rolled under at the edge to meet the face. Only the cornea has
 // smoothness 1. Its spare glow and openness bytes hold the two coordinates of a
 // point on the lens, so mat-figure can paint round pupils even on the smallest cat.
-function eye(b, s, { iris, r = 0.1, gap = 0.155, y = 0.255, z = 0.324, crowd = false, turn = 22, squint = 0 }) {
+function eye(b, s, { iris, r = 0.1, gap = 0.155, y = 0.255, z = 0.313, crowd = false, turn = 22, squint = 0 }) {
   const a = s * turn * DEG, out = [sin(a), 0, cos(a)], side = [cos(a), 0, -sin(a)], mid = [s * gap, y, z], color = lin(iris);
   const disc = (u, v) => [sin(u * TAU) * v, cos(u * TAU) * v];
   b.fine = true;
   const rings = crowd ? [0, 0.72, 1.07, 1.15] : [0, 0.6, 0.94, 1.08, 1.15];
   b.join(skin(crowd ? 12 : 16, rings, (u, v) => {
-    const [x, y] = disc(u, v), d = 0.35 * v * v + (v > 1.1 ? 0.35 : 0);
+    const [x, y] = disc(u, v), d = 0.29 * v * v + (v > 1.1 ? 0.39 : 0);
     const p = add(add(mid, side, x * r * 0.945), out, -r * d);
     p[1] += r * (y * (1 - squint * max(0, y) * 0.37) + squint * s * x * 0.18);
     return p;
@@ -312,16 +312,71 @@ function tunic(b, { color, trim = GOLD, belt = 0x2a1f3d, stripe = null, wide = 1
 }
 // A cat's face in gold thread.
 const catSign = (b, r) => b.join(skin(8, 1, (u, v) => { const a = u * TAU, k = [0.62, 1.12, 1.02, 1, 0.92, 1, 1.02, 1.12][round(u * 8) % 8], up = round(u * 8) % 8 === 1 || round(u * 8) % 8 === 7 ? 1.75 : 1; return [sin(a) * 0.058 * k * v, 0.415 + cos(a) * 0.05 * k * up * v, r * 0.92 + 0.012 - 0.01 * abs(sin(a)) * v - 0.03 * max(0, cos(a)) * v]; }, plain(GOLD), { made: 'gold', flip: true }));
-function limb(b, { fur, paw, sleeve = null, trim = null, crowd, s = 1, out = 0, big = 1, bands = null }) {        // an arm, hanging from the shoulder. out: how much further from the middle, for round bellies
-  const F = lin(fur), W = lin(paw), K = sleeve && lin(sleeve), B = bands && lin(bands), rows = K && B ? [0, 0.16, 0.42, 0.425, 0.52, 0.53, 0.62, 0.63, 0.82, 0.94, 1] : K ? [0, 0.16, 0.55, 0.555, 0.8, 0.94, 1] : [0, 0.12, 0.36, 0.62, 0.82, 0.95, 1], n = crowd ? 6 : 9, end = B ? 0.423 : 0.553;
-  b.join(tube(n, rows, along([[s * (out * 0.35 - 0.085), 0.035, -0.012], [s * (out + 0.012), -0.03, 0], [s * (out + 0.028), -0.13, 0.025], [s * (out + 0.012), -0.245, 0.06]]), t => { const e = Math.sqrt(clamp(1 - ((t - 0.5) / 0.5) ** 6)); return (K && t < end ? 0.08 + t * 0.045 : mix(0.06, 0.092, soft(0.4, 0.85, t))) * max(e, 0.02) * big; }, (p, m, u, t) => K && t < end ? [mix3(mix3(K, lin(0x0d0820), 0.35), K, soft(-0.4, 0.5, m[1] + m[0] * s * 0.5)), mix(0.6, 1, soft(0, 0.2, t)), 'cloth'] : B && t > 0.525 && t < 0.625 ? [B, 0.8] : [mix3(F, W, soft(0.6, 0.85, t)), mix(0.62, 1, soft(0.5, 0.7, t))]));
-  if (!crowd) { b.fine = true; for (const i of [-1, 0, 1]) b.join(egg(5, 3, [s * 0.012 + i * 0.037, -0.258, 0.086 - abs(i) * 0.014], [0.028, 0.034, 0.03], (p, m) => [W, mix(0.5, 1, soft(-0.2, 0.7, m[2]))])); if (trim) b.join(tube(n, 2, t => [s * 0.026, -0.125 - t * 0.03, 0.02 + t * 0.008], () => 0.097, plain(trim), { made: 'gold' })); b.fine = false; }
+// Rounded fingers overlap the end of the paw. The soft pads face down at
+// rest and come towards the camera on a swing.
+function fingers(b, x, size, paw, pads) {
+  const rose = lin(0xd5788c), dark = mix3(paw, lin(BLACK), 0.58);
+  for (const i of [-1, 0, 1]) {
+    const dx = i * 0.06 * size, z = (0.127 - abs(i) * 0.021) * size;
+    const y = -0.253 + abs(i) * 0.005;
+    b.join(egg(pads ? 8 : 6, 3, [x + dx, y, z], [0.045 * size, 0.053 * size, 0.047 * size],
+      (p, n) => [mix3(dark, paw, soft(-0.48, 0.26, n[2])), 0.85 + 0.15 * n[2]]));
+    if (pads) b.join(skin(7, 1, (u, v) => [
+      x + dx + 0.024 * sin(u * TAU) * v, y - 0.056 + 0.014 * v,
+      z + 0.004 + 0.023 * cos(u * TAU) * v,
+    ], (p, n, u, v) => [mix3(rose, lin(0x712f54), v * 0.54), 1, 'hide', 0.26], { flip: true }));
+  }
+  if (!pads) return;
+  // A heart-shaped palm pad, proud of the fur at its centre.
+  b.join(skin(12, [0, 0.75, 1], (u, v) => {
+    const a = u * TAU, k = 0.94 + 0.12 * cos(3 * a);
+    return [x + 0.059 * sin(a) * v * k, -0.314 + 0.042 * v ** 4, 0.043 + 0.045 * cos(a) * v * k];
+  }, (p, n, u, v) => [mix3(rose, lin(0x642141), v ** 3 * 0.66), 1, 'hide', 0.23], { flip: true }));
 }
+
+// An arm, from shoulder to palm. The cats wear a dark stripe below the sleeve.
+function limb(b, { fur, paw, sleeve, trim, crowd, s, out = 0, big = 1, bands }) {
+  const F = lin(fur), W = lin(paw), K = sleeve && lin(sleeve), B = bands && lin(bands);
+  const A = K || F;
+  // Each section is y, x, z, radius and colour. The hand widens below the wrist.
+  const rings = [[0.052, -0.074, -0.012, 0, A], [-0.017, 0, -0.004, 0.078, A]];
+  if (K) {
+    const y = bands ? -0.103 : -0.146;
+    rings.push([y, 0.022, 0.022, 0.096, K], [y - 0.006, 0.022, 0.022, 0.074, F]);
+    if (B) rings.push([-0.133, 0.022, 0.028, 0.074, F], [-0.14, 0.022, 0.031, 0.077, B],
+      [-0.164, 0.019, 0.041, 0.081, B], [-0.17, 0.019, 0.043, 0.081, F]);
+  } else rings.push([-0.088, 0.024, 0.011, 0.083, F], [-0.152, 0.022, 0.028, 0.076, F]);
+  rings.push([-0.214, 0.015, 0.056, 0.103, W], [-0.267, 0.012, 0.059, 0.083, W], [-0.298, 0.012, 0.052, 0, W]);
+  const n = crowd ? 6 : 9;
+  b.join(skin(n, rings.length - 1, (u, v) => {
+    const [y, x, z, r] = rings[round(v * (rings.length - 1))];
+    return [s * (x + out * soft(0.07, -0.045, y)) + big * r * sin(u * TAU), y, z + big * r * cos(u * TAU)];
+  }, (p, m, u, v) => {
+    const c = rings[round(v * (rings.length - 1))][4], lit = soft(-0.43, 0.53, m[1] + m[0] * s * 0.5);
+    return [mix3(c, lin(BLACK), (1 - lit) * 0.34), mix(0.57, 1, soft(0.035, -0.17, p[1])), c === K ? 'cloth' : 'fur'];
+  }));
+  b.fine = true;
+  if (!crowd) fingers(b, s * (0.012 + out), big, W, !K);
+  if (trim) b.join(tube(n, 2, t => [s * 0.023, -0.118 - t * 0.034, 0.02 + t * 0.008],
+    t => 0.088 + 0.007 * sin(t * PI), (p, m, u, v) => [lin(v === 0.5 ? 0xffe583 : trim), 1], { made: 'gold' }));
+  b.fine = false;
+}
+
 function leg(b, { fur, paw, crowd }) {
-  const F = lin(fur), W = lin(paw), D = mix3(F, lin(BLACK), 0.4); solid(b, inEgg([0, -0.135, 0.04], [0.1, 0.075, 0.135], crowd ? 0.8 : 0.86));
-  b.join(tube(crowd ? 6 : 9, 2, t => [0, 0.05 - t * 0.17, -0.005 + t * 0.012], t => 0.092 - 0.01 * t, (p, m, u, t) => [mix3(F, W, soft(0.4, 1, t)), mix(0.45, 0.9, t)]));
-  b.join(egg(crowd ? 7 : 10, 4, [0, -0.135, 0.04], [0.1, 0.075, 0.135], (p, m) => [mix3(D, W, soft(-0.75, 0.1, m[1])), mix(0.4, 1, soft(-0.7, 0.2, m[1]))], { squash: p => [p[0], max(p[1], -0.193), p[2]] }));
-  if (!crowd) { b.fine = true; for (const i of [-1, 0, 1]) b.join(egg(5, 3, [i * 0.054, -0.15, 0.142 - abs(i) * 0.022], [0.03, 0.038, 0.036], (p, m) => [W, mix(0.5, 1, soft(-0.3, 0.6, m[1]))])); b.fine = false; }
+  const F = lin(fur), W = lin(paw), D = mix3(F, lin(BLACK), 0.4);
+  const center = [0, -0.131, 0.039], radius = [0.111, 0.079, 0.133];
+  solid(b, inEgg(center, radius, crowd ? 0.79 : 0.85));
+  b.join(tube(crowd ? 6 : 8, 2, t => [0, 0.05 - t * 0.17, -0.005 + t * 0.012],
+    t => 0.092 - 0.01 * t, (p, m, u, t) => [mix3(F, W, soft(0.4, 1, t)), mix(0.45, 0.9, t)]));
+  const flat = p => [p[0], max(p[1], -0.193), p[2]];
+  b.join(egg(crowd ? 7 : 9, 4, center, radius,
+    (p, m) => [mix3(D, W, soft(-0.73, 0.27, m[1])), mix(0.4, 1, soft(-0.7, 0.2, m[1]))], { squash: flat }));
+  if (!crowd) {
+    b.fine = true;
+    for (const i of [-1, 0, 1]) b.join(egg(5, 3, [i * 0.064, -0.148, 0.166 - abs(i) * 0.023], [0.045, 0.05, 0.048],
+      (p, m) => [mix3(W, lin(0x9483a7), 0.24 * max(0, m[1])), mix(0.58, 1, soft(-0.4, 0.44, m[1]))], { squash: flat }));
+    b.fine = false;
+  }
 }
 // Use the middle panel of the actual cloth for the embroidery. Its two free
 // bytes become coordinates from 0 to 1. Split the corners at the boundary
