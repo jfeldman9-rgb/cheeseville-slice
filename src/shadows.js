@@ -12,8 +12,8 @@ const TOWN = 1, MOVERS = 2;         // layers that only the shadow cameras look 
 const BLOBS = 240;                   // pools and feet together
 // Everyone's pool, in metres before he is scaled: how wide, how dark, how far it is drawn out behind him, and a tight dark core under those who need no wide one.
 const POOL = {
-  bella: { wide: 0.62, dark: 0.42, back: 0, core: 0.38 }, indy: { wide: 0.56, dark: 0.42, back: 0, core: 0.34 }, pom: { wide: 1.6, dark: 0.84, back: 0.55 },
-  grunt: { wide: 1.5, dark: 0.82, back: 0.55 }, zoomie: { wide: 1.4, dark: 0.8, back: 0.55 }, chonk: { wide: 1.38, dark: 0.82, back: 0.45 },
+  bella: { wide: 0.62, dark: 0.42, back: 0, core: 0.38 }, indy: { wide: 0.56, dark: 0.42, back: 0, core: 0.34 }, pom: { wide: 1.22, dark: 0.68, back: 0.43 },
+  grunt: { wide: 1.31, dark: 0.74, back: 0.51 }, zoomie: { wide: 1.24, dark: 0.72, back: 0.51 }, chonk: { wide: 1.24, dark: 0.73, back: 0.43 },
 };
 // How dark a paw's own spot is, and how much of his pool everyone gives up to those he stands among: enough that a horde in the Gate stands on stone, not in ink.
 const FOOT = 0.8, SHARE = 0.72;
@@ -73,10 +73,25 @@ export class Shadows {
   blobs(scene) {
     const q = new T.PlaneGeometry(2, 2), g = new T.InstancedBufferGeometry(), attr = w => { const a = new T.InstancedBufferAttribute(new Float32Array(BLOBS * w), w); a.setUsage(T.DynamicDrawUsage); return a; }; g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('spot', this.spots = attr(4)); g.setAttribute('kind', this.kinds = attr(2)); g.instanceCount = 0;
     // spot: x, z, how wide, how dark. kind: how far it is drawn out behind him, and how hard its edge is.
-    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: `attribute vec4 spot; attribute vec2 kind; varying vec4 vP;
+    const { tGlow, uBox, uLampK } = LIGHT;
+    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { tGlow, uBox, uLampK },
+      vertexShader: `attribute vec4 spot; attribute vec2 kind; varying vec4 vP;
+      uniform sampler2D tGlow; uniform vec4 uBox; uniform float uLampK;
       void main() {
-        vec2 back = spot.xy - cameraPosition.xz; back *= min(1., 1. / max(length(back), .001)); vec2 at = position.xy; at.y = at.y * (1. + kind.x * .5) + kind.x * .62; vP = vec4(position.xy, spot.w, kind.y);
-        gl_Position = projectionMatrix * viewMatrix * vec4(spot.x + (at.x * -back.y + at.y * back.x) * spot.z, kind.y > .5 ? .075 : .06, spot.y + (at.x * back.x + at.y * back.y) * spot.z, 1.);
+        vec2 back = spot.xy - cameraPosition.xz;
+        back = dot(back, back) > .0001 ? normalize(back) : vec2(0., -1.);
+        vec2 at = position.xy;
+        at.y = at.y * (1. + kind.x * .5) + kind.x * .62;
+        vec2 across = vec2(-back.y, back.x);
+        vec2 offset = across * at.x + back * at.y;
+        // A flame pushes only the broad penumbra away from itself. The
+        // hard contact at each toe stays fixed. One map read per corner.
+        vec3 lamp = texture2D(tGlow, (spot.xy - uBox.xy) * uBox.zw).rgb;
+        float warm = smoothstep(.11, .74, lamp.b) * uLampK * step(.01, kind.x);
+        offset -= (lamp.rg * 2. - 1.0039) * warm * .33;
+        vP = vec4(position.xy, spot.w * (1. - .39 * warm), kind.y);
+        vec2 p = spot.xy + offset * spot.z;
+        gl_Position = projectionMatrix * viewMatrix * vec4(p.x, kind.y > .5 ? .075 : .06, p.y, 1.);
       }`, fragmentShader: `varying vec4 vP;
       void main() { float d = min(1., length(vP.xy)), soft = 1. - d * d, hard = 1. - smoothstep(.45, 1., d); gl_FragColor = vec4(.009, .008, .034, mix(soft * soft * (3. - 2. * soft), hard, vP.w) * vP.z);
         #include <colorspace_fragment>

@@ -227,6 +227,16 @@ const BODY = `
     vec3 metal = mix(vec3(.68, .82, 1.), vec3(1., .84, .48), gold);
     glint += (.54 * windows * vec3(1., .75, .45) + .52 * softbox * metal)
       * (alb * .64 + .36) * (.28 + .72 * ao);
+    // Brushed steel. A dark line of roofs separates the silver sky from
+    // reflected windows. Keep some blue in the brightest part of the dome.
+    if (abs(255. * vLook.z - 168.) < .5) {
+      float seam = y + .085 * r.z + .06 * r.x;
+      float roof = smoothstep(.025, .16 + px, abs(seam + .095));
+      float strip = 1. - smoothstep(.015, .08 + px, abs(seam - .17));
+      c *= mix(vec3(.54, .51, .61), vec3(.61, .76, .94), skyline) * (.61 + .39 * roof);
+      glint *= mix(vec3(.52, .59, .68), vec3(.79, .86, .99), gold);
+      glint += vec3(.58, .83, 1.) * strip * (.15 + .21 * r.x * r.x) * ao;
+    }
   }
   // The edge decides whether somebody reads, and what he stands on decides which edge that is. on_: 1 on bright stone, 0 in the shade. On bright stone everybody is closed by a dark line, and the moon
   // only touches what faces it. In the shade the line turns bright, for dark heroes all the way round, and their black fur holds a little more of the sky, so that they are lighter than the ground there.
