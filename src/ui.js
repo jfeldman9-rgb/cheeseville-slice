@@ -182,7 +182,8 @@ export class UI {
     $('#track').innerHTML = Object.values(first).map(t => `<i class="eyes" style="left:${t / sim.dawnAt * 100}%"></i>`).join('') + '<i class="moon"></i>'; this.moon = $('#track .moon'); this.skyAt = this.moonAt = -1; this.eyes = Object.values(first).map((t, i) => ({ t, el: $('#track').children[i] }));
   }
   sky(sim) {
-    const f = Math.min(1, sim.time / sim.dawnAt), left = Math.max(0, Math.ceil(sim.dawnAt - sim.time)); const step = Math.round(f * 2000); if (step !== this.moonAt) { this.moonAt = step; this.moon.style.left = step / 20 + '%'; this.moon.style.transform = `translate(-50%,${-50 - Math.sin(f * Math.PI) * 20}%)`; }      // an eighth of a pixel at a time on a phone
+    const f = Math.min(1, sim.time / sim.dawnAt), left = Math.max(0, Math.ceil(sim.dawnAt - sim.time)), step = Math.round(f * 2000);
+    if (step !== this.moonAt) { this.moonAt = step; this.moon.style.left = step / 20 + '%'; this.moon.style.transform = `translate(-50%,${-50 - Math.sin(f * Math.PI) * 20}%)`; }      // an eighth of a pixel at a time on a phone
     if (left === this.skyAt) return; this.skyAt = left; $('#track').style.setProperty('--f', (f * 100).toFixed(1) + '%'); for (const { t, el } of this.eyes) el.classList.toggle('past', sim.time > t + 1);      // the light behind the moon, and waves already here
     const m = Math.floor(left / 60), s = String(left % 60).padStart(2, '0'), el = $('#sky'); $('#dawnIn').textContent = left ? `Dawn ${m}:${s}` : 'Dawn!';
     el.classList.toggle('light', left <= LAST_LIGHT); if (left % 10 === 0 || !left) el.setAttribute('aria-label', left ? `Dawn in ${m} minutes ${s} seconds` : 'Dawn');

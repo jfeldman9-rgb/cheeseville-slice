@@ -83,7 +83,7 @@ export class Radar {
   }
   read(sim, view) { const yaw = heading(view); return { range: RANGE, heading: yaw, pulse: this.pulse, blips: blips(sim, yaw) }; }
   draw(sim, view, audio) {
-    const g = this.g, m = this.mid, k = this.beat.since(audio, sim.time) / BEAT; this.pulse = k < 1 && !this.calm.matches ? k : null; if (k < this.was) this.beats++; this.was = k;
+    const g = this.g, m = this.mid, k = this.beat.since(audio, sim.time) / BEAT; this.pulse = k < 1 && !this.calm.matches ? k : null; if (k < this.was - 0.5) this.beats++; this.was = k;      // a whole beat has gone by, not a small change of tempo
     const state = this.read(sim, view), [daisy, great, ...others] = state.blips;
     const at = (x, y, turn = 0, size = 1) => { g.setTransform(1, 0, 0, 1, m + x, m + y); g.rotate(turn); g.scale(size, size); };
     at(0, 0); g.globalAlpha = 1; g.lineJoin = 'round'; g.clearRect(-m, -m, m * 2, m * 2); g.drawImage(this.face, -m, -m);
