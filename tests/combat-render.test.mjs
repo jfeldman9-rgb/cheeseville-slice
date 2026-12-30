@@ -198,3 +198,37 @@ test('the bark lights fur and paving together and lifts dust only when the wave 
   assert.equal(pulse[3], 0);
   shirt.dispose();
 });
+
+test('the rolling cheddar has a closed rind, inset holes in the tread and faces, and a cheaper shadow', async () => {
+  const { rideWheel, MoveFx, RIDE_R } = await import('../src/movefx.js');
+  const geo = rideWheel(), { position, normal } = geo.attributes;
+  const edges = new Map(), ix = geo.index.array;
+  for (let i = 0; i < ix.length; i += 3) {
+    const tri = [...ix.slice(i, i + 3)];
+    const [a, b, c] = tri.map(j => new T.Vector3().fromBufferAttribute(position, j));
+    const average = new T.Vector3();
+    tri.forEach((j, t) => {
+      average.add(new T.Vector3().fromBufferAttribute(normal, j));
+      const k = tri[(t + 1) % 3], key = Math.min(j, k) * position.count + Math.max(j, k);
+      edges.set(key, (edges.get(key) || 0) + (j < k ? 1 : -1));
+    });
+    assert.ok(b.sub(a).cross(c.sub(a)).normalize().dot(average.normalize()) > .35, 'outward face');
+  }
+  assert.ok([...edges.values()].every(n => n === 0), 'no open edges');
+  const mesh = new T.Mesh(geo);
+  function height(origin, direction) {
+    const ray = new T.Raycaster(new T.Vector3(...origin), new T.Vector3(...direction));
+    return 2 - ray.intersectObject(mesh)[0].distance;
+  }
+  for (const s of [-1, 1]) {
+    const face = (y, z) => height([2 * s, y, z], [-s, 0, 0]);
+    assert.ok(face(.215, .182) < face(0, 0) - .1);
+  }
+  const tread = (x, a) => height([x, 2 * Math.cos(a), 2 * Math.sin(a)], [0, -Math.cos(a), -Math.sin(a)]);
+  assert.ok(tread(.27, Math.PI / 6) < tread(.27, 0) - .06);
+  assert.ok(Math.abs(tread(0, 0) - RIDE_R) < 1e-6);
+  const move = new MoveFx(new T.Scene());
+  assert.ok(move.shape.corners / 3 < 1836);
+  assert.ok(move.dark.corners / 3 <= 240);
+  geo.dispose();
+});
