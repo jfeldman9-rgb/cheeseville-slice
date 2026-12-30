@@ -60,3 +60,8 @@ test('the ground stays inside its budget, and the paint finds what it looks for'
   // Gold shows where the court is lower than 2 cm, so its gaps must lie under that and its stones and brass well over it.
   const floor = W.turntable.floor.mesh.geometry.attributes, tops = [], gaps = []; for (let i = 0; i < floor.position.count; i++) if (floor.normal.getY(i) > 0.9 && floor.look.array[i * 4 + 3] > 250) { const y = floor.position.getY(i), dark = floor.color.getX(i) < 0.03; (dark ? gaps : tops).push(y); } assert.ok(Math.max(...gaps.filter(y => y < 0.05)) < 0.02); assert.ok(Math.min(...tops) > 0.05, `${Math.min(...tops)}`);
 });
+
+test('the game never waits for the ground: it starts on plain stone, and Safari before 27 cannot trip over a module that pauses', async () => {
+  for (const f of ['ground', 'court', 'mat-street']) assert.ok(!/^(?!.*\basync\b)(?!\/\/)\S.*\bawait\b/m.test(fs.readFileSync(file(`src/${f}.js`), 'utf8')), `${f}.js waits at its top level`);
+  const { PAVING } = await import('../src/mat-street.js'); new World(new T.Scene()); for (const k of ['tPlan', 'tShade', 'tFace']) assert.equal(PAVING[k].value.image.width, 1, `${k} before its pictures are there`); assert.equal(PAVING.tLamps.value.image.width, BOX.w);
+});

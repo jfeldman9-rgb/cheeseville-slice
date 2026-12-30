@@ -8,11 +8,11 @@ import { kerb, block } from './court.js';
 import { BOX } from './glow.js';
 import { LAMPS } from './config.js';
 
-// The pictures that tools/bake-gate.mjs draws. The game waits up to three seconds for them, so that nobody sees the street half dressed. On a slower line it starts on
-// plain stone, and each picture takes its place the moment it is there; only a uniform changes, so no shader is built for it. In Node there are no pictures.
-const picture = file => { const p = { image: null, use: null }; p.done = typeof Image === 'undefined' ? null : new Promise(ok => { const i = new Image(); i.onload = () => { p.image = i; p.use?.(i); ok(); }; i.onerror = () => ok(); i.src = new URL('../assets/' + file, import.meta.url).href; }); return p; };
+// The pictures that tools/bake-gate.mjs draws. The game does not wait for them: it starts on plain stone, and they take their places together once all three are there or
+// have failed, so nobody sees water without stones. Only uniforms change, so no shader is built for it. In Node there are no pictures.
+// Never `await` them out here: Safari before 27 can run a module that imports a waiting one too soon, and then there is no game at all.
+const picture = file => typeof Image === 'undefined' ? null : new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = new URL('../assets/' + file, import.meta.url).href; });
 const PICTURES = { tPlan: picture('bake/gate_plan.png'), tShade: picture('bake/gate_shade.png'), tFace: picture('env/ground/stone.png') };
-if (typeof Image !== 'undefined') await Promise.race([Promise.all(Object.values(PICTURES).map(p => p.done)), new Promise(f => setTimeout(f, 3000))]);
 const PLAIN = { tPlan: [[200, 119, 0, 255], { two: true }], tShade: [[255, 40, 0, 255], {}], tFace: [[128, 128, 128, 255], { repeat: true }] };
 // For every metre of the town, where the nearest lantern hangs: that is the one a puddle there mirrors.
 function lamps() {
@@ -20,16 +20,18 @@ function lamps() {
   for (let j = 0, i = 0; j < BOX.d; j++) for (let k = 0; k < BOX.w; k++, i += 4) { const x = BOX.x0 + k + 0.5, z = BOX.z0 + j + 0.5; let best = hung[0]; for (const l of hung) if (Math.hypot(l[0] - x, l[1] - z) < Math.hypot(best[0] - x, best[1] - z)) best = l; d.set(best, i); }
   const t = new T.DataTexture(d, BOX.w, BOX.d, T.RGBAFormat, T.FloatType); t.needsUpdate = true; return t;
 }
-// plain: what every pixel is if there is no picture. Two of the plan's channels are all that is read, so only those are sent to the graphics chip.
-function texture(image, plain, { repeat = false, two = false } = {}) {
-  const t = image ? new T.Texture(image) : new T.DataTexture(new Uint8Array(two ? plain.slice(0, 2) : plain), 1, 1); if (two) t.format = T.RGFormat;
+// plain: what every pixel is until there is a picture. Two of the plan's channels are all that is read, so only those are sent to the graphics chip.
+function texture(plain, { repeat = false, two = false } = {}) {
+  const t = new T.DataTexture(new Uint8Array(two ? plain.slice(0, 2) : plain), 1, 1); if (two) t.format = T.RGFormat;
   t.flipY = false; t.unpackAlignment = 1; t.wrapS = t.wrapT = repeat ? T.RepeatWrapping : T.ClampToEdgeWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
 }
+// Puts a picture into a plain texture. It stays the same texture, because view.memory() counts the ones it was given at the start.
+function dress(t, image) { t.dispose(); t.isDataTexture = false; t.image = image; t.needsUpdate = true; }
 const DRAINS = [[-2.09, 11.3], [2.09, 10.5], [-2.09, -12.3], [2.09, -9.7], [-12.86, 3.2], [-12.74, -4.4]];
 
 export class Ground {
   constructor(scene) {
-    this.textures = Object.entries(PICTURES).map(([k, p]) => { const [plain, how] = PLAIN[k], t = PAVING[k].value = texture(p.image, plain, how); if (!p.image) p.use = i => { PAVING[k].value = texture(i, plain, how); t.dispose(); }; return t; }); PAVING.tLamps.value = lamps();
+    this.textures = Object.keys(PICTURES).map(k => PAVING[k].value = texture(...PLAIN[k])); this.dressed = Promise.all(Object.values(PICTURES)).then(all => all.forEach((image, i) => image && dress(this.textures[i], image))); PAVING.tLamps.value = lamps();
     // The town, and the road that leads away from its gate.
     const g = new T.BufferGeometry(), pos = [], idx = []; for (const [x0, x1, z0, z1] of [[-18, 18, -18.9, 22.1], [-2.9, 2.9, -51, -18.9]]) { const n = pos.length / 3; pos.push(x0, 0, z0, x0, 0, z1, x1, 0, z1, x1, 0, z0); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); }
     g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(pos.map((v, i) => i % 3 === 1 ? 1 : 0), 3)); g.setIndex(idx);
