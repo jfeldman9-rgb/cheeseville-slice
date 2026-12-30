@@ -50,3 +50,46 @@ test('swipes reverse at the paw, keep a brief hot edge and leave the same space 
     });
   }
 });
+
+test('a crowd shares a contact glint and each fighter gets open rays in the team colour', () => {
+  const { sprites } = scene();
+  const hit = { ...at, type: 'hit', dmg: 1, by: 'bella' };
+  const rays = s => rows(s.pool).filter(r => r[14] < 0);
+  const flashes = s => rows(s.pool).filter(r => r[14] === 0 && r[7] < .09);
+  sprites.react({ ...hit, dmg: .5 });
+  assert.equal(rays(sprites).length, 0);
+  sprites.react(hit);
+  sprites.react({ ...hit, x: 2, by: 'indy' });
+  const [gold, teal] = rays(sprites);
+  assert.ok(gold[8] > gold[9] && gold[9] > gold[10]);
+  assert.ok(teal[8] < teal[9] && teal[8] < teal[10]);
+  assert.ok(gold[11] > teal[11]);
+  assert.ok(gold[7] < .2);
+  assert.equal(flashes(sprites).length, 1);
+  sprites.newNight();
+  sprites.react(hit);
+  assert.equal(flashes(sprites).length, 1, 'no stale hit on the first tick of a new night');
+  const calm = scene(.5).sprites;
+  calm.react(hit);
+  assert.equal(flashes(calm).length, 0);
+  assert.ok(rays(calm)[0][18] < gold[18]);
+  assert.ok(rows(calm.pool).length < rows(sprites.pool).length);
+});
+
+test('cats keep their face proportions when a hit and a landing coincide', async () => {
+  const { Troupe, poseOf } = await import('../src/actors.js');
+  const cats = new Troupe(new T.Scene(), 'zoomie');
+  function height(sq) {
+    cats.begin();
+    cats.push({ x: 0, z: 0, yaw: 0, sq, flash: 1 }, poseOf('idle', 0));
+    cats.end();
+    const i = (cats.first + cats.keys.length) * 16;
+    const root = cats.stage.data.slice(i, i + 12);
+    const scale = j => Math.hypot(root[j], root[j + 4], root[j + 8]);
+    assert.ok(Math.abs(scale(0) * scale(1) * scale(2) - 1) < 1e-5);
+    return scale(1);
+  }
+  assert.ok(height(.3) > .7);
+  assert.ok(height(.3) < height(.58) && height(.58) < .86);
+  for (const sq of [.9, 1, 1.12]) assert.ok(Math.abs(height(sq) - sq) < 1e-5);
+});

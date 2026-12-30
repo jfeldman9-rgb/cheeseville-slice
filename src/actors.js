@@ -153,11 +153,15 @@ export class Troupe {
   }
   // r: x y z yaw scale, optional pitch/roll/sq (squash)/bare (no helmet). pose: part -> [rx, ry, rz]
   // way, lean, long: which way a blow or a flight goes, how far he tips along it, and how much he stretches along it.
-  // flash: 0 to 1, turns him white. A pose that moves the whole body itself (pose.whole) takes the place of r's pitch and height.
+  // flash: 0 to 1, lights the edge of a fighter on contact. A pose that moves the whole body itself (pose.whole) takes the place of r's pitch and height.
   push(r, pose, tint = 0xffffff) {
     if (this.stood < this.cap) { const p = this.prints, i = this.stood++ * 4; p[i] = r.x; p[i + 1] = r.y || 0; p[i + 2] = r.z; p[i + 3] = r.scale || 1; }
     if (this.actor) return this.actor.push(r, pose, tint); if (this.n >= this.cap) return; const me = this.find(r.x, r.z); ACTS[this.name]?.(pose, ASKED, me.id); this.fade(me, pose);
-    const own = pose.whole?.[3] ? pose.whole : null, tip = own || !pose.tilt ? ZERO : pose.tilt, dash = own ? own[2] : 0, sq = r.sq || 1, k = r.scale || 1, long = r.long || 1, thin = 1 / sqrt(long), w = r.way || 0, { keys, stage } = this, first = this.first + this.n * this.step;
+    // Squash and landing can coincide on a cat. Ease the deepest part
+    // of the compression so its features survive hit-stop and rebound.
+    const press = this.eyes ? max(0, .88 - (r.sq || 1)) : 0;
+    const sq = press ? .88 - press / (1 + 6 * press) : r.sq || 1;
+    const own = pose.whole?.[3] ? pose.whole : null, tip = own || !pose.tilt ? ZERO : pose.tilt, dash = own ? own[2] : 0, k = r.scale || 1, long = r.long || 1, thin = 1 / sqrt(long), w = r.way || 0, { keys, stage } = this, first = this.first + this.n * this.step;
     q.setFromEuler(e.set(own ? own[0] : (r.pitch || 0) + tip[0], r.yaw - w + tip[1], (r.roll || 0) + tip[2], 'YXZ')); root.compose(v.set(0, 0, 0), q, s.set(k / sqrt(sq), k * sq, k / sqrt(sq)));
     q.setFromEuler(e.set(r.lean || 0, w, 0, 'YXZ')); root.premultiply(outer.compose(v.set(r.x + Math.sin(r.yaw) * dash, own ? own[1] : r.y || 0, r.z + Math.cos(r.yaw) * dash), q, s.set(thin, thin, long))); s.set(1, 1, 1);
     tone.set(tint); if (r.flash) tone.setRGB(1 + r.flash, 1 + r.flash, 1 + r.flash);

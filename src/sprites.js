@@ -40,7 +40,8 @@ export class Pool {
   }
 }
 // How a sprite lies: facing you, along the way it flies, flat on the ground, or tumbling until it lands. HOPS flies like ALONG, and skips once off the street.
-const FACE = 0, ALONG = 1, FLAT = 2, FALLS = 3, DRIP = 4, HOPS = 5;
+// RAYS faces the camera too, but uses its own coordinates for a sharp, hollow impact star.
+const RAYS = -1, FACE = 0, ALONG = 1, FLAT = 2, FALLS = 3, DRIP = 4, HOPS = 5;
 
 const VERT = `
 attribute vec4 a0, a1, a2, a3, a4, a5; uniform float uTime, uLampK, uReach[64]; uniform vec4 uBox; uniform sampler2D tGlow; uniform vec3 uFig, uFigMoon, uLamp;
@@ -58,7 +59,7 @@ void main() {
     else spin += t * (a3.w - 3.14) * 4.;
   }
   float n = a3.y, at = f * (n - 1.), i = floor(at), out_ = 1. - pow(1. - f, a5.x < .5 ? 6. : 2.), size = a2.w * mix(a5.x, a5.y, out_) * (n > 1.5 ? 1. : 1. - smoothstep(way > 2.5 ? .78 : .5, 1., f));
-  vec2 q = position.xy * uReach[int(a3.x + i + .5)]; vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); vec2 o;
+  vec2 q = position.xy * (way < 0. ? 1. : uReach[int(a3.x + i + .5)]); vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); vec2 o;
   bool along = way == 1. || way == 5. || way == 4. && !down;
   if (along) {                                                  // stretched by its own speed
     if (way == 1.) q.x *= .3; else if (way == 5.) q.x *= .46; float fast = length(v); vec2 d = normalize(vec2(dot(v, right), dot(v, up)) + 1e-4); o = (d * q.y * (1. + fast * (way == 1. ? .13 : way == 5. ? .19 : .06)) + vec2(d.y, -d.x) * q.x) * size;
@@ -75,17 +76,38 @@ void main() {
   vHot = air > .5 ? a4.z * mix(.38 + .62 * exp(-f * 5.), 1., step(1.9, air)) : 0.;
   vC = air > .5 ? vec4(a2.rgb, 1. - smoothstep(.55, 1., f)) : vec4(a2.rgb * mix(vec3(1.), uFig * .74 + uFigMoon * .62 + uLamp * min(lamp, 1.2) * .4 * (1. - body), night), a4.z * (1. - smoothstep(.6, 1., f) * .6));
   vK = vec4(air, a5.z, n > 1.5 ? 0. : smoothstep(.5, 1., f) * .5, air > .5 ? exp(-f * 4.) : night);
+  if (way < 0.) { vUv = vec4(q, f, 0.); vBody = -1.; }
 }`;
 const FRAG = `
 uniform sampler2D tSheet; varying vec4 vUv, vC, vK; varying vec2 vUnder; varying float vMix, vHot, vLand, vBody;
+// Four long points and four short points, set free of the centre as
+// they fly apart. Fold into an octant to draw them all in one sprite.
+float pointOfStar(vec2 p, float start, float end, float width, float px) {
+  float u = (p.x - start) / (end - start);
+  float d = width * min(u * 4., (1. - u) * 1.333) - p.y;
+  return smoothstep(-px, px, min(d, min(end - p.x, p.x - start)));
+}
 void main() {
   if (vLand < 0.) discard;
-  vec2 s = mix(texture2D(tSheet, vUv.xy).rg, texture2D(tSheet, vUv.zw).rg, vMix); float a = smoothstep(vK.z, vK.z + vK.y, s.r) * vC.a, cover = 1.; vec3 c;
-  // Heat runs through the colour's own family: deep orange, orange, yellow, and white only in the heart of something young.
-  if (vK.x > .5) { cover = vK.x - 1.; c = pow(vC.rgb + .004, vec3(mix(1.35, mix(.5, .2, vK.w), smoothstep(.12, .95, s.g)))) * vHot * (.34 + .66 * s.g * s.g); if (vK.x > 1.9) c = vC.rgb * vHot * (.5 + .75 * s.g) + smoothstep(.86, 1., s.g) * .5; }
-  else { c = vC.rgb * mix(mix(vec3(.74, .46, .27), vec3(.44, .38, .6), smoothstep(.4, .8, vK.w)), vec3(1.14, 1.12, 1.08), mix(smoothstep(.3, .82, s.g), s.g, smoothstep(.4, .8, vK.w))); c += (vC.rgb * .5 + .12) * smoothstep(.88, 1., s.g) * (1. - vK.w * .8);
-    // Rolling dust has a body: the moon on its shoulder, a dark heart, and a gold belly wherever a lantern or the glowing gap round the court lies under it.
-    if (vBody > .5) { float top = smoothstep(-.7, .8, vUnder.x + (s.g - .5) * .9); c *= mix(.42, 1.22, top) * mix(vec3(1.), vec3(.95, .74, .5), min(1., vUnder.y * 1.3)); c += vec3(1.1, .36, .02) * (vUnder.y * (1. - top) * (.08 + 1.2 * s.g * s.g)); } }
+  float a, cover = 1.; vec3 c;
+  if (vBody < -.5) {
+    vec2 p = abs(vUv.xy), q = vec2(max(p.x, p.y), min(p.x, p.y));
+    float px = clamp(fwidth(vUv.x) * .55, .004, .08);
+    float f = vUv.z, start = .055 + .43 * f;
+    float axial = pointOfStar(q, start, .98, .098, px);
+    float slant = pointOfStar(vec2(q.x + q.y, q.x - q.y) * .7071, start * .86, .72, .079, px);
+    float r = length(p), rim = 1. - smoothstep(.008, .033 + px, abs(r - start - .096));
+    a = max(max(axial, slant), .53 * rim * (1. - f)) * vC.a;
+    c = mix(vC.rgb, vec3(1.), .83 * (1. - smoothstep(start, start + .27, r))) * vHot;
+    cover = .62;
+  } else {
+    vec2 s = mix(texture2D(tSheet, vUv.xy).rg, texture2D(tSheet, vUv.zw).rg, vMix); a = smoothstep(vK.z, vK.z + vK.y, s.r) * vC.a;
+    // Heat runs through the colour's own family: deep orange, orange, yellow, and white only in the heart of something young.
+    if (vK.x > .5) { cover = vK.x - 1.; c = pow(vC.rgb + .004, vec3(mix(1.35, mix(.5, .2, vK.w), smoothstep(.12, .95, s.g)))) * vHot * (.34 + .66 * s.g * s.g); if (vK.x > 1.9) c = vC.rgb * vHot * (.5 + .75 * s.g) + smoothstep(.86, 1., s.g) * .5; }
+    else { c = vC.rgb * mix(mix(vec3(.74, .46, .27), vec3(.44, .38, .6), smoothstep(.4, .8, vK.w)), vec3(1.14, 1.12, 1.08), mix(smoothstep(.3, .82, s.g), s.g, smoothstep(.4, .8, vK.w))); c += (vC.rgb * .5 + .12) * smoothstep(.88, 1., s.g) * (1. - vK.w * .8);
+      // Rolling dust has a body: the moon on its shoulder, a dark heart, and a gold belly wherever a lantern or the glowing gap round the court lies under it.
+      if (vBody > .5) { float top = smoothstep(-.7, .8, vUnder.x + (s.g - .5) * .9); c *= mix(.42, 1.22, top) * mix(vec3(1.), vec3(.95, .74, .5), min(1., vUnder.y * 1.3)); c += vec3(1.1, .36, .02) * (vUnder.y * (1. - top) * (.08 + 1.2 * s.g * s.g)); } }
+  }
   gl_FragColor = vec4(c, 1.);
   #include <colorspace_fragment>
   gl_FragColor = vec4(gl_FragColor.rgb * a, a * cover);
@@ -94,6 +116,7 @@ void main() {
 // How each kind of bit moves and looks. light: 0 is paint, above 1 is light, and what is over 1 is how much of the street behind it it hides.
 // [book, lies, gravity, drag, light, glow or cover, grows from, to, soft edge, how much the night tints it, size]
 const KIND = {
+  rays: ['glint', RAYS, 0, 1.2, 1.6, 2.9, 0.45, 1.14, 0, 0, 1],
   puff: ['puff', FACE, -0.5, 3, 0, 0.62, 0.9, 1.5, 0.55, 1, 1.2], crumb: ['crumb', FALLS, 17, 0, 0, 1, 1, 1, 0.3, 0.3, 1], drop: ['drop', DRIP, 17, 0, 0, 1, 1, 0.8, 0.3, 0.2, 0.85], tuft: ['tuft', FALLS, 9, 0, 0, 1, 1, 1, 0.3, 0.9, 1.2],
   star: ['star', FACE, 2.4, 1.6, 1.95, 1.15, 0.7, 1.15, 0.2, 0, 0.95], spark: ['glint', FACE, 1.6, 2.2, 1.3, 2.4, 1.25, 0.7, 0.35, 0, 1.1], note: ['glint', FACE, 1, 1, 1.3, 2, 1, 1, 0.3, 0, 1],
   // Big rolling dust that hangs and folds, lit from where the light really is. Chips of paving. Sparks where metal grinds on metal.
@@ -138,10 +161,18 @@ export class Sprites {
   many(n) { return ceil(n * this.rich * (0.5 + 0.5 * this.share) * (this.view.calm < 1 ? 0.5 : 1)); }
 
   // ---------- what a blow is made of ----------
-  // A star of white light for six frames (not for those who asked for less motion), a burst of fire, sparks the way the blow went, embers that hang in the air.
+  // A single bright pin at contact. Eight coloured points separate from it
+  // and follow the blow. Only the heavy impacts also kick up a fireball.
   blow(x, y, z, dx, dz, color, k, { sparks = 8, embers = 4, flare = true, burst = true } = {}) {
-    if (flare && this.view.calm === 1) this.add('flare', x, y, z, 0, 0, 0, 0.1, 0xfff2d0, 0.95 * k, { angle: between(-0.3, 0.3) }); if (burst) this.add('burst', x, y, z, dx * 1.4, 0.2, dz * 1.4, 0.26, color, 0.92 * k); this.add('halo', x + dx * 0.3 * k, y, z + dz * 0.3 * k, 0, 0, 0, 0.16, color, 0.95 * k);
-    this.sparks(x, y, z, dx, dz, color, sparks, k); this.embers(x, y, z, color, embers, k, dx, dz);
+    const bright = this.view.calm === 1;
+    if (flare && bright) this.add('flare', x, y, z, 0, 0, 0, .076, 0xfff2d0, .45 * k, { angle: between(-.3, .3) });
+    if (burst) {
+      this.add('rays', x, y, z, dx * 1.2, .25, dz * 1.2, .195, color, .91 * k, { angle: between(-.56, .56), k: bright ? 1 : .45 });
+      if (k > 1.3) this.add('burst', x, y, z, dx * 1.6, .15, dz * 1.6, .22, color, .49 * k, { k: .64 });
+    }
+    this.add('halo', x + dx * .3 * k, y, z + dz * .3 * k, 0, 0, 0, .145, color, .8 * k, { k: bright ? .85 : .42 });
+    this.sparks(x, y, z, dx, dz, color, sparks, k);
+    this.embers(x, y, z, color, embers, k, dx, dz);
   }
   sparks(x, y, z, dx, dz, color, n, k = 1, { spread = 0.75, v = 11, up = 3.4 } = {}) {
     const a = dx || dz ? atan2(dx, dz) : null; n = this.many(n);
@@ -217,7 +248,7 @@ export class Sprites {
     for (let i = n; i < this.shining; i++) this.pool.off(this.eyeAt + i); this.shining = n;
   }
   quality(step) { this.share = step.sprites; for (const r of this.rings) r.i = 0; }
-  newNight() { this.pool.clear(); this.time = this.until = 0; this.starred = this.shining = 0; }
+  newNight() { this.pool.clear(); this.hitAt = undefined; this.time = this.until = 0; this.starred = this.shining = 0; }
   restore() {}
   bytes() { return SHEET * SHEET * 2 * 1.33; }
 }
@@ -234,9 +265,22 @@ function dots() { const d = new Uint8Array(64 * 64 * 2); for (let y = 0; y < 64;
 // What each adds to the crumbs, drops and dust that react.js already throws. s is the Sprites, e the event.
 const PLAY = {
   hit(s, e) {
-    // When several cats take the same blow, the first gets the whole flash and the others a smaller one, or together they would white out the street.
-    const crowd = s.hitAt === s.time ? 0.62 : 1; s.hitAt = s.time; const third = e.by === 'bella' && e.dmg >= 2; const [color, k] = BLOW[e.by] || BLOW.trap, dx = e.dx || 0, dz = e.dz || 0, x = e.x - dx * 0.42, z = e.z - dz * 0.42; if (e.dmg < 1) { s.sparks(x, 0.85, z, dx, dz, TEAM[color], 2, 0.5); return; }
-    s.blow(x, 0.95, z, dx, dz, TEAM[color], k * crowd, { sparks: e.by === 'pom' ? 3 : 7, embers: 3, flare: e.by !== 'pom' && crowd === 1 && !third, burst: !third }); if (k > 0.9) { s.splash(e.x + dx * 0.25, 0.85, e.z + dz * 0.25, 0.72 * k); s.smoke(e.x + dx * 0.5, 0.35, e.z + dz * 0.5, 2, TEAM.dust, 0.34, { dx: dx * 1.6, dz: dz * 1.6, k: 0.7 }); }
+    // One pin flash for the whole group. Glancing hits just shed sparks.
+    const [color, k] = BLOW[e.by] || BLOW.trap, dx = e.dx || 0, dz = e.dz || 0;
+    const x = e.x - dx * .42, z = e.z - dz * .42;
+    if (e.dmg < 1) { s.sparks(x, .85, z, dx, dz, TEAM[color], 2, .5); return; }
+    const first = s.hitAt !== s.time, crown = e.by === 'bella' && e.dmg >= 2;
+    s.hitAt = s.time;
+    s.blow(x, .86, z, dx, dz, TEAM[color], k * (first ? 1 : .7), {
+      sparks: e.by === 'pom' || !first ? 3 : 7, embers: first ? 3 : 1,
+      flare: e.by !== 'pom' && first && !crown, burst: !crown,
+    });
+    // Cheese drops are already flying from the impact. Keep their splash
+    // around the feet and leave space for the expression on the cat.
+    if (k > .9 && !crown) {
+      s.splash(e.x + dx * .38, .34, e.z + dz * .38, .45 * k, TEAM.cheese, .32);
+      if (first) s.smoke(e.x + dx * .5, .22, e.z + dz * .5, 2, TEAM.dust, .31, { dx: dx * 1.6, dz: dz * 1.6, k: .63 });
+    }
   },
   strike(s, e) {
     if (!e.n) return; const x = e.x + e.dx * 0.35, z = e.z + e.dz * 0.35; if (!e.third) { s.shock(x, z, 1.35, TEAM.gold, 0.28, 0.9); s.skip(x, z, e.dx, e.dz, 5, TEAM.gold, 0.8); return; }
