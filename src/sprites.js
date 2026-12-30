@@ -234,7 +234,7 @@ export class Sprites {
 
   react(e) { const f = PLAY[e.type]; if (f) f(this, e); }
   frame(dt, sim) {
-    const { view, u } = this; this.time += dt; u.uTime.value = this.time; if (sim && dt > 0) { this.rolling(dt, sim); this.wheels(dt, sim); this.glints(dt, sim); this.grinding(dt); } this.clear_(); view.fx?.traps(sim); this.dizzy(); this.shine(); this.mesh.visible = this.until > this.time || this.stars > 0 || this.shining > 0;
+    const { view, u } = this; this.time += dt; u.uTime.value = this.time; if (sim && dt > 0) { this.rolling(dt, sim); this.wheels(dt, sim); this.glints(dt, sim); this.grinding(dt); } this.clear_(); view.fx?.warnings(sim?.cats); view.fx?.traps(sim); this.dizzy(); this.shine(); this.mesh.visible = this.until > this.time || this.stars > 0 || this.shining > 0;
     if (this.until < this.time && this.time > 600) this.newNight();          // the clock starts again, or the chip would run out of digits
   }
   // While the court goes round: sparks at its cogs, dust from all round its gap, embers that rise out of it. fx.js knows how fast it turns.
@@ -307,6 +307,7 @@ function dots() { const d = new Uint8Array(64 * 64 * 2); for (let y = 0; y < 64;
 // ---------- the night's events ----------
 // What each adds to the crumbs, drops and dust that react.js already throws. s is the Sprites, e the event.
 const PLAY = {
+  warn(s, e) { s.view.fx?.watchWarning(e); },
   hit(s, e) {
     // One pin flash for the whole group. Glancing hits just shed sparks.
     const [color, k] = BLOW[e.by] || BLOW.trap, dx = e.dx || 0, dz = e.dz || 0;
@@ -370,7 +371,16 @@ const PLAY = {
   land(s, e) { if (e.soft) return; const k = e.cat === 'chonk' ? 1.7 : 1; s.splash(e.x, 0.5, e.z, 1.15 * k, TEAM.cheese, 0.46); s.shock(e.x, e.z, 1.5 * k, 0xffd98a, 0.32, 0.7); s.smoke(e.x, 0.2, e.z, 3, TEAM.dust, 0.34 * k, { v: 2, r: 0.4 }); if (k > 1) s.crack(e.x, e.z, 2.2, TEAM.fire); },
   helmet(s, e) { s.blow(e.x, 1.35, e.z, 0, 0, TEAM.steel, 0.95, { sparks: 9, embers: 2 }); },
   ouch(s, e) { s.blow(e.x, 0.95, e.z, e.dx, e.dz, TEAM.foe, 1.05, { sparks: 9, embers: 4 }); s.shock(e.x, e.z, 1.5, TEAM.foe, 0.3); },
-  smash(s, e) { s.view.fx?.pulse(e.x, .58, e.z, TEAM.foe, 3.8, 1.82, .32); s.crack(e.x, e.z, 3.1, TEAM.foe, 1.3); s.add('burst', e.x, 0.6, e.z, 0, 0, 0, 0.36, 0xc4004a, 2.1, { k: 1.25 }); s.add('burst', e.x, 0.7, e.z, 0, 0, 0, 0.2, TEAM.foe, 1, { k: 1.3 }); s.shock(e.x, e.z, 3.5, TEAM.foe, 0.5); s.shock(e.x, e.z, 2.1, 0xffc6da, 0.34, 0.8, 0.06); s.sparks(e.x, 0.3, e.z, 0, 0, TEAM.foe, 14, 1.2, { v: 9, up: 6 }); s.smoke(e.x, 0.3, e.z, 7, TEAM.dust, 0.6, { v: 1.2, up: 1.8, r: 0.7, life: 1.1 }); s.embers(e.x, 0.4, e.z, TEAM.foe, 8, 1.4); },
+  smash(s, e) {
+    s.view.fx?.pulse(e.x, .58, e.z, TEAM.foe, 3.8, 1.82, .32);
+    s.crack(e.x, e.z, 3.1, TEAM.foe, 1.3);
+    s.add('burst', e.x, .37, e.z, 0, 0, 0, .29, 0xc4004a, 1.43, { k: .95 });
+    s.add('rays', e.x, .61, e.z, 0, 0, 0, .24, TEAM.foe, 1.55, { k: s.view.calm < 1 ? .49 : 1.05 });
+    s.shock(e.x, e.z, 2.21, 0xff92b5, .36, .75, .044);
+    s.sparks(e.x, .28, e.z, 0, 0, TEAM.foe, 13, 1.2, { v: 9, up: 5.4 });
+    s.smoke(e.x, .23, e.z, 5, TEAM.dust, .52, { v: 1.6, up: 1.5, r: .76, life: .95 });
+    s.embers(e.x, .4, e.z, TEAM.foe, 8, 1.4);
+  },
   swipe(s, e) { s.sparks(e.x + e.dx * 0.8, 0.85, e.z + e.dz * 0.8, e.dx, e.dz, TEAM.foe, 5, 0.7, { v: 8 }); },
   shot(s, e) { s.blow(e.x, 1.15, e.z, e.dx, e.dz, TEAM.fire, 1.5, { sparks: 12, embers: 8 }); s.smoke(e.x + e.dx * 0.4, 1.1, e.z + e.dz * 0.4, 5, 0xe4d2c8, 0.42, { dx: e.dx * 3.4, dz: e.dz * 3.4, life: 0.9 }); s.shock(e.x - e.dx, e.z - e.dz, 1.7, TEAM.fire, 0.34, 0.8); },
   net(s, e) {

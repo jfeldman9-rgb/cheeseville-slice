@@ -166,6 +166,17 @@ void main() {
     k = max(stroke, wake * .39 + ember * .33) * edge * fade;
     hot = stroke * smoothstep(.14, .76, u) * (1. - smoothstep(.31, .76, f));
     cover = .72;
+  } else if (kind < 1.5 && vSeed < -3.5) {
+    // Chonk's shield drives short broken shock fronts across the floor.
+    float sector = abs(fract(u * 12. + .5) - .5);
+    float px = clamp(fwidth(w) * .6, .015, .13);
+    float face = .51 + .39 * (1. - smoothstep(.0, .33, sector));
+    float fang = band(w - face, .067, px);
+    float root = band(w - .21, .032, px);
+    float spark = (1. - smoothstep(.04, .11, sector)) * smoothstep(.32, .9, w);
+    k = max(.73 * root, max(fang, spark)) * (1. - smoothstep(.43, .91, f));
+    hot = max(.72 * fang, spark) * (1. - f);
+    cover = .71;
   } else if (kind < 1.5 && vSeed < -2.5) {
     // Two bending crests. Only the outer banks lift into sheets of mist.
     float side = abs(2. * u - 1.), px = clamp(.58 * fwidth(w), .012, .145);
@@ -377,7 +388,7 @@ export class Trails {
         this.ribbon(PATH, 0, 0, 0, 1.12, face, random(), 0xffe08a, 3.1, side * .42, .052, .89, 1);
       }
     } else if (e.type === 'laugh') { this.wall(e.x, e.z, 0, PI, 4.4, GOLD, { h: 0.9, life: 0.6, thick: 1.6 }); this.wall(e.x, e.z, 0, PI, 3.2, 0xfff0c0, { h: 0.5, life: 0.5, wait: 0.08 }); }
-    else if (e.type === 'smash') this.wall(e.x, e.z, 0, PI, 3.3, FOE, { h: 0.7, life: 0.45, thick: 1.3 });
+    else if (e.type === 'smash') this.wall(e.x, e.z, 0, PI, 3.15, FOE, { h: .56, life: .43, thick: 1.21, stamp: -4 });
     else if (e.type === 'net') this.wall(e.x, e.z, 0, PI, 3, TEAL, { h: 0.5, life: 0.4, thick: 1 }); else if (e.type === 'turned') { this.wall(0, 0, 0, PI, 8.6, GOLD, { h: 0.7, life: 0.7, thick: 2.2 }); this.wall(0, 0, 0, PI, 7.9, 0xffe2a8, { h: 1.25, life: 0.5, thick: 0.9, glow: 3.4, wait: 0.04 }); }
     else if (e.type === 'shot') this.wall(e.x - e.dx * 0.4, e.z - e.dz * 0.4, atan2(e.dx, e.dz), 0.7, 2.8, WARM, { h: 0.9, y: 0.6, life: 0.3, thick: 1.1 });
   }

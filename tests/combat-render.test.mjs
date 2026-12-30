@@ -294,3 +294,43 @@ test('the mozzarella weave has opposing strands, a double tie and a brief shower
     assert.equal(trails.pool.many, 0);
   }
 });
+
+test('a warning follows the actual wind-up and vanishes when interrupted without disturbing walls or reused slots', () => {
+  const { fx, sprites } = scene(), cat = { id: 6, attack: .6, x: 1, z: 2 };
+  function warn() {
+    const i = fx.mark('warn', cat.x, cat.z, 1.5, 0xffffff, .6);
+    sprites.react({ type: 'warn', id: cat.id, r: 1.5, t: .6, x: cat.x, z: cat.z });
+    return i;
+  }
+  const slot = warn(), marks = fx.marks.geo.userData.places.a0;
+  function frame(dt) {
+    fx.update(dt, 0);
+    sprites.frame(dt, { cats: [cat], shots: [], items: [], bella: {} });
+    fx.marks.gather();
+  }
+  frame(.1);
+  cat.x += .3; cat.attack = .12;
+  frame(.4);
+  const light = fx.impact.k;
+  assert.ok(Math.abs(marks.getX(slot) - cat.x) < 1e-6);
+  assert.ok(Math.abs(marks.getW(slot) - (.5 - .48)) < 1e-6);
+  frame(.26);
+  assert.equal(fx.marks.many, 1, 'the game paused the attack');
+  assert.equal(fx.impact.k, light);
+  cat.attack = 0;
+  frame(.016);
+  assert.equal(fx.marks.many, 0);
+  cat.smash = .61;
+  warn();
+  frame(.2);
+  assert.equal(fx.marks.many, 1, 'the wall keeps its own timer');
+  frame(.42);
+  assert.equal(fx.marks.many, 0);
+  cat.smash = 0;
+  warn();
+  for (let i = 0; i < fx.marks.n; i++) fx.mark('ring', i, 0, 1, 0xffffff, .3);
+  frame(.05);
+  assert.equal(fx.marks.many, fx.marks.n, 'a new mark is independent of its predecessor');
+  fx.clear();
+  assert.equal(fx.windups.size, 0);
+});

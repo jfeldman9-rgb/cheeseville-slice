@@ -54,10 +54,26 @@ void main() {
     float R = .15 + .82 * e, wide = .02 * (1. - f) + .005, grain = texture2D(tGrain, vec2(turn * 5., r * .45 - f * .5)).b, back = r < R ? pow(max(0., 1. - (R - r) / .38), 2.) : 0.;
     lay(c * .75, back * smoothstep(.32, .7, grain) * .6 * (1. - f)); lay(mix(c, vec3(1., .97, .9), .5 * (1. - f)) * (1. + 1.1 * exp(-f * 7.)), bar(r, R, wide, px + .012) * (1. - f) * (1. + f)); o *= vC.a * min(1., 1.6 - 1.6 * f);
   } else if (kind < 1.5) {                                      // solid edge, dark rims, a fill that arrives exactly when the blow does. It brightens once and never flickers
-    float late = smoothstep(.78, .86, f), beat = smoothstep(.76, .95, f), way = r * .93, stripes = smoothstep(.42, .5, abs(fract((vP.x + vP.y) * 3.2 - uTime * .9) - .5) * 1.4); vec3 hot = mix(c, vec3(1., .82, .9), beat * .75) * (1.25 + 1.1 * beat);
-    float in_ = 1. - smoothstep(.93 - px, .93, r); lay(ink, in_ * .3); lay(c * .8, in_ * (.1 + .1 * stripes)); float full = (1. - smoothstep(f * .93 - px, f * .93, r)); lay(c * (1.05 + .35 * beat), full * (.26 + .34 * pow(min(1., r / max(f * .93, .05)), 3.) + .22 * late)); lay(hot, bar(r, f * .93, .013, px) * .9 * step(r, .93));
-    lay(ink, bar(r, .96, .085, px) * .8); lay(hot, bar(r, .965, .038, px)); lay(vec3(1., .86, .92) * (1.05 + beat), bar(r, .965, .011, px) * .9);
-    float notch = abs(fract(turn * 8. + .5) - .5) / 8. * 6.283 * r; lay(hot, (1. - smoothstep(.014, .014 + px, notch)) * step(.84, r) * step(r, .93));
+    // A continuous magenta boundary, with twelve clock marks inside.
+    // Both sides of the dial fill from six o'clock, so the near edge
+    // shows the countdown even when the attacker covers the far half.
+    float beat = smoothstep(.73, .95, f), front = f * .93;
+    float in_ = 1. - smoothstep(.93 - px, .93, r);
+    float full = 1. - smoothstep(front - px, front, r);
+    float dash = abs(fract(turn * 12. + .5) - .5);
+    float swept = 1. - smoothstep(f - .009, f + .009, 2. * abs(turn));
+    float index_ = 1. - smoothstep(.035, .067 + px * 1.6, dash);
+    vec3 hot = mix(c, vec3(1., .71, .84), beat * .66) * (1.35 + .89 * beat);
+    lay(ink, in_ * .34);
+    lay(c, in_ * (.08 + .12 * r));
+    float power = pow(min(1., r / max(front, .05)), 3.);
+    lay(c * (1.1 + .32 * beat), full * (.23 + .38 * power + .18 * beat));
+    lay(hot, bar(r, front, .016, px) * .9 * step(r, .93));
+    lay(ink, bar(r, .919, .111, px) * .77);
+    lay(c * 1.32, bar(r, .959, .043, px));
+    lay(hot, bar(r, .964, .015, px) * (.44 + .56 * swept));
+    lay(mix(c, vec3(1., .68, .8), swept) * 1.54, index_ * bar(r, .871, .051, px));
+    lay(vec3(2., 1.31, 1.76), bar(r, .826, .012, px) * swept);
   } else if (kind < 2.5) {
     float R = ${BARK_WAVE.shader}, side = (${BARK_HALF.toFixed(3)} - abs(th)) * r;
     float on = smoothstep(0., px, side) * step(r, R), near = r / max(R, .05), gone = 1. - f * f;
@@ -130,6 +146,8 @@ export class Effects {
     this.scene = scene; this.renderer = renderer; this.time = 0; this.u = { value: 0 }; this.lights = []; this.flashes = []; this.calm = 1; this.sprites = this.trails = null;       // those two sign in themselves
     const uniforms = { uTime: this.u, uBox: LIGHT.uBox, tGrain: LIGHT.tGrain };
     // a0: x y z born   a1: radius, -, -, life   a2: colour, strength   a3: kind, angle, and for a trap how far it has grown back and how far it has closed
+    this.windups = new Map();
+    this.lastWarning = -1;
     this.marks = pool(MARKS, band(), 4, scene, 7, () => this.time); this.marks.n = MARKS - KEPT; this.kept = {}; this.places = new Map(); this.markUntil = 0;
     const mm = this.markMesh = new T.Mesh(this.marks.geo, new T.ShaderMaterial({ name: 'ground marks', vertexShader: MARK_V, fragmentShader: MARK_F, uniforms, transparent: true, premultipliedAlpha: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true })); mm.name = 'effect marks'; mm.frustumCulled = false; mm.renderOrder = 2; scene.add(mm);
     // The cheese map: how high the cheese lies on every spot in town, and how much of it is mozzarella.
@@ -161,7 +179,39 @@ export class Effects {
     // A swipe through the air is a ribbon. Bella's own come from trails.js by themselves; theirs are always magenta.
     if (kind === 'arc') { if (r < 2) this.trails?.arc(x, z, r, y > 0.75 ? TEAM.foe : TEAM.teal, life, angle, a < 0 ? -1 : 1, y); return -1; }
     if (kind === 'warn') color = TEAM.foe; if (kind === 'bark') { color = TEAM.teal; r = BARK_REACH; life = BARK_WAVE.life; y = .16; }
-    const i = this.marks.next(); this.lay(i, x, y, z, this.time, r, life, color, a, MARK[kind], angle, kind === 'crack' ? random() : 0, 0); this.markUntil = max(this.markUntil, this.time + life); return i;
+    const i = this.marks.next();
+    this.windups.delete(i);
+    if (kind === 'warn') this.lastWarning = i;
+    this.lay(i, x, y, z, this.time, r, life, color, a, MARK[kind], angle, kind === 'crack' ? random() : 0, 0);
+    this.markUntil = max(this.markUntil, this.time + life);
+    return i;
+  }
+  // react.js draws the ring first. The original event still has the id
+  // that lets the ring follow a paused, moved or interrupted attacker.
+  watchWarning(e) {
+    if (this.lastWarning >= 0 && e.id != null) this.windups.set(this.lastWarning, { id: e.id, life: e.t, r: e.r });
+    this.lastWarning = -1;
+  }
+  warnings(cats) {
+    if (!cats || !this.windups.size) return;
+    for (const [i, alarm] of this.windups) {
+      const cat = cats.find(c => c.id === alarm.id);
+      if (!(cat?.attack > 0)) {
+        // A wall has its own fixed countdown. Leave that mark in place.
+        if (!(cat?.smash > 0)) this.marks.off(i);
+        this.windups.delete(i);
+        continue;
+      }
+      const left = min(alarm.life, cat.attack), done = 1 - left / alarm.life;
+      this.lay(i, cat.x, .17, cat.z, this.time - alarm.life + left, alarm.r, alarm.life, TEAM.foe, 1, MARK.warn, 0, 0, 0);
+      this.markUntil = max(this.markUntil, this.time + left);
+      this.markMesh.visible = true;
+      // A warning throws light up onto the attacker, peaking just before
+      // contact. A stronger reflection from a hit takes priority.
+      const face = cat.face || 0, offset = alarm.r * .58;
+      this.pulse(cat.x + offset * sin(face), .29, cat.z + offset * cos(face),
+        TEAM.foe, alarm.r + .63, .31 + 1.19 * done * done, .092);
+    }
   }
   // h and w: two more sizes, for the marks that stand up.
   lay(i, x, y, z, born, r, life, color, a, kind, angle, p, q, h = 0, w = 0) { C.set(color); this.marks.put(i, x, y, z, born, r, h, w, life, C.r, C.g, C.b, a, kind, angle, p, q); }
@@ -277,5 +327,5 @@ export class Effects {
     this.reflectImpact(dt);
     let on = this.markUntil > this.time; for (const k in this.kept) on ||= this.kept[k]; this.markMesh.visible = on; this.stampAll();
   }
-  clear() { this.dripped.clear(); this.marks.clear(); this.markUntil = 0; this.lights.length = this.flashes.length = 0; this.impact.k = 0; this.reflectImpact(0); this.kept = {}; this.places.clear(); this.fused = {}; Object.assign(this.hot, { heat: 0, want: 0, until: 0, kick: 0, spin: 0, grind: 0 }); this.gold.k = 0; this.front.t = 9; this.angleWas = undefined; this.glowing(0); }
+  clear() { this.windups.clear(); this.lastWarning = -1; this.dripped.clear(); this.marks.clear(); this.markUntil = 0; this.lights.length = this.flashes.length = 0; this.impact.k = 0; this.reflectImpact(0); this.kept = {}; this.places.clear(); this.fused = {}; Object.assign(this.hot, { heat: 0, want: 0, until: 0, kick: 0, spin: 0, grind: 0 }); this.gold.k = 0; this.front.t = 9; this.angleWas = undefined; this.glowing(0); }
 }
