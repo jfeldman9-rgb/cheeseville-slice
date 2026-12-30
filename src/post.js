@@ -6,10 +6,13 @@
 //   noaa    the same without the 4x smoothing; the last pass smooths edges itself. For chips that find 4x slow.
 //   direct  straight to the canvas, with the tone curve inside every material. No glow. The fallback when HDR is missing.
 import * as T from 'three';
-import { GRADES } from './sky.js';
+import { EXPOSURE } from './sky.js';
+import { LIGHT } from './light.js';
+import { SIZE as LUT, HOURS } from '../assets/lut/grades.js';
 
 const { min, max, ceil, round } = Math;
-export const GLOW_FROM = 1.2, LEVELS = 4, LUT = 32;
+export const GLOW_FROM = 1.2, LEVELS = 4;
+export { LUT };
 
 // Khronos PBR Neutral: colours up to about 0.76 come through as painted, brighter ones roll off and pale toward white.
 const CURVE = `
@@ -52,21 +55,16 @@ ${smooth ? `  // Smooth edges along their own direction. Compared after folding,
 }
 void main() {
   vec3 c = scene() + texture(tGlow, vUv).rgb * uGlow; vec2 d = (vUv - .5) * uAspect;
-  c = toneCurve(c * uExposure * (1. - uEdge * smoothstep(.12, .62, dot(d, d))));
+  // The corners fall away into cool shade, warm light first.
+  c = toneCurve(c * uExposure * (1. - uEdge * vec3(1.08, 1., .84) * smoothstep(.1, .62, dot(d, d))));
   c = mix(pow(max(c, 0.), vec3(.41666)) * 1.055 - .055, c * 12.92, vec3(lessThanEqual(c, vec3(.0031308))));
   c = texture(tGrade, c * ${((LUT - 1) / LUT).toFixed(5)} + ${(0.5 / LUT).toFixed(5)}).rgb;
   // A grain of noise, half a step of the screen's own scale, so night skies don't band.
   float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)) + uTime)); o = vec4(c + (n - .5) / 255., 1.);
 }`;
 
-// One hour's grade: shadows lean one way, highlights another. In and out are what the screen shows, 0 to 1.
-const mixed = (a, b, k) => a + (b - a) * k;
-export function grade(g, r, gr, b, out = []) {
-  const l = r * 0.2126 + gr * 0.7152 + b * 0.0722, dark = (1 - min(1, l / 0.45)) ** 1.5, light = max(0, (l - 0.4) / 0.6) ** 1.2, s = mixed(g.color[0], g.color[1], min(1, l * 1.4)), c = [r, gr, b];
-  for (let i = 0; i < 3; i++) { let v = l + (c[i] - l) * s; v = v + g.shadows[i] * dark * (0.25 + l) + g.lights[i] * light; v = mixed(v, v * v * (3 - 2 * v), g.contrast); out[i] = min(1, max(0, v)); }
-  return out;
-}
-function table(g) { const t = new Float32Array(LUT ** 3 * 3), o = []; let i = 0; for (let b = 0; b < LUT; b++) for (let r2 = 0; r2 < LUT; r2++) for (let r = 0; r < LUT; r++) { grade(g, r / (LUT - 1), r2 / (LUT - 1), b / (LUT - 1), o); t[i++] = o[0] * 255; t[i++] = o[1] * 255; t[i++] = o[2] * 255; } return t; }
+// Unpack one hour's table. Every number is stored as its distance from its left neighbour, or at the start of a row from the row above.
+export function table(text) { const s = atob(text), t = new Uint8Array(s.length), row = LUT * 3; for (let i = 0; i < t.length; i++) t[i] = s.charCodeAt(i) + (i % row >= 3 ? t[i - 3] : i >= row ? t[i - row] : 0); return t; }
 
 // Can this browser draw into the slim HDR format, and with 4x smoothing? Asked once, with a real framebuffer.
 function canDraw(gl, format, samples) {
@@ -100,9 +98,9 @@ export class Post {
     this.glow = Array.from({ length: LEVELS }, () => new T.WebGLRenderTarget(4, 4, slim));
     const pass = (frag, uniforms, o = {}) => new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERT, fragmentShader: frag, uniforms: { tFrom: { value: null }, uTexel: { value: new T.Vector2() }, ...uniforms }, depthTest: false, depthWrite: false, ...o });
     this.hot = pass(HOT, {}); this.down = pass(DOWN, {}); this.up = pass(UP, { uK: { value: 0.8 } }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor });
-    // The grade is a 32-step cube of colours. The hours are baked once and mixed on the processor, and only when the hour moves.
-    this.tables = Object.fromEntries(Object.entries(GRADES).map(([k, g]) => [k, table(g)])); this.cube = new T.Data3DTexture(new Uint8Array(LUT ** 3 * 4).fill(255), LUT, LUT, LUT); this.cube.minFilter = this.cube.magFilter = T.LinearFilter; this.cube.unpackAlignment = 1; this.hourWas = '';
-    this.last = pass(LAST(!this.samples), { tGlow: { value: this.glow[0].texture }, tGrade: { value: this.cube }, uExposure: { value: 1 }, uGlow: { value: 1 }, uEdge: { value: 0.3 }, uTime: { value: 0 }, uAspect: { value: new T.Vector2(1, 1) } });
+    // The grade is a 32-step cube of colours, one for each hour, made by tools/make-lut.mjs. They are mixed on the processor, and only when the hour moves.
+    this.tables = Object.fromEntries(Object.entries(HOURS).map(([k, text]) => [k, table(text)])); this.cube = new T.Data3DTexture(new Uint8Array(LUT ** 3 * 4).fill(255), LUT, LUT, LUT); this.cube.minFilter = this.cube.magFilter = T.LinearFilter; this.cube.unpackAlignment = 1; this.hourWas = '';
+    this.last = pass(LAST(!this.samples), { tGlow: { value: this.glow[0].texture }, tGrade: { value: this.cube }, uExposure: { value: 1 }, uGlow: { value: 1 }, uEdge: { value: 0.4 }, uTime: { value: 0 }, uAspect: { value: new T.Vector2(1, 1) } });
     const tri = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.scene = new T.Scene(); this.mesh = new T.Mesh(tri, this.last); this.mesh.frustumCulled = false; this.scene.add(this.mesh); this.scene.matrixWorldAutoUpdate = false; this.cam = new T.Camera(); this.setHour({ deep: 1 });
   }
@@ -119,12 +117,13 @@ export class Post {
     this.w = w; this.h = h; if (this.path === 'direct') return;
     this.picture.setSize(w, h); this.glow.forEach((t, i) => t.setSize(max(1, ceil(w / (4 << i))), max(1, ceil(h / (4 << i))))); this.last.uniforms.uAspect.value.set(min(1, w / h) * 1.05, min(1, h / w) * 1.05);
   }
-  // hour: weights for dusk, deep, midnight and dawn. Only rebuilt once an hour has moved by a hundredth.
+  // hour: weights for dusk, deep, midnight and dawn. Only rebuilt once an hour has moved by a hundredth. While the morning sweeps over the town it is
+  // still Midnight by the clock, so the light says how far the day has come, and the grade follows it.
   setHour(hour) {
-    if (this.path === 'direct') return; const names = Object.keys(this.tables).filter(n => hour[n] > 0.001), key = names.map(n => n + round(hour[n] * 100)).join(); if (key === this.hourWas) return; this.hourWas = key;
-    const d = this.cube.image.data, w = names.map(n => hour[n]), t = names.map(n => this.tables[n]); let e = 0; names.forEach((n, i) => { e += w[i] * GRADES[n].exposure; });
-    for (let i = 0, j = 0; i < d.length; i += 4, j += 3) for (let c = 0; c < 3; c++) { let v = 0; for (let k = 0; k < t.length; k++) v += t[k][j + c] * w[k]; d[i + c] = v + 0.5; }
-    this.cube.needsUpdate = true; this.last.uniforms.uExposure.value = e;
+    if (this.path === 'direct') return; const day = min(1, LIGHT.uDay.value / 0.3), share = n => (hour[n] || 0) * (1 - day) + (n === 'dawn' ? day : 0), names = Object.keys(this.tables).filter(n => share(n) > 0.004), key = names.map(n => n + round(share(n) * 100)).join(); if (key === this.hourWas) return; this.hourWas = key;
+    const d = this.cube.image.data, w = names.map(share), t = names.map(n => this.tables[n]); let e = 0, all = 0; names.forEach((n, i) => { e += w[i] * EXPOSURE[n]; all += w[i]; });
+    for (let i = 0, j = 0; i < d.length; i += 4, j += 3) for (let c = 0; c < 3; c++) { let v = 0; for (let k = 0; k < t.length; k++) v += t[k][j + c] * w[k]; d[i + c] = v / all + 0.5; }
+    this.cube.needsUpdate = true; this.last.uniforms.uExposure.value = e / all;
   }
   // Where the scene goes. Shaders are built for the picture they draw into, so this must also be set before they are warmed up.
   get target() { return this.path === 'direct' ? null : this.picture; }
