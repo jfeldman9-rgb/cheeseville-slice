@@ -7,12 +7,12 @@ import * as T from 'three';
 
 const { PI, sin, cos, min, max, abs, hypot, round, ceil } = Math, TAU = PI * 2, lerp = (a, b, k) => a + (b - a) * k;
 
-export const SKIN = { plain: 0, wall: 10, block: 12, plaster: 14, post: 16, beam: 18, roof: 20, soil: 22, leaf: 24, rind: 26, cloth: 28, flag: 30 };
+export const SKIN = { plain: 0, wall: 10, block: 12, plaster: 14, post: 16, beam: 18, roof: 20, soil: 22, leaf: 24, rind: 26, cloth: 28, flag: 30, wild: 32 };
 // name: [skin, metal, smoothness]
 const MADE = {
   plain: [0, 0, 0], wall: [SKIN.wall, 0, 0.3], block: [SKIN.block, 0, 0.34], plaster: [SKIN.plaster, 0, 0.06], post: [SKIN.post, 0, 0.26], beam: [SKIN.beam, 0, 0.26], roof: [SKIN.roof, 0, 0.4], soil: [SKIN.soil, 0, 0.1],
-  leaf: [SKIN.leaf, 0, 0.14], rind: [SKIN.rind, 0, 0.44], cloth: [SKIN.cloth, 0, 0.16], flag: [SKIN.flag, 0, 0.32],
-  iron: [0, 0.7, 0.55], gilt: [0, 0, 0.5], gold: [0, 1, 0.76], brass: [0, 1, 0.72], wax: [38, 0, 0.9], glass: [255, 0, 0.9],
+  leaf: [SKIN.leaf, 0, 0.14], rind: [SKIN.rind, 0, 0.44], cheese: [0, 0, 0.5], cloth: [SKIN.cloth, 0, 0.16], flag: [SKIN.flag, 0, 0.32], wild: [SKIN.wild, 0, 0.05],
+  iron: [0, 0.7, 0.55], gilt: [0, 0, 0.5], gold: [0, 1, 0.66], brass: [0, 1, 0.72], wax: [38, 0, 0.9], glass: [255, 0, 0.9],
 };
 // The colours of the kit, as they look in Deep Night.
 export const INK = { stone: 0x8f79ab, pale: 0xb3a0c4, deep: 0x66548a, warm: 0xa58a9c, oak: 0x6b3f2e, dark: 0x4a2a2c, plank: 0x8a5636, iron: 0x2b1a40, gold: 0xf8a220, brass: 0xd08a24, teal: 0x15808f, cream: 0xe9d9c8, red: 0xa8283c, soil: 0x2e1f2c, clay: 0xb8602c };
@@ -145,7 +145,8 @@ export class Kit {
     });
   }
   // A window with frame, crossbars, sill and lintel. shut: which shutters it has, [left, right]. box: a flower box under it.
-  window(x, y, w, h, { frame = INK.oak, shutters = INK.teal, shut = [1, 1], box = false, stone = false, wide = w * 0.5, plain = false } = {}) {
+  window(x, y, w, h, { frame = INK.oak, shutters = INK.teal, shut = [1, 1], box = false, stone = false, wide = w * 0.5, plain = false, z = 0 } = {}) {
+    if (z) return this.at(0, 0, z, 0, () => this.window(x, y, w, h, { frame, shutters, shut, box, stone, wide, plain }));
     this.fine(() => {
       this.pane(x, y, w, h); this.of('post', frame); const t = plain ? 0.08 : 0.1;
       for (const s of [-1, 1]) this.block(x + s * (w / 2 + t / 2 - 0.01), y, 0.055, t, h + t, 0.11, { c: 0.018, faces: 'lrf' }); this.of('beam', frame); this.block(x, y + h / 2 + t / 2 - 0.01, 0.055, w + t * 1.4, t, 0.11, { c: 0.018, faces: 'udf' });
@@ -163,7 +164,7 @@ export class Kit {
   }
   // An arched plank door in a stone frame, with iron straps, a step and a small tiled hood. y is the ground.
   door(x, w, h, { color = 0x7c3b2a, hood = true, tone = 0.4 } = {}) {
-    const a = w / 2, rise = 0.17, lift = u => rise * (1 - (u / a) ** 2);
+    if (!this.b.fine) return this.fine(() => this.door(x, w, h, { color, hood, tone })); const a = w / 2, rise = 0.17, lift = u => rise * (1 - (u / a) ** 2);
     this.fine(() => { this.of('post'); for (let i = 0; i < 5; i++) { const u0 = -a + w * i / 5 + 0.006, u1 = -a + w * (i + 1) / 5 - 0.006; this.vary(color, 0.12).cut([[x + u0, 0.12], [x + u1, 0.12], [x + u1, h + lift(u1)], [x + u0, h + lift(u0)]], 0, 0.07, { c: 0.012, rim: (_, [nx]) => abs(nx) > 0.5 }); }
       this.of('iron', INK.iron); for (const f of [0.26, 0.76]) this.block(x - w * 0.06, h * f + 0.06, 0.08, w * 0.8, 0.06, 0.03, { c: 0.01, faces: 'rudf' }); this.of('gold', INK.gold).turn(x + w * 0.3, h * 0.5, 0.1, [[0, -0.05], [0.045, -0.03], [0.055, 0], [0.045, 0.03], [0, 0.05]], 6); });
     this.of('block'); for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const l = i % 2 ? 0.17 : 0.25; this.vary(i % 2 ? INK.stone : INK.pale, 0.06).block(x + s * (a + l / 2 - 0.02), 0.12 + (i + 0.5) * h / 4, 0.06, l, h / 4 - 0.014, 0.16, { c: 0.024, faces: 'lruf' }); }
@@ -179,13 +180,13 @@ export class Kit {
   cutSide(x, pts, w) { return this.at(x, 0, 0, PI / 2, () => this.cut(pts.map(([y, z]) => [-z, y]), -w / 2, w, { c: min(0.02, w * 0.3), back: true })); }
   // Dressed stones up a corner, long and short by turns. (x, z): the corner, sx, sz: which way is out.
   quoins(x, z, sx, sz, y0, y1, { long = 0.52, short = 0.32, h = 0.3, c = 0.03, proud = 0.045 } = {}) {
-    const n = max(1, round((y1 - y0) / h)), hh = (y1 - y0) / n; this.of('block');
+    const n = max(1, round((y1 - y0) / h)), hh = (y1 - y0) / n; this.of('block'); if (!this.b.fine) return this.fine(() => this.quoins(x, z, sx, sz, y0, y1, { long, short, h, c, proud }));
     for (let i = 0; i < n; i++) { const w = i % 2 ? short : long, d = i % 2 ? long : short, e = proud + this.r(-0.008, 0.008); this.vary(i % 2 ? INK.stone : INK.pale, 0.09).block(x + sx * (e - w / 2), y0 + (i + 0.5) * hh, z + sz * (e - d / 2), w, hh - 0.018, d, { c, faces: 'ud' + (sx > 0 ? 'r' : 'l') + (sz > 0 ? 'f' : 'b') }); }
     return this;
   }
   // A row of coping stones from (x0, z0) to (x1, z1), w wide and th thick, their undersides at y. No two are quite alike.
-  coping(x0, z0, x1, z1, y, { w = 0.46, th = 0.17, len = 0.64, c = 0.045, colors = [INK.pale, INK.stone, INK.warm] } = {}) {
-    const l = hypot(x1 - x0, z1 - z0), n = max(1, round(l / len)), a = Math.atan2(-(z1 - z0), x1 - x0); this.of('block');
+  coping(x0, z0, x1, z1, y, { w = 0.46, th = 0.17, len = 0.64, c = 0.045, colors = [INK.pale, 0xa594b8, 0xab98a8] } = {}) {
+    const l = hypot(x1 - x0, z1 - z0), n = max(1, round(l / len)), a = Math.atan2(-(z1 - z0), x1 - x0); this.of('block'); if (!this.b.fine) return this.fine(() => this.coping(x0, z0, x1, z1, y, { w, th, len, c, colors }));
     const cuts = [0]; for (let i = 1; i < n; i++) cuts.push((i + this.r(-0.2, 0.2)) * l / n); cuts.push(l);
     this.at(x0, y, z0, a, () => { for (let i = 0; i < n; i++) { const s = cuts[i + 1] - cuts[i]; this.vary(colors[(this.r() * colors.length) | 0], 0.1).block((cuts[i] + cuts[i + 1]) / 2, th / 2 + this.r(-0.014, 0.014), this.r(-0.018, 0.018), s - 0.022, th, w + this.r(-0.03, 0.02), { c, faces: 'lrubf', ry: this.r(-0.012, 0.012), rz: this.r(-0.012, 0.012), low: 0.72 }); } }); return this;
   }
@@ -199,14 +200,14 @@ export class Kit {
   pier(x, z, w, h, top = 'ball') {
     this.of('block'); this.vary(INK.stone, 0.06).block(x, 0.11, z, w + 0.16, 0.22, w + 0.16, { c: 0.045, faces: 'lrubf', foot: 0.6 }); this.vary(INK.pale, 0.05).block(x, 0.22 + (h - 0.22) / 2, z, w, h - 0.22, w, { c: 0.04, faces: 'lrbf' });
     this.vary(INK.pale, 0.05).block(x, h + 0.05, z, w + 0.12, 0.1, w + 0.12, { c: 0.03, faces: 'lrdbf' }); this.vary(INK.pale, 0.05).block(x, h + 0.16, z, w + 0.22, 0.13, w + 0.22, { c: 0.05, faces: 'lrubf' });
-    if (top === 'ball') this.of('gold', INK.gold).turn(x, h + 0.2, z, [[0.1, 0], [0.07, 0.05], [0.13, 0.1], [0.165, 0.2], [0.13, 0.3], [0.05, 0.35], [0, 0.4]], 8);
+    if (top === 'ball') { this.of('block', INK.pale).turn(x, h + 0.21, z, [[0.15, 0], [0.09, 0.05], [0.09, 0.08]], 8); this.of('brass', 0xe09a2c).turn(x, h + 0.27, z, [[0.07, 0], [0.145, 0.07], [0.165, 0.15], [0.13, 0.24], [0.04, 0.29], [0, 0.35]], 8, { hard: 0.4 }); }
     if (top === 'cheese') { this.of('rind', INK.gold).turn(x, h + 0.22, z, [[0.2, 0], [0.24, 0.05], [0.24, 0.2], [0.2, 0.25], [0, 0.26]], 10); this.of('wax', 0xb3202f).turn(x, h + 0.22, z, [[0.246, 0.08], [0.246, 0.17]], 10); }
     return this;
   }
   // A cask: staves that bulge, three hoops, a lid sunk in the rim.
   barrel(x, y, z, r, h, { color = INK.plank, hoop = 'gilt', lid = null, lying = false } = {}) {
-    const go = () => { this.of('post', color).turn(0, 0, 0, [[r * 0.8, 0], [r * 0.95, h * 0.22], [r, h * 0.5], [r * 0.95, h * 0.78], [r * 0.8, h]], 12, { foot: 0.7 }); this.paint(color, 0.7).turn(0, 0, 0, [[r * 0.8, h], [r * 0.72, h], [r * 0.7, h - 0.05]], 12, { hard: 2 }); this.paint(lid ?? color, 0.9).turn(0, 0, 0, [[r * 0.71, h - 0.05], [0, h - 0.045]], 12);
-      this.of(hoop === 'iron' ? 'iron' : hoop, hoop === 'iron' ? INK.iron : INK.gold); for (const [f, k] of [[0.1, 0.875], [0.5, 1], [0.9, 0.875]]) this.turn(0, 0, 0, [[r * k + 0.012, h * f - 0.045], [r * k + 0.028, h * f - 0.03], [r * k + 0.028, h * f + 0.03], [r * k + 0.012, h * f + 0.045]], 12, { hard: 2 }); };
+    const go = () => { this.of('post', color).turn(0, 0, 0, [[r * 0.8, 0], [r * 0.95, h * 0.22], [r, h * 0.5], [r * 0.95, h * 0.78], [r * 0.8, h]], 12, { foot: 0.7 }); this.fine(() => this.paint(color, 0.7).turn(0, 0, 0, [[r * 0.8, h], [r * 0.72, h], [r * 0.7, h - 0.05]], 12, { hard: 2 })); this.paint(lid ?? color, 0.9).turn(0, 0, 0, [[r * 0.71, h - 0.05], [0, h - 0.045]], 12);
+      this.of(hoop === 'iron' ? 'iron' : hoop, hoop === 'iron' ? INK.iron : INK.gold); this.fine(() => { for (const [f, k] of [[0.1, 0.875], [0.5, 1], [0.9, 0.875]]) this.turn(0, 0, 0, [[r * k + 0.026, h * f - 0.04], [r * k + 0.026, h * f + 0.04], [r * k - 0.01, h * f + 0.045]], 12, { hard: 2 }); }); };
     return lying ? this.at(x, y + r, z, lying === true ? 0 : lying, () => this.at(0, 0, -h / 2, 0, go, PI / 2)) : this.at(x, y, z, this.r(0, 6), go);
   }
   // A crate: boards inside a heavier frame, with a cross-brace on the sides you see.
@@ -227,18 +228,18 @@ export class Kit {
     const at = x + out * 0.35, iron = () => this.of('iron', INK.iron);
     if (out) {                          // a scrolled arm on a wall plate
       this.at(x, 0, z, out > 0 ? 0 : PI, () => {
-        iron().block(0.03, y + 0.36, 0, 0.05, 0.62, 0.15, { c: 0.015, faces: 'rudbf' }); this.of('gold', INK.gold).block(0.06, y + 0.6, 0, 0.03, 0.09, 0.09, { c: 0.015, faces: 'rudbf', rx: PI / 4 }); iron();
+        iron().block(0.03, y + 0.36, 0, 0.05, 0.62, 0.15, { c: 0.015, faces: 'rudbf' }); this.fine(() => this.of('gold', INK.gold).block(0.06, y + 0.6, 0, 0.03, 0.09, 0.09, { c: 0.015, faces: 'rudbf', rx: PI / 4 })); iron();
         this.pipe([[0.04, y + 0.62, 0], [0.2, y + 0.68, 0], [0.38, y + 0.62, 0], [0.43, y + 0.53, 0], [0.36, y + 0.49, 0]], [0.028, 0.028, 0.024, 0.02, 0.014], 5); this.pipe([[0.04, y + 0.2, 0], [0.12, y + 0.32, 0], [0.24, y + 0.5, 0], [0.26, y + 0.64, 0]], 0.018, 4);
       });
     } else {
-      iron().turn(x, 0, z, [[0.24, 0], [0.24, 0.07], [0.19, 0.11], [0.17, 0.26], [0.11, 0.34], [0.12, 0.4], [0.065, 0.48]], 8, { flat: true, low: 0.9, foot: 0.6 }); iron().turn(x, 0, z, [[0.06, 0.48], [0.05, y - 0.62]], 6); this.of('gold', INK.gold).turn(x, 0, z, [[0.055, 0.86], [0.095, 0.9], [0.095, 0.94], [0.055, 0.98]], 7, { hard: 2 });
+      iron().turn(x, 0, z, [[0.24, 0], [0.24, 0.07], [0.19, 0.11], [0.17, 0.26], [0.11, 0.34], [0.12, 0.4], [0.065, 0.48]], 8, { flat: true, low: 0.9, foot: 0.6 }); iron().turn(x, 0, z, [[0.06, 0.48], [0.05, y - 0.62]], 6); this.fine(() => this.of('gold', INK.gold).turn(x, 0, z, [[0.055, 0.86], [0.1, 0.9], [0.1, 0.94], [0.055, 0.98]], 6, { hard: 2 }));
       // A collar under the lamp and four leaves that hold it.
-      this.turn(x, y - 0.62, z, [[0.05, 0], [0.09, 0.035], [0.06, 0.08], [0.05, 0.14]], 7); iron(); for (let i = 0; i < 4; i++) { const a = i * PI / 2 + PI / 4, s = sin(a), c = cos(a); this.pipe([[x + s * 0.04, y - 0.52, z + c * 0.04], [x + s * 0.17, y - 0.44, z + c * 0.17], [x + s * 0.2, y - 0.33, z + c * 0.2], [x + s * 0.13, y - 0.27, z + c * 0.13]], [0.022, 0.02, 0.018, 0.01], 4); }
+      this.fine(() => { this.turn(x, y - 0.62, z, [[0.05, 0], [0.095, 0.035], [0.05, 0.12]], 6); iron(); for (let i = 0; i < 4; i++) { const a = i * PI / 2 + PI / 4, s = sin(a), c = cos(a); this.pipe([[x + s * 0.04, y - 0.52, z + c * 0.04], [x + s * 0.17, y - 0.44, z + c * 0.17], [x + s * 0.2, y - 0.33, z + c * 0.2], [x + s * 0.13, y - 0.27, z + c * 0.13]], [0.024, 0.022, 0.018, 0.01], 3); } });
     }
     // The cage: a dish, six bars, a hipped lid in two steps and a gold finial.
-    iron().turn(at, y, z, [[0.03, -0.36], [0.1, -0.3], [0.2, -0.24], [0.2, -0.2], [0.15, -0.2]], 6, { flat: true, low: 1, high: 1.2 }); for (let i = 0; i < 6; i++) { const a = i * PI / 3, s = sin(a), c = cos(a); this.pipe([[at + s * 0.165, y - 0.21, z + c * 0.165], [at + s * 0.222, y + 0.22, z + c * 0.222]], 0.016, 3); }
-    this.turn(at, y, z, [[0.24, 0.2], [0.33, 0.215], [0.33, 0.25], [0.2, 0.37], [0.13, 0.42], [0.13, 0.46], [0.05, 0.54]], 6, { flat: true, low: 0.9, high: 1.25 }); this.of('gold', INK.gold).turn(at, y + 0.53, z, [[0.045, 0], [0.065, 0.045], [0.04, 0.09], [0.018, 0.12], [0, 0.2]], 6);
-    this.fine(() => { for (let i = 0; i < 6; i++) { const a = i * PI / 3; this.of('gold', INK.gold).block(at + sin(a) * 0.325, y + 0.235, z + cos(a) * 0.325, 0.05, 0.05, 0.05, { c: 0, faces: 'lrubf', ry: a }); } });
+    iron().turn(at, y, z, [[0.03, -0.36], [0.1, -0.3], [0.2, -0.24], [0.2, -0.2], [0.15, -0.2]], 6, { flat: true, low: 1, high: 1.2 }); this.fine(() => { for (let i = 0; i < 6; i++) { const a = i * PI / 3, s = sin(a), c = cos(a); this.pipe([[at + s * 0.165, y - 0.21, z + c * 0.165], [at + s * 0.222, y + 0.22, z + c * 0.222]], 0.017, 3); } });
+    this.turn(at, y, z, [[0.24, 0.2], [0.33, 0.215], [0.33, 0.25], [0.2, 0.37], [0.13, 0.42], [0.13, 0.46], [0.05, 0.54]], 6, { flat: true, low: 0.9, high: 1.25 }); 
+    this.fine(() => { this.of('gold', INK.gold).turn(at, y + 0.53, z, [[0.045, 0], [0.068, 0.05], [0.02, 0.11], [0, 0.2]], 6); for (let i = 0; i < 6; i++) { const a = i * PI / 3; this.of('gold', INK.gold).block(at + sin(a) * 0.325, y + 0.235, z + cos(a) * 0.325, 0.05, 0.05, 0.05, { c: 0, faces: 'lrubf', ry: a }); } });
     return this;
   }
 }

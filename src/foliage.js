@@ -38,14 +38,15 @@ const HEART = tone(0xffd257), core = (k, c) => { k.c.setRGB(...c); k.smooth = 60
 
 // A round bush at (x, y, z), r wide and h times as high. ramp: its greens. flowers: how many, in which colours. head: big round flower heads instead of single blossoms.
 export function bush(k, x, y, z, r, { h = 0.86, ramp = 'box', flowers = 9, colors = [0xfff1f6, 0xffc53d], head = 0, size = 1, full = 1 } = {}) {
-  k.of('leaf'); const n = Math.round((58 + 78 * r * r) * full / size ** 1.6), C = colors.map(tone);
+  k.of('leaf'); const n = Math.round((92 + 150 * r * r) * full / size ** 1.6), C = colors.map(tone);
   // The dark heart of it. This is what throws the shadow; the leaves are too thin to.
-  core(k, shade(ramp, 0.05)); k.turn(x, y, z, [[r * 0.6, -r * 0.1], [r * 0.82, r * h * 0.34], [r * 0.62, r * h * 0.7], [0, r * h * 0.84]], 8, { open: 0.55, foot: 0.25 });
+  core(k, shade(ramp, 0.3, 0.8)); k.turn(x, y, z, [[r * 0.62, -r * 0.1], [r * 0.86, r * h * 0.3], [r * 0.7, r * h * 0.68], [r * 0.36, r * h * 0.87], [0, r * h * 0.92]], 9, { open: 0.8, foot: 0.3, hard: 0.1, low: 0.5, high: 1.1 });
   k.fine(() => {
     for (let i = 0; i < n; i++) {
-      const f = (i + 0.5) / n, up = 1 - f * 1.16, ring = sqrt(max(0, 1 - up * up)), a = i * GOLDEN + k.r(-0.25, 0.25), lump = 1 + 0.09 * sin(a * 3 + x * 2) + 0.07 * sin(up * 7 + a * 2), N = unit(cos(a) * ring, up / h, sin(a) * ring), rr = r * lump * k.r(0.8, 0.94);
-      const T1 = unit(k.r(-1, 1), k.r(-0.9, 0.5), k.r(-1, 1)), D = unit(N[0] * 0.62 + T1[0] * 0.72, N[1] * 0.5 + T1[1] * 0.6 - 0.06, N[2] * 0.62 + T1[2] * 0.72), l = r * 0.1 + k.r(0.2, 0.3) * size;
-      leaf(k, [x + cos(a) * ring * rr, y + max(-0.02, up * rr * h), z + sin(a) * ring * rr], D, N, l, l * k.r(0.52, 0.66), shade(ramp, 0.22 + 0.66 * max(0, up) + k.r(-0.16, 0.2), k.r(0.86, 1.12)), 0.18 + 0.4 * max(0, up), 0.45 + 0.55 * max(0, min(1, up * 1.3 + 0.35)));
+      // Leaves hang over each other like shingles: each points out and down its side of the bush, and those on the crown stand up a little.
+      const f = (i + 0.5) / n, up = 1 - f * 1.14, ring = sqrt(max(0, 1 - up * up)), a = i * GOLDEN + k.r(-0.2, 0.2), lump = 1 + 0.08 * sin(a * 3 + x * 2) + 0.06 * sin(up * 7 + a * 2), N = unit(cos(a) * ring, up / h, sin(a) * ring), rr = r * lump * k.r(0.86, 0.97), fall = [N[0] * N[1], N[1] * N[1] - 1, N[2] * N[1]], turn = k.r(-0.75, 0.75), S = cross(N, fall);
+      const out = 0.42 + 0.3 * k.r() + 0.25 * max(0, up), D = unit(fall[0] * 0.8 + S[0] * turn + N[0] * out, fall[1] * 0.8 + S[1] * turn + N[1] * out, fall[2] * 0.8 + S[2] * turn + N[2] * out), l = r * 0.07 + k.r(0.16, 0.24) * size, lit = 0.24 + 0.6 * max(0, up) + k.r(-0.12, 0.2);
+      leaf(k, [x + cos(a) * ring * rr, y + max(-0.02, up * rr * h), z + sin(a) * ring * rr], D, N, l, l * k.r(0.58, 0.72), shade(ramp, lit, k.r(0.9, 1.12)), 0.16 + 0.36 * max(0, up), 0.5 + 0.5 * max(0, min(1, up * 1.3 + 0.35)));
     }
     for (let i = 0; i < flowers; i++) {
       const up = 0.94 - (i + 0.4) / flowers * 0.72, ring = sqrt(1 - up * up), a = i * GOLDEN * 1.7 + 0.6 + x, N = unit(cos(a) * ring, up / h, sin(a) * ring), p = [x + N[0] * r * 1.03, y + up * r * h * 1.05, z + N[2] * r * 1.03], c = C[i % C.length];

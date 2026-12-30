@@ -35,8 +35,9 @@ void surface(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 
     alb = mix(alb * vec3(.2, .17, .27), own, deep); ao *= .5 + .5 * deep; sm = .16 + .24 * s.z * g.a;
     float moss = smoothstep(.5, .78, g.a * .62 + (1. - deep) * .3 + fine * .2 - .16 * max(p.y, 0.)); alb = mix(alb, vec3(.05, .115, .06) * (.5 + fine), moss * .7);
   } else if (skin == 12) {                                            // one dressed stone: pitted, and pale where its edges are worn
-    n = normalize(n + bump(uv * .83, fine, t, b) * 1.5); float pit = smoothstep(.36, .2, texture2D(tGrain, uv * 1.9 + .37).g); alb *= (.76 + .46 * g.r) * (1. - .34 * pit) * (1. + .55 * edge * (.4 + fine)); alb = mix(alb, alb * vec3(.84, .92, 1.12), g.a * .7);
-    alb = mix(alb, vec3(.055, .12, .06), .55 * smoothstep(.62, .86, g.r * .5 + fine * .35 + (top ? .14 : 0.) - .1 * p.y)); sm *= .6 + .6 * g.a;
+    vec2 q = uv * .47 + .13; float soft = texture2D(tGrain, q).r, chip = smoothstep(.34, .27, texture2D(tGrain, uv * .71 + .37).r); vec2 lean = soft - vec2(texture2D(tGrain, q + vec2(.014, 0.)).r, texture2D(tGrain, q + vec2(0., .014)).r);
+    n = normalize(n + (t * lean.x + b * lean.y) * 3.4 + bump(uv * .83, fine, t, b) * .28); alb *= (.74 + .5 * soft) * (1. - .3 * chip) * (1. + .6 * edge * (.55 + .7 * soft)); alb = mix(alb, alb * vec3(.86, .93, 1.1), g.a * .6);
+    alb = mix(alb, vec3(.055, .12, .06), .5 * smoothstep(.62, .84, g.r * .62 + fine * .2 + (top ? .1 : 0.) - .1 * p.y)); sm *= .7 + .5 * g.a;
   } else if (skin == 14) {                                            // lime plaster. Where it has come off, the stones behind it show
     float gone = g.a * .72 + texture2D(tGrain, uv * .47).r * .34 + .26 * smoothstep(1.75, .9, p.y), k = smoothstep(.93, .955, gone), rim = smoothstep(.86, .93, gone) * (1. - k); float run = texture2D(tGrain, vec2(uv.y * .13, uv.x * .7)).b;
     alb *= (.8 + .34 * g.r) * (.86 + .24 * run); alb *= mix(vec3(1.), vec3(.74, .7, .8), smoothstep(1.7, .85, p.y) * (.4 + .6 * run)); n = normalize(n + bump(uv * .83, fine, t, b) * .7); alb *= 1. + .3 * rim;
@@ -51,6 +52,9 @@ void surface(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 
   } else if (skin == 26) {                                            // cheese rind and clay: waxy, a little uneven
     alb *= (.8 + .36 * g.r) * (1. + .3 * edge); n = normalize(n + bump(uv * .83, fine, t, b) * .5);
   } else if (skin == 28) alb *= (.8 + .34 * g.r) * (.88 + .22 * fine);     // cloth
+  else if (skin == 32) {                                              // the dark country outside: rough grass in wide patches
+    float far = texture2D(tGrain, p.xz * .021).r, near = texture2D(tGrain, p.xz * .093).r; alb *= (.45 + .9 * far) * (.6 + .75 * near) * (.72 + .5 * fine); alb = mix(alb, alb * vec3(1.05, 1.5, .85), smoothstep(.4, .7, far)); n = normalize(n + vec3(fine - .5, 0., near - .5) * .5); sm = .06;
+  }
   else {                                                              // plain paint, and the traps and wheels of batch.js
     if (alb.r < .3 && alb.b < alb.r * 1.4 && sm > .12 && vLook.y < .5) { vec2 w = top || a.y > .4 ? uv.yx : uv; alb *= .6 + .84 * texture2D(tGrain, (top ? w : w.yx) * vec2(.5, 1.1)).b; }
     alb *= .82 + .36 * g.r; n = normalize(n + (fine - .5) * .13 * (t + b));
@@ -73,9 +77,10 @@ const BODY = `
     vec3 v = normalize(cameraPosition - p); c = uWindow * max(alb - 1., 0.) * 1.9 * (.72 + .5 * texture2D(tGrain, p.xy * .2 + p.zz * .17).r) + mirror(reflect(-v, n), .1, 0.) * bend(vec3(.04), max(dot(n, v), 0.), 1.);
   } else {
     float sm = vLook.z, me = vLook.y, ao = vLook.w, glow = vLook.x > .13 ? vLook.x : 0.; surface(alb, n, sm, ao, p); bool leafy = abs(vLook.x * 255. - 24.) < .5;
-    float open = ao * opening(p, normalize(vWN)), key = moonlight(); c = lightUp(alb, n, p, sm, me, open, key, 0.) + alb * glow * 2.;
+    float open = ao * opening(p, normalize(vWN)), key = moonlight() * (leafy ? 1. : smoothstep(-.02, .22, dot(normalize(vWN), uMoonDir))); c = lightUp(alb, n, p, sm, me, open, key, 0.) + alb * glow * 2.;
+    float hot = max(c.r, max(c.g, c.b)); if (hot > 1.3) c *= (1.3 + (hot - 1.3) / (1. + (hot - 1.3) * .7)) / hot;         // gold glints, it does not glare
     if (leafy) {                              // light comes through a leaf, green and soft: moon from behind, and any lantern near by
-      float sky; vec3 v = normalize(cameraPosition - p); vec4 lamp = lantern(p, n, sky); c += alb * vec3(1.05, 1.2, .5) * (uMoon * key * .34 * pow(max(dot(-v, uMoonDir) * .5 + .5, 0.), 1.5) + uLamp * min(lamp.w, 1.4) * .75 * (1. - .7 * morning(p))) * (.35 + .65 * ao); c = below(c);
+      float sky; vec3 v = normalize(cameraPosition - p); vec4 lamp = lantern(p, n, sky); c += alb * vec3(1.05, 1.2, .5) * (uMoon * key * .34 * pow(max(dot(-v, uMoonDir) * .5 + .5, 0.), 1.5) + uLamp * min(lamp.w, 1.2) * .5 * (1. - .7 * morning(p))) * (.35 + .65 * ao); c = below(c);
     }
   }`;
 // A light night breeze: leaves lean with slow gusts that cross the town, and flutter at their tips. Leaves carry how far they move in the third byte of `look`.
