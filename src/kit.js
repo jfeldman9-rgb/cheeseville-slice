@@ -153,7 +153,7 @@ export class Kit {
   // Raised lettering, centred on x, its foot at y and h tall: cut from straight strokes, the way a carver would.
   text(words, x, y, z, h, { d = 0.03, t = h * 0.17, gap = h * 0.2 } = {}) {
     const u = h / 4, wide = c => (WIDTH[c] ?? 2) * u, all = [...words].reduce((n, c) => n + wide(c) + gap, -gap); let at = x - all / 2; this.fine(() => { for (const c of words) {
-      for (const [ax, ay, bx, by] of LETTERS[c] || []) { const l = hypot(bx - ax, by - ay) * u + t * 0.9; this.block(at + (ax + bx) / 2 * u, y + (ay + by) / 2 * u, z + d / 2, l, t, d, { c: 0, faces: 'udf', rz: Math.atan2(by - ay, bx - ax), low: 0.9 }); } at += wide(c) + gap;
+      if (!LETTERS[c]) throw Error(`no such letter: ${c}`); for (const [ax, ay, bx, by] of LETTERS[c]) { const l = hypot(bx - ax, by - ay) * u + t * 0.9; this.block(at + (ax + bx) / 2 * u, y + (ay + by) / 2 * u, z + d / 2, l, t, d, { c: 0, faces: 'udf', rz: Math.atan2(by - ay, bx - ax), low: 0.9 }); } at += wide(c) + gap;
     } }); return this;
   }
   // Bella's crown, r wide: a band, points with a ball on each, and a ruby in front.
@@ -302,20 +302,40 @@ export function trim(fixed, { picture = true } = {}) {
   if (fixed.cast) { const g = fixed.cast.geometry, ix = g.index.array; g.setIndex(new T.BufferAttribute(Index.from(keep(ix, 0, ix.length, casts, [])), 1)); }
   return fixed;
 }
-// Draws only the stretch of a Fixed that can be in the picture. That takes no extra draw call and sends nothing to the graphics chip: the triangles are sorted once,
-// and before each picture one range is picked, from the first slice in sight to the last.
-//   order: [piece, how] for every piece, how: 0 in one go, 1 in slices from north to south, -1 from south to north.
-const F = new T.Frustum(), PV = new T.Matrix4(), SLICE = 2;
-export function inSight(fixed, order) {
-  const g = fixed.mesh.geometry, p = g.attributes.position.array, { full, ranges } = fixed, all = [], bins = [], next = [], top = q => max(p[full[q] * 3 + 2], p[full[q + 1] * 3 + 2], p[full[q + 2] * 3 + 2]);
-  const put = l => { if (!l.length) return; const box = new T.Box3(), start = all.length; for (const i of l) { all.push(i); box.expandByPoint(P.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2])); } bins.push({ start, end: all.length, box: box.expandByScalar(0.15) }); };      // leaves sway a little
-  for (const [i, how] of order) {
-    const { start, count } = ranges[i], at = all.length; if (!how) put(full.subarray(start, start + count)); else { const cut = new Map(); for (let q = start; q < start + count; q += 3) { const k = Math.floor(top(q) / SLICE); if (!cut.has(k)) cut.set(k, []); cut.get(k).push(full[q], full[q + 1], full[q + 2]); } for (const k of [...cut.keys()].sort((a, b) => (a - b) * how)) put(cut.get(k)); }
-    next[i] = { start: at, count: all.length - at };
+// Draws only the stretches of a Fixed that can be in the picture. That sends nothing to the graphics chip: the triangles are sorted once, and before each picture
+// a range is picked, from the first thing in sight to the last.
+//   order: [piece, how] for every piece. 1: cut into slices, sorted from north to south. 0: kept whole, so that show() can take it out; it goes in among the slices, by where its middle is.
+//          -1: always in sight, so it comes before everything else in the first column. So do the few triangles more than 2 m long, such as those of the town walls, or their slices would hardly ever be out of sight.
+//   edges: where everything is cut into columns first, from west to east. An upright phone sees a strip of town barely 12 m wide, and need not pay for the gardens on either side of it.
+//          Every column is a mesh on the same corners, and costs a draw only while something in it is in sight.
+//   above: also make the lighter town for the planning map: from that far up nothing shows but what faces the sky, and the biggest walls.
+const F = new T.Frustum(), PV = new T.Matrix4(), SLICE = 1, LONG = 2, aim = c => F.setFromProjectionMatrix(PV.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse), c.coordinateSystem, c.reversedDepth);
+export const highUp = c => !!c.isPerspectiveCamera && c.projectionMatrix.elements[5] < c.position.y * 0.07;         // a metre of ground takes up less than 7% of half the picture
+export function inSight(fixed, order, { edges = [], above = false } = {}) {
+  const mesh = fixed.mesh, g = mesh.geometry, p = g.attributes.position.array, { full, ranges } = fixed, Index = full.constructor, cols = [...edges, 0].map(() => []), side = x => edges.filter(e => x >= e).length, away = new Set();
+  const add = (c, z, l, piece) => { const box = new T.Box3(); for (const i of l) box.expandByPoint(P.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2])); box.getCenter(P); cols[c ?? side(P.x)].push({ z: z ?? P.z, l, piece, box: box.expandByScalar(0.15) }); };      // leaves sway a little
+  const always = order.some(([, how]) => how < 0) && []; for (const [i, how] of order) {
+    const { start, count } = ranges[i], l = full.subarray(start, start + count); if (how < 1) { add(how ? 0 : null, how ? -1e9 : null, l, i); continue; }
+    const cut = cols.map(() => new Map()); for (let q = 0; q < count; q += 3) { const [i, j, k] = [l[q] * 3, l[q + 1] * 3, l[q + 2] * 3], c = cut[side((p[i] + p[j] + p[k]) / 3)], south = max(p[i + 2], p[j + 2], p[k + 2]), z = Math.floor(south / SLICE); if (always && south - min(p[i + 2], p[j + 2], p[k + 2]) > LONG) { always.push(l[q], l[q + 1], l[q + 2]); continue; } if (!c.has(z)) c.set(z, []); c.get(z).push(l[q], l[q + 1], l[q + 2]); } cut.forEach((m, c) => m.forEach((l, z) => add(c, (z + 0.5) * SLICE, l)));
   }
-  if (all.length !== full.length) throw Error('inSight: a piece is missing'); fixed.ranges = next; fixed.full = full.constructor.from(all); g.setIndex(new T.BufferAttribute(fixed.full.slice(), 1));
-  fixed.mesh.onBeforeRender = (r, scene, camera) => { F.setFromProjectionMatrix(PV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth); let a = 0, b = bins.length; while (a < b && !F.intersectsBox(bins[a].box)) a++; while (b > a && !F.intersectsBox(bins[b - 1].box)) b--; g.setDrawRange(a < b ? bins[a].start : 0, a < b ? bins[b - 1].end - bins[a].start : 0); };
-  return fixed;
+  if (always?.length) add(0, -1e8, always);
+  // One list for each column, end to end. The mesh there was keeps the column with most of the whole pieces; the others get one of their own.
+  const all = [], from = [], whole = cols.map(c => c.filter(b => b.piece !== undefined).length), home = whole.indexOf(max(...whole)); fixed.ranges = [];
+  for (const c of cols) { from.push(all.length); for (const b of c.sort((a, b) => a.z - b.z)) { b.start = all.length - from.at(-1); if (b.piece !== undefined) fixed.ranges[b.piece] = { start: all.length, count: b.l.length }; for (const i of b.l) all.push(i); b.end = all.length - from.at(-1); b.l = null; } } from.push(all.length);
+  if (all.length !== full.length) throw Error('inSight: a piece is missing'); fixed.full = Index.from(all);
+  const twin = (name, l, bins) => { const q = new T.BufferGeometry(), m = new T.Mesh(q, mesh.material); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(new T.BufferAttribute(l, 1)); q.boundingSphere = bins.reduce((b, { box }) => b.union(box), new T.Box3()).getBoundingSphere(new T.Sphere()); m.name = name; m.matrixAutoUpdate = false; m.receiveShadow = true; mesh.parent.add(m); return m; };
+  const parts = fixed.parts = cols.map((bins, c) => { const l = fixed.full.slice(from[c], from[c + 1]); if (c !== home) return twin(`${mesh.name}, column ${c}`, l, bins); g.setIndex(new T.BufferAttribute(l, 1)); return mesh; });
+  const range = l => { let a = 0, b = l.length; while (a < b && !F.intersectsBox(l[a].box)) a++; while (b > a && !F.intersectsBox(l[b - 1].box)) b--; return a < b ? [l[a].start, l[b - 1].end - l[a].start] : [0, 0]; };
+  parts.forEach((m, c) => { m.onBeforeRender = (r, s, camera) => { aim(camera); m.geometry.setDrawRange(...range(cols[c])); }; });
+  fixed.show = (i, on) => { const { start, count } = fixed.ranges[i], c = from.findLastIndex(f => f <= start), ix = parts[c].geometry.index, at = start - from[c]; if (on) { ix.array.set(fixed.full.subarray(start, start + count), at); away.delete(i); } else { ix.array.fill(0, at, at + count); away.add(i); } ix.addUpdateRange(at, count); ix.needsUpdate = true; };
+  if (above) { fixed.above = twin(`${mesh.name}, from above`, Index.from(flat(p, all)), cols.flat()); fixed.above.layers.mask = 0; } if (parts.length < 2 && !above) return fixed;
+  // Which of them this picture needs is settled before three.js makes its list. They step out by layer, since others switch `visible`. The lighter town has every house in it, so while one is see-through it has to wait.
+  const scene = mesh.parent, before = scene.onBeforeRender; fixed.look = camera => { const high = above && !away.size && highUp(camera); aim(camera); parts.forEach((m, c) => { m.layers.mask = !high && range(cols[c])[1] ? 1 : 0; }); if (above) fixed.above.layers.mask = high ? 1 : 0; };
+  scene.onBeforeRender = (r, s, camera, to) => { before.call(scene, r, s, camera, to); fixed.look(camera); }; return fixed;
+}
+// What is left of a list of triangles when it is only seen from high above: whatever faces up and is wider than 5 cm, and the broad walls, which lean into view toward the edges of the map.
+function flat(p, l) {
+  const out = []; for (let q = 0; q < l.length; q += 3) { const i = l[q] * 3, j = l[q + 1] * 3, k = l[q + 2] * 3, ux = p[j] - p[i], uy = p[j + 1] - p[i + 1], uz = p[j + 2] - p[i + 2], vx = p[k] - p[i], vy = p[k + 1] - p[i + 1], vz = p[k + 2] - p[i + 2], y = uz * vx - ux * vz, area = hypot(uy * vz - uz * vy, y, ux * vy - uy * vx), up = y / area; if (up > 0.1 && area > 0.005 || up > -0.05 && area > 0.4) out.push(l[q], l[q + 1], l[q + 2]); } return out;
 }
 // Letters on a grid two wide and four high: [x, y, x, y] for each stroke.
 const LETTERS = {

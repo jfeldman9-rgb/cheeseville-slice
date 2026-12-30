@@ -384,8 +384,8 @@ export class Town {
     // What fadeFor() in world.js thins out: the box to test, the outline that shows instead, and the house on its own.
     this.fade = HOUSES.map((spec, i) => { const b = new Builder(), f = house(b, ...spec, i); f.piece = still.add(b); scene.add(f.edges); return f; });
     const others = still.add(rest(new Builder())), land = new Builder(); new Kit(land).of('wild', 0x26493c).flat([-350, -0.06, 150], [350, -0.06, 150], [350, -0.06, -270], [-350, -0.06, -270], [0, 1, 0]); still.add(land, { casts: false });      // the land all round
-    // Houses from north to south, the land, then all the rest from south to north: what is too far up the picture to be seen is then at both ends.
-    trim(still.build(scene, 'town', paint)); inSight(still, [...HOUSES.map((h, i) => [this.fade[i].piece, h[2] + h[3]]).sort((a, b) => a[1] - b[1]).map(([i]) => [i, 0]), [others + 1, 0], [others, -1]]);
+    // The two sides of town, with the houses, are columns of their own: whoever walks up Main Street does not pay for the gardens behind them. The land shows in every picture.
+    trim(still.build(scene, 'town', paint)); inSight(still, [...this.fade.map(f => [f.piece, 0]), [others + 1, -1], [others, 1]], { edges: [-8, 8], above: !Kit.rich });
     this.fade.forEach((f, i) => { const mat = town(), m = f.ghost = new T.Mesh(still.piece(f.piece), mat); f.mats = [mat]; m.name = `house ${i}, see-through`; m.receiveShadow = true; m.visible = false; scene.add(m); });
     // The moon is painted after everything solid, and used to be painted over it: nothing stood in front of it until the clock did. It is far away, so let it lose.
     const moon = scene.getObjectByName('moon'); if (moon) moon.material.depthTest = true;
