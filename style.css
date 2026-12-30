@@ -32,7 +32,7 @@ button:active { transform:translateY(2px); filter:brightness(.92); box-shadow:in
 
 /* ---------- title ---------- */
 .screen { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:space-between; padding:calc(18px + var(--st)) 16px calc(26px + var(--sb)); text-align:center; }
-h1 { font:700 clamp(24px,5.6vh,46px)/1 var(--head); color:#e4ebff; text-shadow:0 2px 0 #0b1030,0 0 20px #0b1030; } h1 span { display:block; font-size:2.35em; line-height:.98; letter-spacing:-.01em; background:linear-gradient(180deg,#fff6cf 18%,#ffd263 46%,#e8952a 68%,#ffd98a 88%); -webkit-background-clip:text; background-clip:text; color:transparent; text-shadow:none; filter:drop-shadow(0 2px 0 #5a2f0a) drop-shadow(0 4px 12px #0b1030); }
+h1 { font:700 clamp(24px,5vh,46px)/1 var(--head); color:#e4ebff; text-shadow:0 2px 0 #0b1030,0 0 20px #0b1030; } h1 span { display:block; font-size:2.35em; line-height:.98; letter-spacing:-.01em; background:linear-gradient(180deg,#fff6cf 18%,#ffd263 46%,#e8952a 68%,#ffd98a 88%); -webkit-background-clip:text; background-clip:text; color:transparent; text-shadow:none; filter:drop-shadow(0 2px 0 #5a2f0a) drop-shadow(0 4px 12px #0b1030); }
 .cast { display:flex; align-items:flex-end; justify-content:center; margin-top:auto; } .cast img { width:min(24vmin,170px); margin:0 -8px; } .cast .big { width:min(36vmin,250px); }
 .screen .row button { font-size:22px; padding:12px 28px; border-radius:15px; }
 
