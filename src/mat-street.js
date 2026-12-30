@@ -32,7 +32,7 @@ vec4 cheeseAt(vec2 p, vec3 under, out vec3 n, out float edge, out float thin) {
   float a = textureLod(tGrain, p * .43, 0.).r, b = textureLod(tGrain, p.yx * .43 + .31, 0.).r, soft = textureLod(tGrain, p * .16 + .7, 0.).r; vec2 lump = vec2(a, b) - .5;
   vec2 cell = floor(p * 5.2), q = fract(p * 5.2) - .5; float own = fract(sin(dot(cell, vec2(12.99, 78.23))) * 4375.85), R = .1 + .2 * fract(own * 7.7), hole = step(.62, own) * smoothstep(.45, .8, up); q -= (vec2(fract(own * 31.7), fract(own * 57.3)) - .5) * .36; float l = length(q), in_ = hole * (1. - smoothstep(R * .72, R, l));
   thin = 1. - smoothstep(.05, .75, up); n = normalize(vec3(fall * (9.5 * (1. - up) * (1. - up) + 1.4) + lump * 1.5 * (.35 + .65 * up) + under.xz * mix(.6, .16, up) - q / max(R, .05) * in_ * .75, 1.).xzy);
-  vec3 c = mix(vec3(.5, .115, .004), vec3(.9, .4, .026), smoothstep(0., .5, up)) * (.78 + .5 * soft), m = mix(vec3(.56, .36, .2), vec3(.93, .82, .6), smoothstep(0., .4, up)) * (.86 + .26 * soft); float mozz = smoothstep(.3, .7, h.g / max(h.r, .01));
+  vec3 c = mix(vec3(.4, .075, .002), vec3(.84, .335, .014), smoothstep(0., .6, up)) * (.7 + .6 * soft), m = mix(vec3(.4, .22, .1), vec3(.76, .63, .42), smoothstep(0., .6, up)) * (.8 + .36 * soft); float mozz = smoothstep(.3, .7, h.g / max(h.r, .01));
   return vec4(mix(c, m, mozz) * (1. - .42 * in_ * (1. - .5 * mozz)), smoothstep(line - .025, line + .025, h.r));
 }
 `;
@@ -40,7 +40,7 @@ vec4 cheeseAt(vec2 p, vec3 under, out vec3 n, out float edge, out float thin) {
 const GLOSS = `
 vec3 gloss(vec3 c, vec3 alb, vec3 n, vec3 v, vec3 p, float key, float thin) {
   float nv = max(dot(n, v), 0.), rim = pow(1. - nv, 3.), nh = max(dot(n, normalize(uMoonDir + v)), 0.); key = .25 + .75 * key;
-  vec3 wet = uShine * key * (smoothstep(.968, .986, nh) * .62 + pow(nh, 460.) * 2.6 + pow(nh, 26.) * .085) + streak(p, n, v, .82) * 1.7 + mirror(reflect(-v, n), .08, uLampK) * (.07 + .8 * rim);
+  vec3 wet = uShine * key * (smoothstep(.956, .976, nh) * .95 + pow(nh, 420.) * 3.4 + pow(nh, 30.) * .06) + streak(p, n, v, .82) * 2. + mirror(reflect(-v, n), .06, uLampK) * (.05 + 1.05 * rim);
   return c * (1. + .3 * thin) + alb * alb * (uShine * .12 * key + uLamp * .1) * thin + wet;
 }
 `;
@@ -84,7 +84,7 @@ vec3 forge(vec3 alb, vec3 n, vec3 v, vec3 p, float seam, float sm, float gap) {
 // The front of a bark lights the stones it passes over, from ahead of it and from behind.
 vec3 boom(vec3 alb, vec3 n, vec3 v, vec3 p, float sm) {
   vec2 q = p.xz - sBoom.xy; float r = length(q), d = r - sBoom.z; vec2 to = q / max(r, .01); if (d > 2.2 || dot(to, sBoomTo) < .5) return vec3(0.);
-  float k = (exp(-d * d * 2.4) + step(d, 0.) * exp(d * .7) * .3) * smoothstep(.55, .76, dot(to, sBoomTo)) * sBoom.w; vec2 a = rake(n, v, d < 0. ? to : -to, .34, sm); return vec3(.2, .88, 1.) * k * ((alb + .02) * a.x * 17. + a.y * 1.6);
+  float k = (exp(-d * d * 2.4) + step(d, 0.) * exp(d * .7) * .3) * smoothstep(.55, .76, dot(to, sBoomTo)) * sBoom.w; vec2 a = rake(n, v, d < 0. ? to : -to, .34, sm); return vec3(.2, .88, 1.) * k * ((mix(vec3(lum(alb)), alb, .5) + .03) * a.x * 21. + a.y * 1.9);
 }
 `;
 const STONE = `
