@@ -10,6 +10,9 @@ import { nightMix } from './sky.js';
 import { SPOT, SPOTS, HOME, DAZE_TIME, BEAT_STEPS, NET_REARM } from './config.js';
 import { nightShot, nightView, LENS, CROWD, THIN, beside } from './frame.js';
 import { MoveFx, RIDE_R } from './movefx.js';
+import { hour } from './paint.js';
+import { Post, choosePath, finishInMaterials } from './post.js';
+import { TIERS, ratioFor } from './tiers.js';
 
 const { sin, cos, min, max, abs, PI, hypot, atan2, floor, exp } = Math;
 const PLAN_FOV = 14;               // a long lens keeps rooftops from leaning over the map
@@ -41,14 +44,16 @@ class Recoil {
 }
 
 export class View {
-  constructor(canvas) {
-    this.canvas = canvas;
-    this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = T.PCFShadowMap;
+  // tier: from tiers.js. path: hdr, noaa or direct, see post.js.
+  constructor(canvas, { tier = TIERS.phone, path = 'hdr' } = {}) {
+    this.canvas = canvas; this.tier = tier; this.step = tier.steps[tier.start]; const how = choosePath(path, tier), direct = how.path === 'direct'; if (direct) finishInMaterials();
+    // Only the direct path needs smoothing and depth on the canvas itself. Elsewhere the last pass covers it whole.
+    const r = this.renderer = new T.WebGLRenderer({ canvas, antialias: direct, depth: direct, stencil: false, alpha: false, powerPreference: 'high-performance' }); r.info.autoReset = false;
+    r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; this.post = new Post(r, how);
     this.scene = new T.Scene(); this.camera = new T.PerspectiveCamera(40, 1, 1, 420);
     this.world = new World(this.scene); this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 1;
     this.troupes = Object.fromEntries(NAMES.map(n => [n, new Troupe(this.scene, n)]));
-    this.ratio = min(devicePixelRatio || 1, 2); this.inset = { l: 0, t: 0, r: 0, b: 0 };
+    this.ratio = 1; this.inset = { l: 0, t: 0, r: 0, b: 0 };
     this.mode = 'title'; this.blend = 1; this.blendTime = 1; this.clock = 0; this.yaw = 0; this.focus = new T.Vector3(0, 0, 9); this.recoil = new Recoil(this.calm);
     this.pos = new T.Vector3(0, 6, 4); this.look = new T.Vector3(0, 3, -18); this.fromPos = this.pos.clone(); this.fromLook = this.look.clone(); this.via = null;
     this.wide = this.wideFor = this.lean = this.leanFor = this.show = this.showFor = 0; this.helmets = [];
@@ -56,21 +61,20 @@ export class View {
     this.effects(); this.warmUp();
   }
   resize(w, h) {
-    this.size = { w, h };
-    this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(w, h, false);
+    this.size = { w, h }; const screen = min(devicePixelRatio || 1, 2); this.ratio = ratioFor(this.tier, this.step, w, h, screen);
+    this.renderer.setPixelRatio(this.post.path === 'direct' ? this.ratio : screen); this.renderer.setSize(w, h, false); this.post.resize(Math.round(w * this.ratio), Math.round(h * this.ratio));
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
-  setRatio(r) { if (r === this.ratio) return; this.ratio = r; this.resize(this.size.w, this.size.h); }
-  setShadows(on) {
-    if (this.renderer.shadowMap.enabled === on) return;
-    this.renderer.shadowMap.enabled = on; this.world.moon.castShadow = on;
-    this.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
-  }
+  // One step from tiers.js. Only sizes, counts and uniforms change here, so no shader is ever built during a night.
+  setQuality(step) { this.step = step; this.post.levels = step.bloom; this.resize(this.size.w, this.size.h); }
   // Build every shader now, including the see-through houses, so the first time one is needed in a fight costs nothing.
   warmUp() {
+    this.renderer.setRenderTarget(this.post.target);           // a shader is built for the picture it draws into
     const thin = on => { for (const f of this.world.fade) for (const m of f.mats) { m.transparent = on; m.needsUpdate = true; } this.renderer.compile(this.scene, this.camera); };
-    thin(true); thin(false);
+    thin(true); thin(false); this.renderer.setRenderTarget(null);
   }
+  // Draw what is there now: shadows, the scene, then everything post.js does to it.
+  draw() { const r = this.renderer; r.setRenderTarget(this.post.target); r.render(this.scene, this.camera); this.post.finish(this.clock); }
 
   effects() {
     const s = this.scene, fx = this.fx = new Effects(s, this.renderer); this.moves = new MoveFx(s); fx.calm = this.calm < 1 ? 0.5 : 1;
@@ -237,7 +241,7 @@ export class View {
   // ---------- frame ----------
   // camDt is real time: camera moves keep their length even when frames are slow.
   frame(dt, sim, alpha, plan, camDt = dt) {
-    this.clock += dt;
+    this.clock += dt; this.renderer.info.reset();           // counts cover every pass of the frame
     const t = this.clock, W = this.world, R = this.troupes;
     // One clock for everything: beats since the music's downbeat. Before the night starts it simply runs at the same 120 a minute.
     const was = this.beatN; this.beat = sim ? (sim.tick - sim.tick0 + alpha) / BEAT_STEPS : t * 2; this.beatN = floor(this.beat); this.onBeat = this.beatN !== was;
@@ -258,7 +262,7 @@ export class View {
     for (const n of NAMES) R[n].end();
     this.moveCamera(camDt, sim ? sim.bella : null, sim);
     W.fadeFor(this.camera, sim ? sim.bella.vx : 0, sim ? sim.bella.vz : 0, dt, !!sim && this.mode === 'night');
-    this.renderer.render(this.scene, this.camera);
+    this.post.setHour(hour); this.draw();
   }
   // Bella, Indy and the Poms. Bella's clock stops with her during hit-stop; nobody else's does.
   // Two swipes turn her from side to side. For the headbutt she rears back, then throws herself forward behind the crown.
@@ -390,7 +394,7 @@ export class View {
   // Rough GPU texture memory in MB, counted the way the build plan asks.
   memory() {
     let m = MAP_W * MAP_H * 2; for (const t of this.world.textures) m += t.image.width * t.image.height * 4 * 1.33;
-    m += 1024 * 1024 * 4; const d = this.renderer.getDrawingBufferSize(new T.Vector2()); m += d.x * d.y * 4 * 2 * 4;   // shadow map, 4x MSAA color + depth
+    m += 1024 * 1024 * 8; const d = this.renderer.getDrawingBufferSize(new T.Vector2()); m += d.x * d.y * 4 + this.post.bytes();
     return m / 1048576;
   }
 }

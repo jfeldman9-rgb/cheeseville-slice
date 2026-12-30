@@ -17,13 +17,15 @@ export function rhythm(frames) {
 }
 
 export class Quality {
-  constructor(best = 2, { hold = false } = {}) {
-    // From best to plainest: sharpness goes first, then shadows.
-    this.levels = [];
-    for (let r = best; r > 1.05; r -= 0.35) this.levels.push({ ratio: +r.toFixed(2), shadows: true });
-    const plain = Math.min(1, best);
-    this.levels.push({ ratio: plain, shadows: true }, { ratio: plain, shadows: false });
-    this.at = 0; this.hold = hold; this.fps = 60; this.wait = SMOOTH_FOR;
+  // steps: from best to plainest, as tiers.js lists them. Without any, a plain ladder: sharpness goes first, then shadows.
+  constructor(best = 2, { hold = false, steps = null, start = 0 } = {}) {
+    this.levels = steps || [];
+    if (!steps) {
+      for (let r = best; r > 1.05; r -= 0.35) this.levels.push({ ratio: +r.toFixed(2), shadows: true });
+      const plain = Math.min(1, best);
+      this.levels.push({ ratio: plain, shadows: true }, { ratio: plain, shadows: false });
+    }
+    this.at = hold ? 0 : start; this.hold = hold; this.fps = 60; this.wait = SMOOTH_FOR;
     this.list = []; this.sum = 0; this.rough = 0; this.smooth = 0;
     this.trial = 0;                  // seconds left before a step up counts as a success
     this.saw60 = false; this.probe = null;

@@ -11,14 +11,16 @@ import { Samples } from './samples.js';
 import { KEY_HINT, Lesson, usedBy, landedBy } from './moves.js';
 import { Perf } from './perf.js';
 import { Quality } from './quality.js';
+import { tierFor } from './tiers.js';
 
 const KEY = 'cheeseville-slice-v1', params = new URLSearchParams(location.search), debug = params.has('debug'), showStats = debug || params.get('stats') === '1';
 const SEED = 1207;                       // the same waves every time, so a night can be learned and tested
 const load = () => { try { const g = JSON.parse(localStorage.getItem(KEY)); return g && g.version === 1 ? P.repair(g) : null; } catch { return null; } };
 const store = g => { try { localStorage.setItem(KEY, JSON.stringify(g)); } catch { /* private mode: play on without saving */ } };
 
+const TOUCH = matchMedia('(pointer: coarse)').matches, tier = tierFor(params, TOUCH);
 let view;
-try { view = new View($('#world')); } catch (e) {
+try { view = new View($('#world'), { tier, path: params.get('path') || 'hdr' }); } catch (e) {
   $('#title').innerHTML = '<h1><span>Cheeseville</span></h1><p>This browser could not start 3D graphics (WebGL 2).</p>'; throw e;
 }
 const audio = new Audio(), input = new Input($('#world'), $('#stick'));
@@ -27,7 +29,8 @@ const samples = new Samples(audio);   // recorded voices and effects; loads afte
 const unlockAll = () => { audio.unlock(); samples.load(); };
 const radar = new Radar($('#radar'));
 let state = 'title', game = load() || P.newGame(), evening = null, undo = [], reply = null, sim = null, paused = false, acc = 0, last = 0, mapOpen = false, perf = new Perf(), perfText = '', now = 0, edited = false, hold = 0, timeScale = 1, lastResult = null;
-const stats = new Perf(1800), quality = new Quality(Math.min(devicePixelRatio || 1, 2), { hold: params.has('keep') });
+const stats = new Perf(1800), quality = new Quality(2, { hold: params.has('keep'), steps: tier.steps, start: tier.start });
+view.setQuality(quality.now);
 const isPlan = () => state === 'plan' || state === 'fix';
 const hudOn = () => state === 'night' || state === 'drop';
 
@@ -91,7 +94,6 @@ function startNight() {
   if (params.has('stress')) for (let i = 0; i < 20; i++) { const c = sim.spawn('grunt', 'main'); c.x = (i % 5) - 2; c.z = -14 + Math.floor(i / 5) * 2; c.px = c.x; c.pz = c.z; sim.route(c); }
   view.newNight(); view.focus.set(sim.bella.x, 0, sim.bella.z); view.yaw = 0; view.mood = 'night'; view.setMode('night', 3.2); setState('drop');
 }
-const TOUCH = matchMedia('(pointer: coarse)').matches;
 // Indy's tips. Short, one at a time, and each only once a night.
 const HINTS = [
   [1, 'move', () => TOUCH ? 'Drag on the left to run. Hold Paw Swipe to swipe on the beat.' : KEY_HINT + ' Hold J to keep swiping on the beat.', 3.5],
@@ -196,12 +198,13 @@ for (const t of [window, window.visualViewport]) t?.addEventListener('resize', l
 addEventListener('orientationchange', () => setTimeout(layout, 250));
 
 // ---------- loop ----------
-let lastDebug = 0, lastStats = 0;
+let lastDebug = 0, lastStats = 0, skip = false;
 function frame(t) {
   requestAnimationFrame(frame);
+  if (quality.now.half && (skip = !skip)) return;           // the last step: every second frame, for an even 30
   const raw = Math.max(0, (t - last) / 1000); last = t; const dt = Math.min(timeScale > 1 ? 0.25 : 0.05, raw); now = t / 1000;
-  // Sharpness and shadows go down when the phone struggles and come back when it runs smoothly. See quality.js.
-  if (!document.hidden && quality.frame(raw)) { view.setRatio(quality.now.ratio); view.setShadows(quality.now.shadows); }
+  // The picture steps down when the phone struggles and comes back when it runs smoothly. See quality.js and tiers.js.
+  if (!document.hidden && quality.frame(raw)) view.setQuality(quality.now);
   if (state === 'drop' && !paused && view.blend >= 1) setState('night');
   if (state === 'night' && !paused && sim) {
     if (hold > 0 && (hold -= dt) <= 0) view.setMode('night', 0.5);

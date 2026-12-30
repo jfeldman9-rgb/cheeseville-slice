@@ -46,3 +46,13 @@ export const LIGHTS = Object.fromEntries(Object.entries(KEY).map(([name, k]) => 
   }];
 }));
 export { times };
+
+// The last touch for each hour, on what the screen shows (0 to 1). post.js bakes these into one small colour table.
+//   exposure   before the tone curve               shadows, lights   what is added to the dark and the bright end
+//   color      saturation in the dark, in the light          contrast   0 leaves it alone, 1 is a full S-curve
+export const GRADES = {
+  dusk: { exposure: 1, shadows: [0.02, -0.02, 0.06], lights: [0.03, 0.005, -0.03], color: [0.95, 1.04], contrast: 0.16 },
+  deep: { exposure: 1, shadows: [-0.01, -0.015, 0.07], lights: [0.04, 0.01, -0.04], color: [0.9, 1.05], contrast: 0.18 },
+  midnight: { exposure: 1.06, shadows: [-0.02, 0, 0.08], lights: [0.05, 0.01, -0.05], color: [0.88, 1.06], contrast: 0.16 },
+  dawn: { exposure: 1.05, shadows: [0.03, -0.01, 0.05], lights: [0.04, 0.015, -0.02], color: [0.95, 1.03], contrast: 0.12 },
+};
