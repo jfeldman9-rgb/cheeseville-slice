@@ -141,14 +141,14 @@ function house(b, x0, x1, z0, z1, h, i) {
       k.of('plaster', S.lime).cut([[-a, y], [a, y], [a, t], [0, t + g], [-a, t]], -0.02, 0.05, { c: 0 }); for (const e of [-1, 1]) k.flat([e * a, y - 0.2, 0], [e * a, y - 0.2, -1.25], [e * a, t, -1.25], [e * a, t, 0], [e, 0, 0], 0.7);
       k.fine(() => { for (const e of [-1, 1]) bar(e * (a - 0.05), y, e * (a - 0.05), t, 0.12, 0.06); bar(-a, t, a, t, 0.12, 0.07); k.of('block').vary(INK.pale, 0.05).block(0, y + 0.05, 0.08, a * 2 + 0.16, 0.1, 0.16, { c: 0.025, faces: 'lruf' }); k.window(0, y + 0.45, 0.52, 0.52, { frame: S.wood, plain: true, z: 0.03 }); }); k.of('beam', 0x35202c).flat([-a - 0.12, t - 0.24, 0.16], [a + 0.12, t - 0.24, 0.16], [a + 0.12, t - 0.24, -1.4], [-a - 0.12, t - 0.24, -1.4], [0, -1, 0], 0.5);
       for (const s of [-1, 1]) { k.of('roof').sheet(2, 2, (u, v) => [s * (a + 0.2) * (1 - v), t - 0.1 + (g + 0.16) * v ** 1.15, 0.24 - 1.9 * u], (u, v) => [u * 4.2 + i * 7 + s * 9, v * 2 + 3, S.tone, 1], s < 0); k.of('beam').vary(S.wood, 0.1); const l = hypot(a + 0.2, g + 0.16); k.block(s * (a + 0.2) / 2, t - 0.09 + (g + 0.16) / 2, 0.25, l + 0.06, 0.15, 0.08, { c: 0.02, faces: 'udf', rz: -s * atan2(g + 0.16, a + 0.2) }); }
-      k.of('gold', INK.gold).turn(0, t + g + 0.02, 0.25, [[0.045, 0], [0.075, 0.07], [0.05, 0.14], [0, 0.22]], 6);
+      k.faint(() => k.of('gold', INK.gold).turn(0, t + g + 0.02, 0.25, [[0.045, 0], [0.075, 0.07], [0.05, 0.14], [0, 0.22]], 6));
     });
   }
   function chimney(x, z) {
     // Laid stone, a moulding, and a cap that stands on four corner stones. Between those the hearth glows.
     const y = base + slope(1 - abs(z) / D) - 0.3, t = min(h + rh + 0.56, 5.64); k.of('wall', INK.warm).body(x - 0.27, x + 0.27, z - 0.25, z + 0.25, y, t - 0.2, { foot: 0.8, head: 1, color: INK.warm }); k.of('block'); k.vary(INK.stone, 0.05).block(x, t - 0.24, z, 0.64, 0.1, 0.6, { c: 0.025 }); k.vary(INK.pale, 0.05).block(x, t + 0.03, z, 0.72, 0.13, 0.68, { c: 0.035 });
     for (const ex of [-1, 1]) for (const ez of [-1, 1]) k.vary(INK.warm, 0.1).block(x + ex * 0.2, t - 0.11, z + ez * 0.18, 0.15, 0.17, 0.15, { c: 0, faces: 'lrbf' }); k.of('glass').c.setRGB(1.42, 1.13, 1.022); k.fine(() => k.block(x, t - 0.11, z, 0.36, 0.17, 0.32, { c: 0, faces: 'lrbf', low: 1, high: 1 }));
-    for (const e of [-1, 1]) k.of('rind').vary(INK.clay, 0.1).turn(x + e * 0.14, t + 0.09, z, [[0.09, 0], [0.105, 0.03], [0.08, 0.18], [0.1, 0.22], [0.1, 0.25], [0.065, 0.25], [0.06, 0.16]], 7, { hard: 0.5 });
+    k.faint(() => { for (const e of [-1, 1]) k.of('rind').vary(INK.clay, 0.1).turn(x + e * 0.14, t + 0.09, z, [[0.09, 0], [0.105, 0.03], [0.08, 0.18], [0.1, 0.22], [0.1, 0.25], [0.065, 0.25], [0.06, 0.16]], 7, { hard: 0.5 }); });
   }
   // Ivy up the corner of a few, in the wall's own frame.
   if (i === 1) k.at((x0 + x1) / 2, 0, z1, 0, () => ivy(k, -hw - 0.02, 0.1, 0.75, h - 0.1, 62)); if (i === 1 || i === 4 || i === 6) k.at(i === 1 ? x1 : x0, 0, (z0 + z1) / 2, i === 1 ? PI / 2 : -PI / 2, () => ivy(k, i === 1 ? hd - 1.5 : -hd, 0.1, 1.5, h - 0.2, 110, { blossoms: i === 4 ? 9 : 0 }));

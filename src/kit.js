@@ -323,9 +323,15 @@ export function trim(fixed, { picture = true } = {}) {
 //   above: also make the lighter town for the planning map: from that far up nothing shows but what faces the sky, and the biggest walls.
 const F = new T.Frustum(), PV = new T.Matrix4(), SLICE = 1, LONG = 2, aim = c => F.setFromProjectionMatrix(PV.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse), c.coordinateSystem, c.reversedDepth);
 export const highUp = c => !!c.isPerspectiveCamera && c.projectionMatrix.elements[5] < c.position.y * 0.07;         // a metre of ground takes up less than 7% of half the picture
+// A piece in boxes of its own, one for every two metres of it. The box round a whole house with a sign on an arm is mostly air, and would call the house seen long before any of it is.
+const NOOK = 2;
+function boxesOf(p, l) {
+  const all = new Map(); for (let q = 0; q < l.length; q += 3) { const [i, j, k] = [l[q] * 3, l[q + 1] * 3, l[q + 2] * 3], key = [0, 1, 2].map(a => Math.floor((p[i + a] + p[j + a] + p[k + a]) / 3 / NOOK)).join(); let b = all.get(key); if (!b) all.set(key, b = new T.Box3()); for (const n of [i, j, k]) b.expandByPoint(P.set(p[n], p[n + 1], p[n + 2])); }
+  return [...all.values()].map(b => b.expandByScalar(0.15));
+}
 export function inSight(fixed, order, { edges = [], above = false } = {}) {
   const mesh = fixed.mesh, g = mesh.geometry, p = g.attributes.position.array, { full, ranges } = fixed, Index = full.constructor, cols = [...edges, 0].map(() => []), side = x => edges.filter(e => x >= e).length, away = new Set();
-  const add = (c, z, l, piece) => { const box = new T.Box3(); for (const i of l) box.expandByPoint(P.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2])); box.getCenter(P); cols[c ?? side(P.x)].push({ z: z ?? P.z, l, piece, box: box.expandByScalar(0.15) }); };      // leaves sway a little
+  const add = (c, z, l, piece) => { const box = new T.Box3(); for (const i of l) box.expandByPoint(P.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2])); box.getCenter(P); cols[c ?? side(P.x)].push({ z: z ?? P.z, l, piece, box: box.expandByScalar(0.15), parts: boxesOf(p, l) }); };      // leaves sway a little
   const always = order.some(([, how]) => how < 0) && []; for (const [i, how] of order) {
     const { start, count } = ranges[i], l = full.subarray(start, start + count); if (how < 1) { add(how ? 0 : null, how ? -1e9 : null, l, i); continue; }
     const cut = cols.map(() => new Map()); for (let q = 0; q < count; q += 3) { const [i, j, k] = [l[q] * 3, l[q + 1] * 3, l[q + 2] * 3], c = cut[side((p[i] + p[j] + p[k]) / 3)], south = max(p[i + 2], p[j + 2], p[k + 2]), z = Math.floor(south / SLICE); if (always && south - min(p[i + 2], p[j + 2], p[k + 2]) > LONG) { always.push(l[q], l[q + 1], l[q + 2]); continue; } if (!c.has(z)) c.set(z, []); c.get(z).push(l[q], l[q + 1], l[q + 2]); } cut.forEach((m, c) => m.forEach((l, z) => add(c, (z + 0.5) * SLICE, l)));
@@ -337,7 +343,7 @@ export function inSight(fixed, order, { edges = [], above = false } = {}) {
   if (all.length !== full.length) throw Error('inSight: a piece is missing'); fixed.full = Index.from(all);
   const twin = (name, l, bins) => { const q = new T.BufferGeometry(), m = new T.Mesh(q, mesh.material); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(new T.BufferAttribute(l, 1)); q.boundingSphere = bins.reduce((b, { box }) => b.union(box), new T.Box3()).getBoundingSphere(new T.Sphere()); m.name = name; m.matrixAutoUpdate = false; m.receiveShadow = true; mesh.parent.add(m); return m; };
   const parts = fixed.parts = cols.map((bins, c) => { const l = fixed.full.slice(from[c], from[c + 1]); if (c !== home) return twin(`${mesh.name}, column ${c}`, l, bins); g.setIndex(new T.BufferAttribute(l, 1)); return mesh; });
-  const range = l => { let a = 0, b = l.length; while (a < b && !F.intersectsBox(l[a].box)) a++; while (b > a && !F.intersectsBox(l[b - 1].box)) b--; return a < b ? [l[a].start, l[b - 1].end - l[a].start] : [0, 0]; };
+  const shows = b => F.intersectsBox(b.box) && b.parts.some(q => F.intersectsBox(q)), range = l => { let a = 0, b = l.length; while (a < b && !shows(l[a])) a++; while (b > a && !shows(l[b - 1])) b--; return a < b ? [l[a].start, l[b - 1].end - l[a].start] : [0, 0]; };
   parts.forEach((m, c) => { m.onBeforeRender = (r, s, camera) => { aim(camera); m.geometry.setDrawRange(...range(cols[c])); }; });
   fixed.show = (i, on) => { const { start, count } = fixed.ranges[i], c = from.findLastIndex(f => f <= start), ix = parts[c].geometry.index, at = start - from[c]; if (on) { ix.array.set(fixed.full.subarray(start, start + count), at); away.delete(i); } else { ix.array.fill(0, at, at + count); away.add(i); } ix.addUpdateRange(at, count); ix.needsUpdate = true; };
   if (above) { fixed.above = twin(`${mesh.name}, from above`, Index.from(flat(p, all)), cols.flat()); fixed.above.layers.mask = 0; } if (parts.length < 2 && !above) return fixed;
