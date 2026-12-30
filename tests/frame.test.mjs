@@ -194,3 +194,26 @@ test('the bigger moon hangs beside the clock on the Gate, with its glow right be
   const m = world.moonDisc.position, g = world.backdrop.u.uMoonAt.value; assert.notDeepEqual(m.toArray(), at0.moon); assert.notDeepEqual(g.toArray(), at0.glow); near(g.length(), 1, 1e-6);
   for (const v of LOWS) { stand(v, 0, 9.5, { yaw: 0, wide: 0 }); const p = v.project(...m.toArray()), q = v.project(g.x * 330, g.y * 330, g.z * 330), r = v.project(0, 12.7, -17.5); assert.ok(Math.hypot(p.x - q.x, p.y - q.y) < 16, `${v.name}: the glow is ${Math.hypot(p.x - q.x, p.y - q.y).toFixed(0)} px off`); assert.ok(Math.abs(p.x - r.x) > 24, `${v.name}: the clock covers the moon`); }
 });
+
+// How far off the nearest thing is at every pixel. lists: [corners, three to a triangle, how many of those].
+function depths(cam, w, h, lists) {
+  const out = new Float32Array(w * h).fill(1e9), e = cam.matrixWorld.clone().invert().elements, ty = Math.tan(cam.fov * Math.PI / 360), tx = ty * cam.aspect, c = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const [p, ix, n = ix.length] of lists) for (let q = 0; q < n; q += 3) {
+    let shut = false; for (let k = 0; k < 3; k++) { const i = ix[q + k] * 3, d = -(e[2] * p[i] + e[6] * p[i + 1] + e[10] * p[i + 2] + e[14]); if (d < cam.near) { shut = true; break; } c[k][0] = ((e[0] * p[i] + e[4] * p[i + 1] + e[8] * p[i + 2] + e[12]) / (d * tx) + 1) * w / 2; c[k][1] = (1 - (e[1] * p[i] + e[5] * p[i + 1] + e[9] * p[i + 2] + e[13]) / (d * ty)) * h / 2; c[k][2] = d; }
+    if (shut) continue; const [a, b, g] = c, area = (b[0] - a[0]) * (g[1] - a[1]) - (b[1] - a[1]) * (g[0] - a[0]); if (!area) continue; const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0], g[0]))), x1 = Math.min(w - 1, Math.max(a[0], b[0], g[0])), y0 = Math.max(0, Math.floor(Math.min(a[1], b[1], g[1]))), y1 = Math.min(h - 1, Math.max(a[1], b[1], g[1]));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const X = x + 0.5, Y = y + 0.5, A = ((b[0] - X) * (g[1] - Y) - (b[1] - Y) * (g[0] - X)) / area, B = ((g[0] - X) * (a[1] - Y) - (g[1] - Y) * (a[0] - X)) / area; if (A < 0 || B < 0 || A + B > 1) continue; const d = 1 / (A / a[2] + B / b[2] + (1 - A - B) / g[2]); if (d < out[y * w + x]) out[y * w + x] = d; }
+  }
+  return out;
+}
+test('what the low camera leaves out of the town changes no pixel, and saves a fifth of it on an upright phone', () => {
+  const v = LOWS[0], fixed = [world.town.still, foliage.still], corners = f => f.mesh.geometry.attributes.position.array; v.shadows = { near: { target: { position: new V3() } } }; v.thinOut(); let cost = 0, was = 0;
+  for (const l of LOWS) { v.size = l.size; v.camera.aspect = l.size.w / l.size.h; for (const [x, z] of [[0, 9.5], [0, 0], [-12.8, 4], [10, 0], [-6, 16], [0, 20], [-8, -10]]) {
+    stand(v, x, z, { yaw: x > 6 ? LOW_TURN : 0, wide: 0, lean: 0 }); v.camera.updateProjectionMatrix(); scene.onBeforeRender(null, scene, v.camera, null); const w = Math.round(l.size.w / 3), h = Math.round(l.size.h / 3), thin = v.lots.map(o => [o.mesh.geometry.attributes.position.array, o.index.array, o.mesh.geometry.drawRange.count]);
+    const a = depths(v.camera, w, h, fixed.map(f => [corners(f), f.full])), b = depths(v.camera, w, h, thin); let off = 0; a.forEach((d, i) => { if (Math.abs(d - b[i]) > d * 1e-3) off++; }); assert.ok(off <= w * h * 0.0005, `${l.name}, Bella at ${x}, ${z}: ${off} pixels of ${w * h} are not the same`);
+    if (w < h) { cost += thin.reduce((n, t) => n + t[2], 0); for (const f of fixed) for (const m of f.parts) { m.onBeforeRender(null, scene, v.camera); was += m.geometry.drawRange.count; } }
+    for (const f of fixed) for (const m of f.parts) assert.equal(m.layers.mask, 0, 'the town is not drawn twice');
+  } }
+  assert.ok(cost < was * 0.8, `${Math.round(cost / 21)} triangles on average, was ${Math.round(was / 21)}`);
+  // For every other view, and for any other camera, the town is the one it always was.
+  v.mode = 'window'; scene.onBeforeRender(null, scene, v.camera, null); assert.ok(v.lots.every(o => o.mesh.layers.mask === 0) && fixed.every(f => f.parts.some(m => m.layers.mask === 1))); v.mode = 'night'; v.size = { w: 390, h: 844 }; v.camera.aspect = 390 / 844;
+});
