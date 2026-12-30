@@ -26,7 +26,7 @@ function build(type, w, to) {
     t.of('gold'); for (const s of [-1, 1]) t.add(G.cyl, GOLD, s * 0.6, 0.75, 0, 0.45, 0.16, 0.45, 0, 0, PI / 2);
   }
 }
-// Blue mould, on the oldest cheese only.
+// Blue mould, on the oldest cheese only. On a wall it throws a shadow, as the rest of the wall does.
 function mould(type, w) {
   const b = new Builder().of('gem'), wall = type === 'wall'; for (let i = 0; i < 9; i++) b.add(G.small, 0x5a8cff, sin(i * 2.4) * (wall ? w / 2.4 : 1.2), wall ? 0.5 + (i % 4) * 0.35 : type === 'net' ? 0.23 : 0.2, wall ? 0.42 : cos(i * 2.4) * 1.2, 0.07); return b.build();
 }
@@ -43,7 +43,7 @@ export class Items {
     const list = [], to = (part, tint) => { if (chalk) tint = 'own'; let g = list.find(g => g.part === part && g.tint === tint); if (!g) list.push(g = { part, tint, b: new Builder() }); return g.b; };
     build(type, w, to); if (chalk) list.sort((a, b) => PARTS.indexOf(a.part) - PARTS.indexOf(b.part)); const parts = list.map(({ b }, joint) => ({ geo: b.build(), joint })); let reach = 0;
     for (const { geo } of parts) { geo.computeBoundingSphere(); const s = geo.boundingSphere; reach = max(reach, s.center.length() + s.radius); }
-    const k = this.kinds[key] = { joints: list.map(g => [g.part, g.tint]), reach: reach * 1.3, shape: null, dark: null, mould: null };      // some room for a cannon that rears back or a wall that has slumped
+    const k = this.kinds[key] = { joints: list.map(g => [g.part, g.tint]), reach: reach * 1.3, shape: null, dark: null, mould: null, bumps: null };      // some room for a cannon that rears back or a wall that has slumped
     if (chalk) { k.shape = this.chalk.shape(parts.map(p => ({ ...p, color: W }))); return k; }
     const casts = parts.filter(p => type === 'wall' || list[p.joint].part === 'turret'); k.shape = this.paint.shape(parts); if (casts.length) k.dark = this.dark.shape(casts); return k;
   }
@@ -55,14 +55,14 @@ export class Items {
     if (!state) return null;
     const { type, age, chalk, spent } = state, w = def.w || 2, kind = this.kind(type, w, chalk), it = { group: new T.Group(), type, key, kind, joint: this.first[spot], age, chalk: !!chalk, spent: !!spent, mouldy: age === 2 && !chalk && (!spent || type === 'net') };
     for (const [part] of kind.joints) if (!it[part]) it.group.add(it[part] = new T.Object3D()); if (type === 'wall' && spent) it.body.scale.set(1, 0.22, 1.3);
-    if (it.mouldy && !kind.mould) { const on = type === 'net' ? 'web' : 'body', free = kind.joints.findIndex(([p, t]) => p === on && t === 'own'); kind.mould = this.paint.shape([{ geo: mould(type, w), joint: free < 0 ? kind.joints.push([on, 'own']) - 1 : free }]); }
+    if (it.mouldy && !kind.mould) { const on = type === 'net' ? 'web' : 'body', free = kind.joints.findIndex(([p, t]) => p === on && t === 'own'), blobs = [{ geo: mould(type, w), joint: free < 0 ? kind.joints.push([on, 'own']) - 1 : free }]; kind.mould = this.paint.shape(blobs); if (type === 'wall') kind.bumps = this.dark.shape(blobs); }
     it.group.name = `${type} at ${spot}`; it.group.position.set(def.x, 0, def.z); if (def.side) it.group.rotation.y = PI / 2; this.scene.add(it.group); return this.at[spot] = it;
   }
   draw(stage) {
     for (const spot in this.at) {
       const it = this.at[spot], { kind, joint, spent } = it, p = it.group.matrixWorld.elements;
       for (let i = 0; i < kind.joints.length; i++) { const [part, tint] = kind.joints[i], o = it[part]; stage.move(joint + i, o.visible ? o.matrixWorld : GONE, tint === 'cheese' && !spent ? AGES[it.age] : TINTS[tint][spent ? 1 : 0]); }
-      if (kind.dark) this.dark.put(kind.dark, joint); if (!stage.sees(p[12], p[13], p[14], kind.reach)) continue;
+      if (kind.dark) this.dark.put(kind.dark, joint); if (it.mouldy && kind.bumps) this.dark.put(kind.bumps, joint); if (!stage.sees(p[12], p[13], p[14], kind.reach)) continue;
       if (it.chalk) this.chalk.put(kind.shape, joint); else this.paint.put(kind.shape, joint); if (it.mouldy) this.paint.put(kind.mould, joint);
     }
   }
