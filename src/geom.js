@@ -22,7 +22,7 @@ export const G = {
 };
 
 // What things are made of: [glow, metal, smoothness], each from 0 to 1. Every corner of every shape carries these three and how open it is to the sky,
-// as four bytes called `look`. A material that wants them declares `attribute vec4 look;`. paint.js does not read them yet.
+// as four bytes called `look`. A material that wants them declares `attribute vec4 look;`.
 export const STUFF = {
   plain: [0, 0, 0], plaster: [0, 0, 0], leaf: [0, 0, 0], fur: [0, 0, 0], stone: [0, 0, 0.3], timber: [0, 0, 0.22], cheese: [0, 0, 0.42], satin: [0, 0, 0.44], glass: [0, 0, 0.9], eye: [0, 0, 0.92],
   brass: [0, 1, 0.72], gold: [0, 1, 0.76], steel: [0, 0.95, 0.62], iron: [0, 0.7, 0.55], gem: [0.15, 0, 0.9],
@@ -37,7 +37,7 @@ export function withLook(geo, stuff = 'plain', open = 1) {
 // Builds one shape out of many. Corners are kept once and shared through an index, which is how batch.js takes them.
 //   of(name)  what the shapes added next are made of, from STUFF. It stays until it is changed.
 //   fine      shapes added while it is set (eyes, gems, inner ears) are drawn, but left out of outlines and shadows.
-//   lit       shapes added while it is set are lamplit from inside, like windows: their colour is stored 1 higher, and paint.js knows why.
+//   lit       shapes added while it is set are lamplit from inside, like windows: their colour is stored 1 higher, and the town's paint knows why.
 //   open      how much sky the shapes added next can see, from 0 to 1.
 const heap = () => ({ pos: [], nor: [], col: [], look: [], idx: [] });
 export class Builder {
