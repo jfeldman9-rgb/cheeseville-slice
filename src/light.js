@@ -5,7 +5,7 @@
 // The night is cool and lanterns are accents in it: small pools, the colour of honey, that end well before the next one begins. A fight has to read in either light.
 //
 // Brightness, in linear light: moonlit stone 0.12 to 0.22, lantern-lit stone 0.25 to 0.45, windows 2 to 3, flames 4 to 6,
-// effect cores 6 to 10. post.js makes everything above 1.2 glow. Materials never apply a tone curve themselves.
+// effect cores 6 to 10. post.js makes everything above 1.3 glow. Materials never apply a tone curve themselves.
 //
 // Every shape can carry `look`, four bytes a corner: glow, metal, smoothness, openness. (0, 0, 0, 1) is plain, rough and unshaded.
 import * as T from 'three';
@@ -134,7 +134,7 @@ vec3 airOver(vec3 c, vec3 p) {
   #endif
 }
 
-// Plain light stays under the 1.2 where post.js starts to glow. Only flames, windows, glints and effects glow: a street or a cat that does lays a haze over everyone near it.
+// Plain light stays under the 1.3 where post.js starts to glow. Only flames, windows, glints and effects glow: a street or a cat that does lays a haze over everyone near it.
 vec3 below(vec3 c) { return c / (1. + .8 * max(0., max(c.r, max(c.g, c.b)) - .75)); }
 const float LAMP = 4.2;
 // Light on anything that stands still. alb: its paint, as seen in full moonlight in Deep Night. sm: smoothness. me: metal. ao: how open it is.

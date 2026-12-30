@@ -30,7 +30,7 @@ function build(type, w, to) {
   if (type === 'net') {                // a net of mozzarella cord, slung just over the cobbles between four slim poles
     // Whoever fights here stands right on it, so it is thin and quiet and lets the street show through. It is its own part: it whips away when the net goes off, then grows back
     // until the net is ready again. Seven cords each way, flat in the middle and rising to the poles: fx.js (`wet`) lets light slide along them and counts on them lying just so.
-    // That light is nearly white and lies 14 cm up, a thumb's width to one side, so the cords lie right over it and cover most of it. What is left is a gleam along their sides, not a glowing grid.
+    // That light is nearly white, falls a thumb's width to one side, and is drawn over whatever is there: nothing in here can cover it. So the cords lie right under it, and no second grid shows beside them.
     const web = kit('web', 'cord').of('plain', W), n = Kit.rich ? 22 : 13, lie = (x, z) => [x + 0.014, 0.15 + 0.42 * (Math.abs(x * z) / (NET * NET)) ** 3, z - 0.018];
     for (let i = -3; i <= 3; i++) for (const turned of [0, 1]) cord(web, Array.from({ length: n + 1 }, (_, j) => { const u = -NET + 2 * NET * j / n; return turned ? lie(u, i * MESH) : lie(i * MESH, u); }), Math.abs(i) === 3 ? 0.03 : 0.022, i + turned * 7);
     for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const [x, y, z] = lie(i * MESH, j * MESH); web.turn(x, y - 0.012, z, [[0.05, 0], [0, 0.044]], 5, { low: 0.92, high: 1.2, hard: -1, from: i + j }); }
