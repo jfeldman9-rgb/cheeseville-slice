@@ -36,6 +36,8 @@ export class Kit {
   at(x, y, z, ry, fn, rx = 0, rz = 0) { this.saved.push(this.m.clone()); this.m.multiply(M.compose(P.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), ONE)); fn(this); this.m.copy(this.saved.pop()); return this; }
   // Small things that throw no shadow.
   fine(fn) { const was = this.b.fine; this.b.fine = true; fn(this); this.b.fine = was; return this; }
+  // Things whose shadow only the finer shadow map of a desktop has room for.
+  faint(fn) { if (!Kit.rich) return this.fine(fn); fn(this); return this; }
 
   // ---------- corners and triangles ----------
   // One corner: where, which way it faces, how bright its paint is and how open it is. Returns its number.
@@ -171,10 +173,19 @@ export class Kit {
       this.of('glass'); this.c.setRGB(1 + warm[0], 1 + warm[1], 1 + warm[2]); this.turn(x, y - s * 0.94, z, [[r * 0.62, 0], [r * 0.98, s * 0.2], [r * 0.8, s * 0.44]], 6, { low: 1, high: 1, hard: -1 }); this.of('gold', INK.gold).turn(x, y - s * 1.09, z, [[0, 0], [r * 0.24, s * 0.05], [0, s * 0.11]], 4); this.c.copy(c);
     });
   }
-  // A lit pane. Its paint says where on the pane a spot is and which window it is, and mat-town.js puts the room behind it.
-  pane(x, y, w, h, z = 0.02, seed = this.r()) {
-    const s = [this.skin, this.metal, this.smooth]; this.of('glass'); const c = this.c.clone(), at = (sx, sy) => { this.c.setRGB(4 + sx, sy, seed); return this.v(x + (sx - 0.5) * w, y + (sy - 0.5) * h, z, 0, 0, 1); };
+  // A lit pane. Its paint says where on the pane a spot is and which window it is, and mat-town.js puts the room behind it: a parlour behind leaded glass, or a shop with
+  // its shelves, which also needs to know how big the window is, in steps of 5 cm.
+  pane(x, y, w, h, z = 0.02, seed = this.r(), shop = false) {
+    const own = shop ? round(w * 20) + 64 * round(h * 20) + seed * 0.9 : seed, s = [this.skin, this.metal, this.smooth]; this.of('glass'); const c = this.c.clone(), at = (sx, sy) => { this.c.setRGB((shop ? 6 : 4) + sx, sy, own); return this.v(x + (sx - 0.5) * w, y + (sy - 0.5) * h, z, 0, 0, 1); };
     this.q(at(0, 0), at(1, 0), at(1, 1), at(0, 1)); [this.skin, this.metal, this.smooth] = s; this.c.copy(c); return this;
+  }
+  // A shop window, set back between the timbers: a dark frame, slim bars, and a deep sill to lean on. cols: how many panes across.
+  shop(x, y, w, h, { frame = INK.dark, cols = 3 } = {}) {
+    return this.fine(() => {
+      this.pane(x, y, w, h, 0.015, this.r(), true); this.of('post').paint(frame, 0.62); for (const e of [-1, 1]) this.block(x + e * (w / 2 - 0.02), y, 0.05, 0.07, h, 0.09, { c: 0, faces: e < 0 ? 'rf' : 'lf' });
+      for (let i = 1; i < cols; i++) this.block(x + (i / cols - 0.5) * w, y, 0.04, 0.042, h, 0.05, { c: 0, faces: 'lrf' }); this.of('beam').paint(frame, 0.62); this.block(x, y + h * 0.24, 0.04, w, 0.04, 0.045, { c: 0, faces: 'udf' }).block(x, y + h / 2 - 0.03, 0.05, w, 0.07, 0.09, { c: 0, faces: 'df' });
+      this.vary(INK.plank, 0.06).block(x, y - h / 2 - 0.01, 0.13, w + 0.1, 0.07, 0.24, { c: 0.018, faces: 'lrduf' });
+    });
   }
   // One shutter, folded back against the wall. s: -1 hangs left of the window, 1 right.
   shutter(x, y, w, h, s, color) {
@@ -185,10 +196,10 @@ export class Kit {
     });
   }
   // A window with frame, crossbars, sill and lintel. shut: which shutters it has, [left, right]. box: a flower box under it.
-  window(x, y, w, h, { frame = INK.oak, shutters = INK.teal, shut = [1, 1], box = false, stone = false, wide = w * 0.5, plain = false, z = 0 } = {}) {
-    if (z) return this.at(0, 0, z, 0, () => this.window(x, y, w, h, { frame, shutters, shut, box, stone, wide, plain }));
+  window(x, y, w, h, { frame = INK.oak, shutters = INK.teal, shut = [1, 1], box = false, stone = false, wide = w * 0.5, plain = false, shop = false, z = 0 } = {}) {
+    if (z) return this.at(0, 0, z, 0, () => this.window(x, y, w, h, { frame, shutters, shut, box, stone, wide, plain, shop }));
     this.fine(() => {
-      this.pane(x, y, w, h); this.of('post', frame); const t = plain ? 0.08 : 0.1;
+      this.pane(x, y, w, h, 0.02, this.r(), shop); this.of('post', frame); const t = plain ? 0.08 : 0.1;
       for (const s of [-1, 1]) this.block(x + s * (w / 2 + t / 2 - 0.01), y, 0.055, t, h + t, 0.11, { c: 0.018, faces: 'lrf' }); this.of('beam', frame); this.block(x, y + h / 2 + t / 2 - 0.01, 0.055, w + t * 1.4, t, 0.11, { c: 0.018, faces: 'udf' });
       this.block(x, y, 0.045, 0.05, h, 0.05, { c: 0, faces: 'lrf' }); this.block(x, y + h * 0.12, 0.045, w, 0.045, 0.045, { c: 0, faces: 'udf' });
       if (plain) { this.block(x, y - h / 2 - 0.05, 0.07, w + 0.24, 0.09, 0.14, { c: 0.015, faces: 'udf' }); return; }
@@ -247,7 +258,7 @@ export class Kit {
   // A cask: staves that bulge, three hoops, a lid sunk in the rim.
   barrel(x, y, z, r, h, { color = INK.plank, hoop = 'gilt', lid = null, lying = false } = {}) {
     const go = () => { this.of('post', color).turn(0, 0, 0, [[r * 0.8, 0], [r * 0.95, h * 0.22], [r, h * 0.5], [r * 0.95, h * 0.78], [r * 0.8, h]], 12, { foot: 0.7 }); this.fine(() => this.paint(color, 0.7).turn(0, 0, 0, [[r * 0.8, h], [r * 0.72, h], [r * 0.7, h - 0.05]], 12, { hard: 2 })); this.paint(lid ?? color, 0.9).turn(0, 0, 0, [[r * 0.71, h - 0.05], [0, h - 0.045]], 12);
-      this.of(hoop === 'iron' ? 'iron' : hoop, hoop === 'iron' ? INK.iron : INK.gold); this.fine(() => { for (const [f, k] of [[0.1, 0.875], [0.5, 1], [0.9, 0.875]]) this.turn(0, 0, 0, [[r * k + 0.026, h * f - 0.04], [r * k + 0.026, h * f + 0.04], [r * k - 0.01, h * f + 0.045]], 12, { hard: 2 }); }); };
+      this.of(hoop === 'iron' ? 'iron' : hoop, hoop === 'iron' ? INK.iron : INK.gold); this.fine(() => { for (const [f, k] of [[0.1, 0.875], [0.5, 1], [0.9, 0.875]]) this.turn(0, 0, 0, [[r * k + 0.026, h * f - 0.04], [r * k + 0.026, h * f + 0.04], [r * k - 0.01, h * f + 0.045]].slice(0, Kit.rich ? 3 : 2), 12, { hard: 2 }); }); };
     return lying ? this.at(x, y + r, z, lying === true ? 0 : lying, () => this.at(0, 0, -h / 2, 0, go, PI / 2)) : this.at(x, y, z, this.r(0, 6), go);
   }
   // A crate: boards inside a heavier frame, with a cross-brace on the sides you see.
@@ -261,6 +272,7 @@ export class Kit {
   }
   // A wheel of cheese lying down, with a waxed band. wedge: cut open, showing its holes.
   wheel(x, y, z, r, h, { color = INK.gold, band = 0xd9601a, n = 12, turn = 0 } = {}) {
+    if (r < 0.3 && !Kit.rich && !this.b.fine) return this.fine(() => this.wheel(x, y, z, r, h, { color, band, n, turn }));
     const b = h * 0.2; this.of('rind').vary(color, 0.05).turn(x, y, z, [[r - b, 0], [r, b], [r, h - b], [r - b, h], [0, h + 0.004]], n, { hard: 0.6, from: turn, low: 0.8 }); this.of('wax', band); this.skin = SKIN.rind; this.turn(x, y, z, [[r + 0.008, h * 0.36], [r + 0.012, h * 0.64]], n, { from: turn }); return this;
   }
   // Fairy lights on a wire: from x0 to x1, hung from hooks at the height y, z in front of the wall. Bulbs are lamplit from inside, like the windows.
@@ -278,14 +290,14 @@ export class Kit {
         this.pipe([[0.04, y + 0.62, 0], [0.2, y + 0.68, 0], [0.38, y + 0.62, 0], [0.43, y + 0.53, 0], [0.36, y + 0.49, 0]], [0.028, 0.028, 0.024, 0.02, 0.014], 5); this.pipe([[0.04, y + 0.2, 0], [0.12, y + 0.32, 0], [0.24, y + 0.5, 0], [0.26, y + 0.64, 0]], 0.018, 4);
       });
     } else {
-      iron().turn(x, 0, z, [[0.24, 0], [0.24, 0.07], [0.18, 0.13], [0.16, 0.27], [0.1, 0.36], [0.065, 0.48]], 6, { flat: true, low: 0.9, foot: 0.6 }); iron().turn(x, 0, z, [[0.06, 0.48], [0.05, y - 0.62]], 6); this.fine(() => this.of('gold', INK.gold).turn(x, 0, z, [[0.055, 0.86], [0.1, 0.9], [0.1, 0.94], [0.055, 0.98]], 6, { hard: 2 }));
-      // A collar under the lamp and four leaves that hold it.
-      this.fine(() => { this.turn(x, y - 0.62, z, [[0.05, 0], [0.095, 0.035], [0.05, 0.12]], 6); iron(); for (let i = 0; i < 4; i++) { const a = i * PI / 2 + PI / 4, s = sin(a), c = cos(a); this.pipe([[x + s * 0.04, y - 0.52, z + c * 0.04], [x + s * 0.2, y - 0.4, z + c * 0.2], [x + s * 0.13, y - 0.27, z + c * 0.13]], [0.026, 0.022, 0.01], 3); } });
+      this.faint(() => iron().turn(x, 0, z, [[0.24, 0], [0.24, 0.07], [0.18, 0.13], [0.16, 0.27], [0.1, 0.36], [0.065, 0.48]], 6, { flat: true, low: 0.9, foot: 0.6 })); iron().turn(x, 0, z, [[0.06, Kit.rich ? 0.48 : 0.1], [0.05, y - 0.62]], 6); this.fine(() => this.of('gold', INK.gold).turn(x, 0, z, [[0.055, 0.86], [0.1, 0.9], [0.1, 0.94], [0.055, 0.98]], 6, { hard: 2 }));
+      // A collar under the lamp and, where they are big enough to see, four leaves that hold it.
+      this.fine(() => { this.turn(x, y - 0.62, z, [[0.05, 0], [0.095, 0.035], [0.05, 0.12]], 6); iron(); if (Kit.rich) for (let i = 0; i < 4; i++) { const a = i * PI / 2 + PI / 4, s = sin(a), c = cos(a); this.pipe([[x + s * 0.04, y - 0.52, z + c * 0.04], [x + s * 0.2, y - 0.4, z + c * 0.2], [x + s * 0.13, y - 0.27, z + c * 0.13]], [0.026, 0.022, 0.01], 3); } });
     }
     // The cage: a dish, six bars, a hipped lid in two steps and a gold finial.
-    iron().turn(at, y, z, [[0.03, -0.36], [0.1, -0.3], [0.2, -0.24], [0.2, -0.2], [0.15, -0.2]], 6, { flat: true, low: 1, high: 1.2 }); this.fine(() => { for (let i = 0; i < 6; i++) { const a = i * PI / 3, s = sin(a), c = cos(a); this.pipe([[at + s * 0.165, y - 0.21, z + c * 0.165], [at + s * 0.222, y + 0.22, z + c * 0.222]], 0.017, 3); } });
+    this.faint(() => iron().turn(at, y, z, [[0.03, -0.36], [0.1, -0.3], [0.2, -0.24], [0.2, -0.2], [0.15, -0.2]], 6, { flat: true, low: 1, high: 1.2 })); this.fine(() => { for (let i = 0; i < 6; i++) { const a = i * PI / 3, s = sin(a), c = cos(a); this.pipe([[at + s * 0.165, y - 0.21, z + c * 0.165], [at + s * 0.222, y + 0.22, z + c * 0.222]], 0.017, 3); } });
     this.turn(at, y, z, [[0.24, 0.2], [0.33, 0.215], [0.33, 0.25], [0.15, 0.41], [0.13, 0.46], [0.05, 0.54]], 6, { flat: true, low: 0.9, high: 1.25 }); 
-    this.fine(() => { this.of('gold', INK.gold).turn(at, y + 0.53, z, [[0.045, 0], [0.068, 0.05], [0.02, 0.11], [0, 0.2]], 6); for (let i = 0; i < 6; i++) { const a = i * PI / 3; this.of('gold', INK.gold).turn(at + sin(a) * 0.325, y + 0.19, z + cos(a) * 0.325, [[0, 0], [0.04, 0.045], [0, 0.11]], 3, { hard: 2 }); } });
+    this.fine(() => { this.of('gold', INK.gold).turn(at, y + 0.53, z, [[0.045, 0], [0.068, 0.05], [0.02, 0.11], [0, 0.2]], 6); if (Kit.rich) for (let i = 0; i < 6; i++) { const a = i * PI / 3; this.of('gold', INK.gold).turn(at + sin(a) * 0.325, y + 0.19, z + cos(a) * 0.325, [[0, 0], [0.04, 0.045], [0, 0.11]], 3, { hard: 2 }); } });
     return this;
   }
 }
@@ -311,9 +323,15 @@ export function trim(fixed, { picture = true } = {}) {
 //   above: also make the lighter town for the planning map: from that far up nothing shows but what faces the sky, and the biggest walls.
 const F = new T.Frustum(), PV = new T.Matrix4(), SLICE = 1, LONG = 2, aim = c => F.setFromProjectionMatrix(PV.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse), c.coordinateSystem, c.reversedDepth);
 export const highUp = c => !!c.isPerspectiveCamera && c.projectionMatrix.elements[5] < c.position.y * 0.07;         // a metre of ground takes up less than 7% of half the picture
+// A piece in boxes of its own, one for every two metres of it. The box round a whole house with a sign on an arm is mostly air, and would call the house seen long before any of it is.
+const NOOK = 2;
+function boxesOf(p, l) {
+  const all = new Map(); for (let q = 0; q < l.length; q += 3) { const [i, j, k] = [l[q] * 3, l[q + 1] * 3, l[q + 2] * 3], key = [0, 1, 2].map(a => Math.floor((p[i + a] + p[j + a] + p[k + a]) / 3 / NOOK)).join(); let b = all.get(key); if (!b) all.set(key, b = new T.Box3()); for (const n of [i, j, k]) b.expandByPoint(P.set(p[n], p[n + 1], p[n + 2])); }
+  return [...all.values()].map(b => b.expandByScalar(0.15));
+}
 export function inSight(fixed, order, { edges = [], above = false } = {}) {
   const mesh = fixed.mesh, g = mesh.geometry, p = g.attributes.position.array, { full, ranges } = fixed, Index = full.constructor, cols = [...edges, 0].map(() => []), side = x => edges.filter(e => x >= e).length, away = new Set();
-  const add = (c, z, l, piece) => { const box = new T.Box3(); for (const i of l) box.expandByPoint(P.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2])); box.getCenter(P); cols[c ?? side(P.x)].push({ z: z ?? P.z, l, piece, box: box.expandByScalar(0.15) }); };      // leaves sway a little
+  const add = (c, z, l, piece) => { const box = new T.Box3(); for (const i of l) box.expandByPoint(P.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2])); box.getCenter(P); cols[c ?? side(P.x)].push({ z: z ?? P.z, l, piece, box: box.expandByScalar(0.15), parts: boxesOf(p, l) }); };      // leaves sway a little
   const always = order.some(([, how]) => how < 0) && []; for (const [i, how] of order) {
     const { start, count } = ranges[i], l = full.subarray(start, start + count); if (how < 1) { add(how ? 0 : null, how ? -1e9 : null, l, i); continue; }
     const cut = cols.map(() => new Map()); for (let q = 0; q < count; q += 3) { const [i, j, k] = [l[q] * 3, l[q + 1] * 3, l[q + 2] * 3], c = cut[side((p[i] + p[j] + p[k]) / 3)], south = max(p[i + 2], p[j + 2], p[k + 2]), z = Math.floor(south / SLICE); if (always && south - min(p[i + 2], p[j + 2], p[k + 2]) > LONG) { always.push(l[q], l[q + 1], l[q + 2]); continue; } if (!c.has(z)) c.set(z, []); c.get(z).push(l[q], l[q + 1], l[q + 2]); } cut.forEach((m, c) => m.forEach((l, z) => add(c, (z + 0.5) * SLICE, l)));
@@ -325,7 +343,7 @@ export function inSight(fixed, order, { edges = [], above = false } = {}) {
   if (all.length !== full.length) throw Error('inSight: a piece is missing'); fixed.full = Index.from(all);
   const twin = (name, l, bins) => { const q = new T.BufferGeometry(), m = new T.Mesh(q, mesh.material); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(new T.BufferAttribute(l, 1)); q.boundingSphere = bins.reduce((b, { box }) => b.union(box), new T.Box3()).getBoundingSphere(new T.Sphere()); m.name = name; m.matrixAutoUpdate = false; m.receiveShadow = true; mesh.parent.add(m); return m; };
   const parts = fixed.parts = cols.map((bins, c) => { const l = fixed.full.slice(from[c], from[c + 1]); if (c !== home) return twin(`${mesh.name}, column ${c}`, l, bins); g.setIndex(new T.BufferAttribute(l, 1)); return mesh; });
-  const range = l => { let a = 0, b = l.length; while (a < b && !F.intersectsBox(l[a].box)) a++; while (b > a && !F.intersectsBox(l[b - 1].box)) b--; return a < b ? [l[a].start, l[b - 1].end - l[a].start] : [0, 0]; };
+  const shows = b => F.intersectsBox(b.box) && b.parts.some(q => F.intersectsBox(q)), range = l => { let a = 0, b = l.length; while (a < b && !shows(l[a])) a++; while (b > a && !shows(l[b - 1])) b--; return a < b ? [l[a].start, l[b - 1].end - l[a].start] : [0, 0]; };
   parts.forEach((m, c) => { m.onBeforeRender = (r, s, camera) => { aim(camera); m.geometry.setDrawRange(...range(cols[c])); }; });
   fixed.show = (i, on) => { const { start, count } = fixed.ranges[i], c = from.findLastIndex(f => f <= start), ix = parts[c].geometry.index, at = start - from[c]; if (on) { ix.array.set(fixed.full.subarray(start, start + count), at); away.delete(i); } else { ix.array.fill(0, at, at + count); away.add(i); } ix.addUpdateRange(at, count); ix.needsUpdate = true; };
   if (above) { fixed.above = twin(`${mesh.name}, from above`, Index.from(flat(p, all)), cols.flat()); fixed.above.layers.mask = 0; } if (parts.length < 2 && !above) return fixed;

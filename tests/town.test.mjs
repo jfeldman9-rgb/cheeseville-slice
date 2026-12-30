@@ -9,7 +9,7 @@ const pen = new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) =>
 globalThis.document = { createElement: () => ({ getContext: () => pen }) };
 
 const T = await import('three'), { World } = await import('../src/world.js'), { Foliage } = await import('../src/foliage.js'), { Kit, SKIN, seen, casts } = await import('../src/kit.js'), { Builder } = await import('../src/geom.js');
-const { NODES, EDGES, HAUL_PATH, HOUSES, HOME, SPOT } = await import('../src/config.js'), { nightView } = await import('../src/frame.js'), { SWISS } = await import('../src/items.js'), { View } = await import('../src/view.js');
+const { NODES, EDGES, HAUL_PATH, HOUSES, HOME, SPOT, AREAS, COURT_R, LAMPS } = await import('../src/config.js'), { nightView } = await import('../src/frame.js'), { SWISS } = await import('../src/items.js'), { View } = await import('../src/view.js');
 
 function district() { const scene = new T.Scene(), world = new World(scene), foliage = new Foliage({ scene, world, tier: { name: 'phone' }, step: {} }); scene.updateMatrixWorld(true); return { scene, world, foliage }; }
 const D = district(), OURS = /^(town|foliage|banner|lantern)/, meshes = []; D.scene.traverse(o => { if ((o.isMesh || o.isPoints) && OURS.test(o.name)) meshes.push(o); });
@@ -74,6 +74,27 @@ test('nothing stands at knee to head height on any way the cats take', () => {
   const ways = [...EDGES.map(([a, b]) => [NODES[a], NODES[b]]), ...HAUL_PATH.slice(2).map((p, i) => [HAUL_PATH[i + 1], p])], far = (x, z, [ax, az], [bx, bz]) => { const dx = bx - ax, dz = bz - az, k = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - ax - dx * k, z - az - dz * k); }, bad = [];
   for (const c of corners()) if (c.y > 0.45 && c.y < 1.7 && c.z > -21 && Math.hypot(c.x - HOME[0], c.z - HOME[1]) > 2.2 && ways.some(([a, b]) => far(c.x, c.z, a, b) < 1)) bad.push([c.x, c.y, c.z].map(v => +v.toFixed(2)).join(' '));
   assert.equal(bad.length, 0, `${bad.length} corners in the way, such as ${bad.slice(0, 8).join(' | ')}`);
+});
+test('garlands hang over the lanes, out of reach and out of the way of the view up to the Gate, and cost no draw of their own', () => {
+  const m = D.world.town.banners, { position: p, look: l } = m.geometry.attributes, kinds = { 40: 0, 90: 0, 255: 0 }; assert.equal(l.count, p.count);
+  for (let i = 0; i < p.count; i++) { const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)], k = l.array[i * 4]; kinds[k]++; if (k === 40) continue; assert.ok(y > 2.2 && y < 4.6, `${y.toFixed(2)} m up`); assert.ok(!(Math.abs(x) < 3.3 && z < 17), `one hangs across Main Street at ${x.toFixed(1)}, ${z.toFixed(1)}`); }
+  assert.deepEqual(Object.keys(kinds), ['40', '90', '255']); assert.ok(kinds[90] > 200 && kinds[255] > 200, 'pennants and bulbs'); assert.ok(tris(m) < 1800, `${tris(m)} triangles`);
+});
+test('no shop sign hangs so low over ground she can walk on that it touches the crown of Bella, who is 2.23 m tall with it', () => {
+  const walk = (x, z) => Math.hypot(x, z) < COURT_R - 0.1 || AREAS.some(a => x > a.x0 + 0.1 && x < a.x1 - 0.1 && z > a.z0 + 0.1 && z < a.z1 - 0.1), beside = (x, z) => HOUSES.some(([x0, x1, z0, z1]) => z > z0 && z < z1 && (x > x0 - 1.3 && x < x0 || x > x1 && x < x1 + 1.3)), low = []; let over = 0;
+  for (const c of corners()) { if (c.y < 1.75 || c.y > 3.4 || !walk(c.x, c.z) || !beside(c.x, c.z) || LAMPS.some(([x, z]) => Math.hypot(c.x - x, c.z - z) < 0.75)) continue; over++; if (c.y < 2.3) low.push([c.x, c.y, c.z].map(v => +v.toFixed(2)).join(' ')); }
+  assert.ok(over > 100, `${over} corners`); assert.equal(low.length, 0, `${low.length} corners, such as ${low.slice(0, 6).join(' | ')}`);
+});
+test('every house that shows a side to the street has a shop window in it, and each knows how big it is', () => {
+  const found = new Map(); for (const [i, f] of D.world.town.fade.entries()) {
+    const m = f.ghost.geometry, { position: p, color: c, look: l } = m.attributes, panes = new Map(); for (const a of m.index.array) if (l.array[a * 4] === 255 && c.getX(a) > 5.5) { const k = c.getZ(a); if (!panes.has(k)) panes.set(k, new T.Box3()); panes.get(k).expandByPoint(new T.Vector3().fromBufferAttribute(p, a)); }
+    found.set(i, panes.size); for (const [k, box] of panes) { const size = box.getSize(new T.Vector3()), pack = Math.floor(k), w = pack % 64 * 0.05, h = Math.floor(pack / 64) * 0.05; assert.ok(Math.abs(Math.max(size.x, size.z) - w) < 0.04 && Math.abs(size.y - h) < 0.04, `house ${i}: ${w} by ${h}, really ${size.toArray().map(v => v.toFixed(2))}`); }
+  }
+  for (const i of [0, 1, 2, 3, 4, 5, 6]) assert.ok(found.get(i) >= 1, `house ${i} has none`);
+});
+test('the road past the Gate is framed, dark and free: only the eyes of whoever comes up it shine', () => {
+  let near = 0, lit = 0, light = 0; for (const o of STILL.parts) { if (/shadow/.test(o.name)) continue; const { position: p, look: l, color: c } = o.geometry.attributes; for (const i of new Set(o.geometry.index.array)) { const x = Math.abs(p.getX(i)), y = p.getY(i), z = p.getZ(i); if (z > -21 || z < -64 || x > 11) continue; near++; if (l.array[i * 4] === 255) lit++; if (Math.max(c.getX(i), c.getY(i), c.getZ(i)) > 0.2 && l.array[i * 4] !== SKIN.wild) light++; assert.ok(!(x < 2.6 && y > 0.45 && z > -31), `something stands in the road at ${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}`); } }
+  assert.ok(near > 1500, `${near} corners`); assert.equal(lit, 0, 'no lamp out there'); assert.ok(light < near * 0.05, `${light} of ${near} are light`);
 });
 test('every surface has a name the paint knows, and every corner is a real place', () => {
   const known = new Set([...Object.values(SKIN), 38, 255]), odd = new Set(); let n = 0; for (const c of corners()) { n++; if (!known.has(c.skin)) odd.add(c.skin); if (!(Number.isFinite(c.x) && Number.isFinite(c.y) && Number.isFinite(c.z))) assert.fail('a corner that is nowhere'); } assert.ok(n > 30000); assert.deepEqual([...odd], []);
