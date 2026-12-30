@@ -36,6 +36,8 @@ export class Kit {
   at(x, y, z, ry, fn, rx = 0, rz = 0) { this.saved.push(this.m.clone()); this.m.multiply(M.compose(P.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), ONE)); fn(this); this.m.copy(this.saved.pop()); return this; }
   // Small things that throw no shadow.
   fine(fn) { const was = this.b.fine; this.b.fine = true; fn(this); this.b.fine = was; return this; }
+  // Things whose shadow only the finer shadow map of a desktop has room for.
+  faint(fn) { if (!Kit.rich) return this.fine(fn); fn(this); return this; }
 
   // ---------- corners and triangles ----------
   // One corner: where, which way it faces, how bright its paint is and how open it is. Returns its number.
@@ -256,7 +258,7 @@ export class Kit {
   // A cask: staves that bulge, three hoops, a lid sunk in the rim.
   barrel(x, y, z, r, h, { color = INK.plank, hoop = 'gilt', lid = null, lying = false } = {}) {
     const go = () => { this.of('post', color).turn(0, 0, 0, [[r * 0.8, 0], [r * 0.95, h * 0.22], [r, h * 0.5], [r * 0.95, h * 0.78], [r * 0.8, h]], 12, { foot: 0.7 }); this.fine(() => this.paint(color, 0.7).turn(0, 0, 0, [[r * 0.8, h], [r * 0.72, h], [r * 0.7, h - 0.05]], 12, { hard: 2 })); this.paint(lid ?? color, 0.9).turn(0, 0, 0, [[r * 0.71, h - 0.05], [0, h - 0.045]], 12);
-      this.of(hoop === 'iron' ? 'iron' : hoop, hoop === 'iron' ? INK.iron : INK.gold); this.fine(() => { for (const [f, k] of [[0.1, 0.875], [0.5, 1], [0.9, 0.875]]) this.turn(0, 0, 0, [[r * k + 0.026, h * f - 0.04], [r * k + 0.026, h * f + 0.04], [r * k - 0.01, h * f + 0.045]], 12, { hard: 2 }); }); };
+      this.of(hoop === 'iron' ? 'iron' : hoop, hoop === 'iron' ? INK.iron : INK.gold); this.fine(() => { for (const [f, k] of [[0.1, 0.875], [0.5, 1], [0.9, 0.875]]) this.turn(0, 0, 0, [[r * k + 0.026, h * f - 0.04], [r * k + 0.026, h * f + 0.04], [r * k - 0.01, h * f + 0.045]].slice(0, Kit.rich ? 3 : 2), 12, { hard: 2 }); }); };
     return lying ? this.at(x, y + r, z, lying === true ? 0 : lying, () => this.at(0, 0, -h / 2, 0, go, PI / 2)) : this.at(x, y, z, this.r(0, 6), go);
   }
   // A crate: boards inside a heavier frame, with a cross-brace on the sides you see.
@@ -270,6 +272,7 @@ export class Kit {
   }
   // A wheel of cheese lying down, with a waxed band. wedge: cut open, showing its holes.
   wheel(x, y, z, r, h, { color = INK.gold, band = 0xd9601a, n = 12, turn = 0 } = {}) {
+    if (r < 0.3 && !Kit.rich && !this.b.fine) return this.fine(() => this.wheel(x, y, z, r, h, { color, band, n, turn }));
     const b = h * 0.2; this.of('rind').vary(color, 0.05).turn(x, y, z, [[r - b, 0], [r, b], [r, h - b], [r - b, h], [0, h + 0.004]], n, { hard: 0.6, from: turn, low: 0.8 }); this.of('wax', band); this.skin = SKIN.rind; this.turn(x, y, z, [[r + 0.008, h * 0.36], [r + 0.012, h * 0.64]], n, { from: turn }); return this;
   }
   // Fairy lights on a wire: from x0 to x1, hung from hooks at the height y, z in front of the wall. Bulbs are lamplit from inside, like the windows.
@@ -287,12 +290,12 @@ export class Kit {
         this.pipe([[0.04, y + 0.62, 0], [0.2, y + 0.68, 0], [0.38, y + 0.62, 0], [0.43, y + 0.53, 0], [0.36, y + 0.49, 0]], [0.028, 0.028, 0.024, 0.02, 0.014], 5); this.pipe([[0.04, y + 0.2, 0], [0.12, y + 0.32, 0], [0.24, y + 0.5, 0], [0.26, y + 0.64, 0]], 0.018, 4);
       });
     } else {
-      iron().turn(x, 0, z, [[0.24, 0], [0.24, 0.07], [0.18, 0.13], [0.16, 0.27], [0.1, 0.36], [0.065, 0.48]], 6, { flat: true, low: 0.9, foot: 0.6 }); iron().turn(x, 0, z, [[0.06, 0.48], [0.05, y - 0.62]], 6); this.fine(() => this.of('gold', INK.gold).turn(x, 0, z, [[0.055, 0.86], [0.1, 0.9], [0.1, 0.94], [0.055, 0.98]], 6, { hard: 2 }));
-      // A collar under the lamp and four leaves that hold it.
-      this.fine(() => { this.turn(x, y - 0.62, z, [[0.05, 0], [0.095, 0.035], [0.05, 0.12]], 6); iron(); for (let i = 0; i < 4; i++) { const a = i * PI / 2 + PI / 4, s = sin(a), c = cos(a); this.pipe([[x + s * 0.04, y - 0.52, z + c * 0.04], [x + s * 0.2, y - 0.4, z + c * 0.2], [x + s * 0.13, y - 0.27, z + c * 0.13]], [0.026, 0.022, 0.01], 3); } });
+      this.faint(() => iron().turn(x, 0, z, [[0.24, 0], [0.24, 0.07], [0.18, 0.13], [0.16, 0.27], [0.1, 0.36], [0.065, 0.48]], 6, { flat: true, low: 0.9, foot: 0.6 })); iron().turn(x, 0, z, [[0.06, Kit.rich ? 0.48 : 0.1], [0.05, y - 0.62]], 6); this.fine(() => this.of('gold', INK.gold).turn(x, 0, z, [[0.055, 0.86], [0.1, 0.9], [0.1, 0.94], [0.055, 0.98]], 6, { hard: 2 }));
+      // A collar under the lamp and, where they are big enough to see, four leaves that hold it.
+      this.fine(() => { this.turn(x, y - 0.62, z, [[0.05, 0], [0.095, 0.035], [0.05, 0.12]], 6); iron(); if (Kit.rich) for (let i = 0; i < 4; i++) { const a = i * PI / 2 + PI / 4, s = sin(a), c = cos(a); this.pipe([[x + s * 0.04, y - 0.52, z + c * 0.04], [x + s * 0.2, y - 0.4, z + c * 0.2], [x + s * 0.13, y - 0.27, z + c * 0.13]], [0.026, 0.022, 0.01], 3); } });
     }
     // The cage: a dish, six bars, a hipped lid in two steps and a gold finial.
-    iron().turn(at, y, z, [[0.03, -0.36], [0.1, -0.3], [0.2, -0.24], [0.2, -0.2], [0.15, -0.2]], 6, { flat: true, low: 1, high: 1.2 }); this.fine(() => { for (let i = 0; i < 6; i++) { const a = i * PI / 3, s = sin(a), c = cos(a); this.pipe([[at + s * 0.165, y - 0.21, z + c * 0.165], [at + s * 0.222, y + 0.22, z + c * 0.222]], 0.017, 3); } });
+    this.faint(() => iron().turn(at, y, z, [[0.03, -0.36], [0.1, -0.3], [0.2, -0.24], [0.2, -0.2], [0.15, -0.2]], 6, { flat: true, low: 1, high: 1.2 })); this.fine(() => { for (let i = 0; i < 6; i++) { const a = i * PI / 3, s = sin(a), c = cos(a); this.pipe([[at + s * 0.165, y - 0.21, z + c * 0.165], [at + s * 0.222, y + 0.22, z + c * 0.222]], 0.017, 3); } });
     this.turn(at, y, z, [[0.24, 0.2], [0.33, 0.215], [0.33, 0.25], [0.15, 0.41], [0.13, 0.46], [0.05, 0.54]], 6, { flat: true, low: 0.9, high: 1.25 }); 
     this.fine(() => { this.of('gold', INK.gold).turn(at, y + 0.53, z, [[0.045, 0], [0.068, 0.05], [0.02, 0.11], [0, 0.2]], 6); if (Kit.rich) for (let i = 0; i < 6; i++) { const a = i * PI / 3; this.of('gold', INK.gold).turn(at + sin(a) * 0.325, y + 0.19, z + cos(a) * 0.325, [[0, 0], [0.04, 0.045], [0, 0.11]], 3, { hard: 2 }); } });
     return this;

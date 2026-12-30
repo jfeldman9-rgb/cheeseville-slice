@@ -42,7 +42,8 @@ function garland([a, b, sag], put, idx) {
     const [x, y, z] = at(i / n), now = [put(x, y + 0.011, z, side, 0, 90, 4), put(x, y - 0.011, z, side, 0, 90, 4)]; if (last) idx.push(last[0], last[1], now[0], now[0], last[1], now[1]); last = now; if (i === n) break;
     // Between two knots of the cord hangs a pennant; under every other knot a bulb.
     const [x0, y0, z0] = at((i + 0.16) / n), [x1, y1, z1] = at((i + 0.84) / n), hue = i % 4; idx.push(put(x0, y0, z0, side, 0, 90, hue), put((x0 + x1) / 2, (y0 + y1) / 2 - 0.3, (z0 + z1) / 2, side, 0.75, 90, hue), put(x1, y1, z1, side, 0, 90, hue));
-    if (i) { const r = 0.045, p = [[0, 0.02, 0], [r, -0.05, 0], [0, -0.05, r], [-r, -0.05, 0], [0, -0.05, -r], [0, -0.13, 0]].map(([u, v, w]) => put(x + u, y + v, z + w, [0, 0, 1], 0, 255, i % 3 ? 1 : 2)); for (let j = 1; j < 5; j++) { const k = j % 4 + 1; idx.push(p[0], p[j], p[k], p[5], p[k], p[j]); } }
+    if (i && !Kit.rich) for (const [u, w] of [[0.05, 0], [0, 0.05]]) { const hot = i % 3 ? 1 : 2, q = [[0, 0.02, 0], [u, -0.05, w], [0, -0.13, 0], [-u, -0.05, -w]].map(([a, c, d]) => put(x + a, y + c, z + d, [0, 0, 1], 0, 255, hot)); idx.push(q[0], q[3], q[2], q[0], q[2], q[1]); }          // two crossed squares will do on a phone
+    else if (i) { const r = 0.045, p = [[0, 0.02, 0], [r, -0.05, 0], [0, -0.05, r], [-r, -0.05, 0], [0, -0.05, -r], [0, -0.13, 0]].map(([u, v, w]) => put(x + u, y + v, z + w, [0, 0, 1], 0, 255, i % 3 ? 1 : 2)); for (let j = 1; j < 5; j++) { const k = j % 4 + 1; idx.push(p[0], p[j], p[k], p[5], p[k], p[j]); } }
   }
 }
 function banners() {
@@ -107,7 +108,7 @@ function house(b, x0, x1, z0, z1, h, i) {
       if (SIGNS[i]) hang(k, (s === 'w' ? 1 : -1) * (a - 0.42), min(h - 0.12, 2.92), s === 'w' ? -1 : 1, ...SIGNS[i]);
     }
     else {
-      const wins = narrow ? [-0.25 * w] : [-0.27 * w, 0.27 * w], y = h * 0.62; for (const x of wins) { const ww = narrow ? 0.9 : 0.76; k.window(x, y, ww, 0.82, { frame: S.wood, shutters: S.paint, stone: S.stone, box: true, shop: true, shut: narrow ? [1, 1] : [x < 0 ? 1 : 0, x > 0 ? 1 : 0], wide: narrow ? 0.3 : 0.4 }); planting(k, x, y - 0.55, 0.2, ww + 0.14, { colors: S.bloom, ramp: i % 2 ? 'box' : 'moss' }); }
+      const wins = narrow ? [-0.25 * w] : [-0.27 * w, 0.27 * w], y = h * 0.62; for (const x of wins) { const ww = narrow ? 0.9 : 0.76; k.window(x, y, ww, 0.82, { frame: S.wood, shutters: S.paint, stone: S.stone, box: true, shop: true, shut: narrow ? [1, 1] : [x < 0 ? 1 : 0, x > 0 ? 1 : 0], wide: narrow ? 0.3 : 0.4 }); planting(k, x, y - 0.55, 0.2, ww + 0.14, { colors: S.bloom, ramp: i % 2 ? 'box' : 'moss' }); if (Kit.rich) ivy(k, x - ww * 0.42, y - 0.84, ww * 0.84, 0.3, 20, { down: true, z: 0.35, ramp: i % 2 ? 'ivy' : 'moss', blossoms: 5, color: S.bloom[0] }); }
       k.at(0, 0, 0.09, 0, () => k.door(narrow ? 0.25 * w : 0, narrow ? 0.74 : 0.84, 1.42, { color: i % 2 ? 0x7c3b2a : 0x2f6470, tone: S.tone }));
     }
   };
@@ -370,9 +371,10 @@ function goods(k) {
   // On the terrace over the cellar: casks, crates and cheese put up to age.
   k.at(8.95, 0.86, 4.75, 0, () => { k.barrel(0, 0, 0, 0.44, 0.95); k.barrel(0.98, 0, 0.12, 0.44, 0.95, { hoop: 'iron' }); k.barrel(0.46, 0, -0.72, 0.4, 0.86); k.wheel(0.98, 0.95, 0.12, 0.34, 0.22); }); k.crate(11.6, 0.86, 4.7, 0.82, 0.12); k.crate(12.5, 0.86, 4.85, 0.66, -0.25, { color: 0x8a5636 }); k.crate(11.75, 1.68, 4.68, 0.56, 0.5, { color: 0x6d3f2c }); k.wheel(12.5, 1.52, 4.85, 0.3, 0.2);
   k.at(14.7, 0.86, 4.75, 0, () => { for (let i = 0; i < 3; i++) k.wheel(0, i * 0.3, 0, 0.5 - i * 0.03, 0.29, { color: [0xf8a220, 0xffbe45, 0xe88a18][i], turn: i }); k.barrel(1.15, 0, 0, 0.44, 0.95); k.barrel(1.95, 0, 0.25, 0.4, 0.86, { hoop: 'iron' }); });
-  // The press: a wheel in its mould under an iron screw.
-  k.at(7.95, 0.86, 5.35, 0.35, () => {
-    k.of('beam').vary(INK.oak, 0.06).block(0, 0.12, 0, 1.0, 0.14, 0.62, { c: 0.025, faces: 'lrubf' }); k.vary(INK.oak, 0.06).block(0, 1.36, 0, 1.0, 0.18, 0.2, { c: 0.03 }); k.of('post'); for (const e of [-1, 1]) { k.vary(INK.oak, 0.08).block(e * 0.4, 0.73, 0, 0.13, 1.1, 0.15, { c: 0.02, faces: 'lrbf' }); k.block(e * 0.4, 0.03, 0, 0.15, 0.08, 0.66, { c: 0, faces: 'lrf' }); }
+  // Along Main Street, close under the walls where nobody can walk: casks and a crate outside the cider house, and at the dairy's far corner the press, a wheel in its mould under an iron screw.
+  k.barrel(-6.35, 0, 2.62, 0.29, 0.68); k.barrel(-6.37, 0, 3.24, 0.26, 0.6, { hoop: 'iron' }); k.crate(-6.36, 0, 1.96, 0.54, 0.06, { color: 0x8a5636 }); k.wheel(-6.36, 0.54, 1.96, 0.2, 0.14, { color: 0xffc24a, band: 0xb3202f, n: 9 }); k.crate(7.0, 0, -4.05, 0.5, 0.05); k.barrel(6.98, 0, -4.66, 0.27, 0.64);
+  k.at(-6.4, 0, -3.42, PI / 2, () => {
+    k.of('beam').vary(INK.oak, 0.06).block(0, 0.12, 0, 1.0, 0.14, 0.5, { c: 0.025, faces: 'lrubf' }); k.vary(INK.oak, 0.06).block(0, 1.36, 0, 1.0, 0.18, 0.2, { c: 0.03 }); k.of('post'); for (const e of [-1, 1]) { k.vary(INK.oak, 0.08).block(e * 0.4, 0.73, 0, 0.13, 1.1, 0.15, { c: 0.02, faces: 'lrbf' }); k.block(e * 0.4, 0.03, 0, 0.15, 0.08, 0.52, { c: 0, faces: 'lrf' }); }
     k.wheel(0, 0.19, 0, 0.25, 0.26, { color: 0xffc24a, band: 0x7a4a30, n: 9 }); k.of('beam').vary(INK.plank, 0.06).block(0, 0.5, 0, 0.44, 0.08, 0.4, { c: 0.015 }); k.of('iron', INK.iron).turn(0, 0.54, 0, [[0.09, 0], [0.04, 0.06], [0.04, 1.05]], 6, { hard: 0.5 }); k.fine(() => { k.pipe([[-0.34, 1.6, 0.1], [0.34, 1.6, -0.1]], 0.022, 4); k.of('gold', INK.gold); for (const e of [-1, 1]) k.turn(e * 0.35, 1.55, e * -0.1, [[0, 0], [0.045, 0.05], [0, 0.1]], 5); });
   });
   // Bait at the dead end of the cellar: a rack of great wheels against the wall.
@@ -406,13 +408,14 @@ function goods(k) {
 // The cats come up this road, and their eyes have to stay the brightest thing on it. So nothing here is lit, all of it stands dark against the mist, and out of their way.
 const RUIN = -43, POST = -28.6, soft = (a, b, v) => { const f = min(1, max(0, (v - a) / (b - a))); return f * f * (3 - 2 * f); };
 // The land out there: level as far as the cats start, then the road climbs a brow between two banks and is gone behind it. What lies beyond is only shapes in the mist.
-const rise = (x, z) => { const a = abs(x); return 1.8 * soft(-30, -35.5, z) * (1 - 0.6 * soft(-37.5, -50, z)) * (1 - soft(11, 17, a)) + (0.5 + 0.25 * sin(z * 0.6 + (x > 0 ? 2 : 0))) * soft(3.1, 6, a) * (1 - soft(8, 16.5, a)) * soft(-20.5, -27, z); };
+const rise = (x, z) => { const a = abs(x); return (1.8 - 0.17 * cos(a * 2.6) + 0.1 * sin(x * 1.7 + 1)) * soft(-30, -35.5, z) * (1 - 0.6 * soft(-37.5, -50, z)) * (1 - soft(11, 17, a)) + (0.5 + 0.25 * sin(z * 0.6 + (x > 0 ? 2 : 0))) * soft(3.1, 6, a) * (1 - soft(8, 16.5, a)) * soft(-20.5, -27, z); };
 function pass(k) {
   const NIGHT = 0x2b2447, stone = (...a) => k.vary(NIGHT, 0.16).block(...a); k.open = 0.72;
-  // The paving ends a few steps outside, and trodden earth over old flags goes on. It lies just over the paved road, whose puddles would shine all the way to the hills.
-  const Z = [-21, -25, -28.5, -30.5, -32, -33.6, -35.5, -38, -43, -50, -58], N = Z.length - 1, at0 = (X, w) => (u, v) => { const x = X[round(u * (X.length - 1))], z = Z[round(v * N)]; return [x, rise(x, z) + (abs(x) < 3 ? 0.016 : abs(x) > 16 ? -0.1 : -0.012), z - (v ? 0 : w * sin(x * 2.3))]; };
-  k.of('flag').sheet(5, N, at0([-2.98, -1.9, -0.7, 0.7, 1.9, 2.98], 0.5), (u, v) => { const i = round(u * 5), q = (i === 1 || i === 4 ? 0.72 : 1) * (0.86 + 0.26 * sin(v * 40 + i * 2)); return [0.046 * q, 0.04 * q, 0.072 * q, 0.75]; });
-  for (const s of [-1, 1]) k.of('wild').sheet(5, N, at0([2.96, 4.1, 5.8, 8.4, 12, 17].map(x => s * x).sort((a, b) => a - b), 0), (u, v) => { const q = 0.62 + 0.2 * sin(v * 31 + u * 9 + s); return [0.013 * q, 0.034 * q, 0.034 * q, 0.6]; });
+  // The paving ends at a worn sill under the arch, and trodden earth over old flags goes on. It lies just over the paved road, whose puddles would shine all the way to the hills.
+  for (let i = 0; i < 6; i++) k.of('block').vary(INK.deep, 0.14).block((i - 2.5) * 1.02 + k.r(-0.02, 0.02), 0, -19.12 + k.r(-0.02, 0.02), 1.0, 0.07, 0.4, { c: 0.022, faces: 'udf', ry: k.r(-0.015, 0.015) });
+  const Z = [-19.16, -22, -25, -28.5, -30.5, -32, -33.6, -35.5, -38, -43, -50, -58], N = Z.length - 1, at0 = X => (u, v) => { const x = X[round(u * (X.length - 1))], z = Z[round(v * N)]; return [x, rise(x, z) + (abs(x) < 3 ? 0.016 : abs(x) > 16 ? -0.1 : -0.012), z]; };
+  k.of('flag').sheet(5, N, at0([-2.98, -1.9, -0.7, 0.7, 1.9, 2.98]), (u, v) => { const i = round(u * 5), q = (i === 1 || i === 4 ? 0.72 : 1) * (0.86 + 0.26 * sin(v * 40 + i * 2)); return [0.046 * q, 0.04 * q, 0.072 * q, 0.75]; });
+  for (const s of [-1, 1]) k.of('wild').sheet(5, N, at0([2.96, 4.1, 5.8, 8.4, 12, 17].map(x => s * x).sort((a, b) => a - b)), (u, v) => { const q = 0.62 + 0.2 * sin(v * 31 + u * 9 + s); return [0.013 * q, 0.034 * q, 0.034 * q, 0.6]; });
   // The gateposts, with the cats' banners hung on them. One leans and has kept its ball; the other has lost its head.
   for (const s of [-1, 1]) k.at(s * 4.3, 0, POST, s * 0.12, () => {
     k.of('block'); const n = s < 0 ? 7 : 6; for (let i = 0; i < n; i++) stone(k.r(-0.05, 0.05), 0.27 + i * 0.56, k.r(-0.04, 0.04), 0.96 - i * 0.02, 0.55, 0.92, { c: 0.05, ry: k.r(-0.08, 0.08), faces: i === n - 1 ? 'lruf' : 'lrf', foot: i ? 1 : 0.5 });

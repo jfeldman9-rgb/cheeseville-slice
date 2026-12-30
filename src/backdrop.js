@@ -28,8 +28,8 @@ float puffs(vec2 q) { return texture2D(tGrain, q * .11 + uTime * vec2(.0011, .00
 const DONE = '#include <colorspace_fragment>';
 const DOME_R = 330;
 
-// The moon hangs low over the pass, between the two towers of the gate as the title shows them.
-const MOON = new T.Vector3(1.5, 17.6, -128), MOON_R = 6.4;
+// The moon hangs low over the pass. As the title shows it, it looks out from behind the clock house on the Gate, over the hat of the right-hand tower.
+const MOON = new T.Vector3(13, 20, -128), MOON_R = 6.4;
 
 const SKY = `varying vec3 vP; uniform vec3 uTop, uLow, uGlow, uCloud, uMoonAt; uniform float uDawn;
 ${NOISE}
@@ -115,9 +115,9 @@ const VERT = 'varying vec3 vP; void main() { vP = position; gl_Position = projec
 // two crests that go off to the left and the right, one long and one steep, with horns and shoulders on them. Those make the skyline.
 // [degrees from north, metres away, height, half-width, ribs, rows]. The low one in the middle is the pass, and the title shows the moon in it.
 const HILLS = [
-  [-10, 108, 18, 18, 4, 9], [12.6, 104, 27, 19, 4, 11], [-21, 98, 25, 23, 4, 10], [22.5, 100, 23, 21, 4, 9], [-34, 106, 37, 31, 5, 12], [35, 108, 35, 30, 5, 12], [-48, 98, 27, 25, 4, 9], [49, 100, 28, 26, 4, 9], [-63, 108, 37, 31, 5, 10], [64, 106, 34, 30, 5, 10],
-  [-3.6, 128, 10, 19, 3, 6], [5, 132, 10.5, 18, 3, 6], [-15.5, 146, 35, 30, 4, 11], [16.5, 148, 33, 29, 4, 11], [-26.5, 152, 45, 33, 5, 12], [27.5, 150, 44, 33, 5, 12], [-42, 148, 41, 33, 4, 10], [42, 150, 45, 35, 4, 10], [-55, 150, 46, 36, 4, 9], [56, 146, 41, 34, 4, 9], [-71, 146, 43, 36, 4, 7], [72, 148, 44, 36, 4, 7],
-  ...Array.from({ length: 11 }, (_, i) => [88 + i * 18.4, 108 + (i * 37) % 34, 27 + (i * 17) % 15, 32 + (i * 7) % 7, 3, 5]),
+  [-10, 108, 18, 18, 4, 9], [12.6, 104, 27, 19, 4, 11], [-21, 98, 25, 23, 4, 10], [22.5, 100, 23, 21, 4, 9], [-34, 106, 37, 31, 5, 11], [35, 108, 35, 30, 5, 11], [-48, 98, 27, 25, 4, 9], [49, 100, 28, 26, 4, 9], [-63, 108, 37, 31, 4, 9], [64, 106, 34, 30, 4, 9],
+  [-3.6, 128, 10, 19, 3, 6], [5, 132, 10.5, 18, 3, 6], [-15.5, 146, 35, 30, 4, 10], [16.5, 148, 33, 29, 4, 10], [-26.5, 152, 45, 33, 5, 10], [27.5, 150, 44, 33, 5, 10], [-42, 148, 41, 33, 4, 10], [42, 150, 45, 35, 4, 10], [-55, 150, 46, 36, 4, 9], [56, 146, 41, 34, 4, 9], [-71, 146, 43, 36, 4, 7], [72, 148, 44, 36, 4, 7],
+  ...Array.from({ length: 14 }, (_, i) => [88 + i * 14.1, 106 + (i * 37) % 38, 27 + (i * 17) % 17, 29 + (i * 7) % 8, 4, 10]),
 ];
 // How a crest comes down from the summit: [how far along it, how high]. Second summits, cliffs and shoulders, so that no mountain is a cone and no two sides of one are alike.
 const CRESTS = [
@@ -131,7 +131,7 @@ function range() {
   // of an older range. `fall` counts round the summit, so that ribs and gullies can follow the slope; on a fir it goes from -1 on the left to 1 on the right.
   const pos = [], kind = [], fall = [], idx = [], put = (x, y, z, up, own, far, f) => { pos.push(x, y, z); kind.push(max(0, min(1, up)) * 0.5, own, far * 0.5); fall.push(f); return pos.length / 3 - 1; };
   HILLS.forEach(([deg, r, h, w, ribs, rows], i) => {
-    const a = deg * PI / 180, rx = cos(a), rz = sin(a), cx = rz * r, cz = -rx * r, K = rows > 7 ? 4 : 2, cols = (ribs - 1) * K, first = pos.length / 3, far = r < 120 ? (r - 96) / 200 : 0.52 + (r - 126) / 200, steep = toss(i, 3) < 0.5 ? -1 : 1, lean = (toss(i, 4) - 0.5) * 0.3 * w;
+    const a = deg * PI / 180, rx = cos(a), rz = sin(a), cx = rz * r, cz = -rx * r, K = rows < 8 ? 2 : r > 120 || Math.abs(deg) > 60 ? 3 : 4, cols = (ribs - 1) * K, first = pos.length / 3, far = r < 120 ? (r - 96) / 200 : 0.52 + (r - 126) / 200, steep = toss(i, 3) < 0.5 ? -1 : 1, lean = (toss(i, 4) - 0.5) * 0.3 * w;
     // Every rib has a length, a sag and two horns of its own.
     const rib = Array.from({ length: ribs }, (_, k) => { const end = k === 0 || k === ribs - 1, t = n => toss(i * 7 + k, n); return { long: end ? ((k === 0) === (steep < 0) ? 0.86 + 0.16 * t(1) : 1.26 + 0.3 * t(1)) : 0.72 + 0.4 * t(1), sag: 0.95 + 0.5 * t(2), line: end ? CRESTS[(i * 3 + (k ? 2 + i % 2 : 0)) % 4] : null, horns: [[0.2 + 0.14 * t(3), 0.05 + 0.1 * t(4), 0.1], [0.46 + 0.2 * t(5), 0.05 + 0.11 * t(6), 0.13]], bend: (t(7) - 0.5) * 0.5 }; });
     // The summit is a short broken edge with its highest tooth somewhere along it, not a point. Every other massif has a broad one.
@@ -145,14 +145,14 @@ function range() {
     }
   });
   // Behind all of them the main chain: one long ragged line, too far off to show more than its shape.
-  let last = -1; for (let k = 0, deg = -180; deg < 180.01; k++, deg += Math.abs(deg + 0.5) < 62 ? 1.15 : 4) {
+  let last = -1; for (let k = 0, deg = -180; deg < 180.01; k++, deg += Math.abs(deg + 0.5) < 62 ? 1.4 : 2.6) {
     const a = deg * PI / 180, wave = 0.5 + 0.5 * sin(deg * 0.19 + 1.3), tooth = 1 - Math.abs((deg / 7.3 + 40.35) % 1 * 2 - 1), small = 1 - Math.abs((deg / 2.9 + 40.7) % 1 * 2 - 1), pass = 1 - Math.exp(-(((deg - 0.8) / 7) ** 2)), y = 9 + pass * (17 + 15 * wave + 15 * tooth ** 1.3 + 5 * small + 5 * (toss(k, 1) - 0.5)), R = 226 + 8 * toss(k, 2);
     const p = put(sin(a) * R, y, -cos(a) * R, 0.86, 0.3, 1.02, deg * 0.4); put(sin(a) * (R - 9), y * 0.55, -cos(a) * (R - 9), 0.5, 0.3, 1.02, deg * 0.4 + 0.3 * toss(k, 3)); put(sin(a) * (R - 22), -1.2, -cos(a) * (R - 22), 0, 0.3, 1.02, deg * 0.4); if (last >= 0) for (const e of [0, 1]) idx.push(last + e, last + e + 1, p + e + 1, last + e, p + e + 1, p + e); last = p;
   }
   // Firs, black against the mist, in a ragged belt outside the walls. Where the road goes out they stand back, and close in again behind it.
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < 360; i++) {
     const t = n => toss(i + 700, n), deg = i < 240 ? -82 + (i * 0.61803 % 1) * 164 : 82 + (i * 0.61803 % 1) * 196, a = deg * PI / 180, thick = 0.5 + 0.5 * sin(deg * 0.31 + 0.6) * sin(deg * 0.13 + 2), r = 41 + 27 * t(1), x = sin(a) * r, z = -cos(a) * r; if (t(2) > 0.22 + 0.95 * thick || z < 0 && Math.abs(x) < 7.5 && r < 61) continue;
-    const h = (Math.abs(x) < 7.5 && z < 0 ? 5 : 5.8 + 2.6 * thick) + 3.6 * t(3) ** 2, w = h * (0.17 + 0.05 * t(4)), far = 3 + (r - 41) / 27 * 0.8, tiers = 5, rx = cos(a), rz = sin(a), at = (u, y) => put(x + rx * u, y, z + rz * u, y / h, t(7), far, u / w), tilt = (t(5) - 0.5) * 0.5;
+    const h = (Math.abs(x) < 7.5 && z < 0 ? 5 : 5.8 + 2.6 * thick) + 3.6 * t(3) ** 2, w = h * (0.17 + 0.05 * t(4)), far = 3 + (r - 41) / 27 * 0.8, tiers = r > 54 ? 4 : 5, rx = cos(a), rz = sin(a), at = (u, y) => put(x + rx * u, y, z + rz * u, y / h, t(7), far, u / w), tilt = (t(5) - 0.5) * 0.5;
     for (let k = 0; k < tiers; k++) {
       // One tier of branches: a point, and two arms that droop below the notch between them.
       const f = k / tiers, y0 = h * (0.1 + 0.9 * f ** 0.92), y1 = h * min(1, 0.1 + 0.9 * ((k + 1.75) / tiers) ** 0.92), wide = w * (1 - f) ** 0.82 + 0.1, L = wide * (0.8 + 0.4 * toss(i, k + 20)), R = wide * (0.8 + 0.4 * toss(i, k + 30)), lean = tilt * f, top = at(lean + tilt * 0.2, y1), mid = at(lean, y0 + 0.05 * h), l = at(lean - L, y0 - 0.035 * h * toss(i, k + 40)), q = at(lean + R, y0 - 0.035 * h * toss(i, k + 50)); idx.push(top, l, mid, top, mid, q);
