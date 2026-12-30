@@ -13,22 +13,39 @@ export const SEAM = { sFlow: num(0), sWay: num(0), sGlow: num(0), sBlaze: num(0)
 // tPlan: how far each spot is from the edge of its stone, and which stone it is. tShade: sky, dirt, water. tFace: the hewn face of a stone. tLamps: for every metre of the town, where the nearest lantern hangs.
 export const PAVING = { tPlan: num(null), tShade: num(null), tFace: num(null), tLamps: num(null) };
 export const TURN = num(0);
+// What the great moments do to the ground. fx.js moves these; at rest they are 0 and cost one test each.
+//   sForge   how hot the gap round the court is, how hard its cogs grind, how far a wave of gold has run through the joints, and how bright that wave is
+//   sBoom    where a bark came from (x, z), how far its front has got, how bright it is          sBoomTo   which way it went
+export const SHOW = { sForge: { value: [0, 0, 0, 0] }, sBoom: { value: [0, 0, 0, 0] }, sBoomTo: { value: [0, -1] } };
+export const GAP_R = 6.43;           // the gap between the court and its kerb
 
 // Cheese on the cobbles. The map holds a soft height (r) and how much of it is mozzarella (g); where it is high enough, there is a splat.
-// Returns its colour and how much of it covers the spot. edge: the thin shade a splat throws on the stone round it.
+// Returns its colour and how much of it covers the spot. n: its own surface, fat and round at the rim, uneven on top. edge: the grease and shade round it. thin: 1 at the rim, 0 where it lies thick.
 const SPLAT = `
 uniform sampler2D tSplat; uniform float uLick;
-vec4 cheeseAt(vec2 p, out vec3 n, out float edge) {
-  vec2 uv = (p - uBox.xy) * uBox.zw, h = texture2D(tSplat, uv).rg; float line = .47 + uLick * .6; n = vec3(0., 1., 0.); edge = smoothstep(line - .17, line, h.r);
+vec4 cheeseAt(vec2 p, vec3 under, out vec3 n, out float edge, out float thin) {
+  vec2 uv = (p - uBox.xy) * uBox.zw, h = texture2D(tSplat, uv).rg; float line = .47 + uLick * .6; n = vec3(0., 1., 0.); thin = 0.; edge = smoothstep(line - .22, line, h.r);
   if (h.r < line - .06) return vec4(0.);
-  vec2 e = vec2(.05) * uBox.zw; float dx = texture2D(tSplat, uv + vec2(e.x, 0.)).r - h.r, dz = texture2D(tSplat, uv + vec2(0., e.y)).r - h.r;
-  float up = smoothstep(line, line + .4, h.r), slope = 1. - smoothstep(line + .16, line + .5, h.r); n = normalize(vec3(-dx * 7. * slope, 1., -dz * 7. * slope));
-  vec3 c = mix(vec3(.62, .17, .008), vec3(.98, .5, .04), smoothstep(0., .22, up)), m = mix(vec3(.55, .36, .22), vec3(1., .9, .68), smoothstep(0., .22, up));
-  return vec4(mix(c, m, smoothstep(.3, .7, h.g / max(h.r, .01))), smoothstep(line - .025, line + .025, h.r));
+  vec2 e = vec2(.042) * uBox.zw; float up = clamp((h.r - line) / .3, 0., 1.);
+  vec2 fall = vec2(texture2D(tSplat, uv - vec2(e.x, 0.)).r - texture2D(tSplat, uv + vec2(e.x, 0.)).r, texture2D(tSplat, uv - vec2(0., e.y)).r - texture2D(tSplat, uv + vec2(0., e.y)).r);
+  // The rim curls down like the edge of a drop. Further in it sags into the joints below it, and lumps and slow folds catch the light.
+  float a = textureLod(tGrain, p * .43, 0.).r, b = textureLod(tGrain, p.yx * .43 + .31, 0.).r, soft = textureLod(tGrain, p * .16 + .7, 0.).r; vec2 lump = vec2(a, b) - .5;
+  vec2 cell = floor(p * 5.2), q = fract(p * 5.2) - .5; float own = fract(sin(dot(cell, vec2(12.99, 78.23))) * 4375.85), R = .1 + .2 * fract(own * 7.7), hole = step(.62, own) * smoothstep(.45, .8, up); q -= (vec2(fract(own * 31.7), fract(own * 57.3)) - .5) * .36; float l = length(q), in_ = hole * (1. - smoothstep(R * .72, R, l));
+  thin = 1. - smoothstep(.05, .75, up); n = normalize(vec3(fall * (9.5 * (1. - up) * (1. - up) + 1.4) + lump * 1.5 * (.35 + .65 * up) + under.xz * mix(.6, .16, up) - q / max(R, .05) * in_ * .75, 1.).xzy);
+  vec3 c = mix(vec3(.4, .075, .002), vec3(.84, .335, .014), smoothstep(0., .6, up)) * (.7 + .6 * soft), m = mix(vec3(.4, .22, .1), vec3(.76, .63, .42), smoothstep(0., .6, up)) * (.8 + .36 * soft); float mozz = smoothstep(.3, .7, h.g / max(h.r, .01));
+  return vec4(mix(c, m, mozz) * (1. - .42 * in_ * (1. - .5 * mozz)), smoothstep(line - .025, line + .025, h.r));
+}
+`;
+// Melted cheese is wet: a clear skin that mirrors the moon, the sky and every lantern near by, over soft fat that lets light in and gives it back where it is thin.
+const GLOSS = `
+vec3 gloss(vec3 c, vec3 alb, vec3 n, vec3 v, vec3 p, float key, float thin) {
+  float nv = max(dot(n, v), 0.), rim = pow(1. - nv, 3.), nh = max(dot(n, normalize(uMoonDir + v)), 0.); key = .25 + .75 * key;
+  vec3 wet = uShine * key * (smoothstep(.956, .976, nh) * .95 + pow(nh, 420.) * 3.4 + pow(nh, 30.) * .06) + streak(p, n, v, .82) * 2. + mirror(reflect(-v, n), .06, uLampK) * (.05 + 1.05 * rim);
+  return c * (1. + .3 * thin) + alb * alb * (uShine * .12 * key + uLamp * .1) * thin + wet;
 }
 `;
 const SEAM_GLSL = `
-uniform float sFlow, sWay, sGlow, sBlaze, sMap;
+uniform float sFlow, sWay, sGlow, sBlaze, sMap, uTurn; uniform vec4 sForge, sBoom; uniform vec2 sBoomTo;
 // Returns how far off the path a point is, how far along it, and how lit that stretch is.
 vec3 pathMain(vec2 p) { return vec3(p.x, p.y + 6., smoothstep(-13., -7., p.y) * (1. - smoothstep(11., 14., p.y))); }
 vec3 pathCellar(vec2 p) {
@@ -45,7 +62,29 @@ vec3 seamLight(float core, float spill) {
   vec2 p = vWP.xz; float r = length(p), wide = mix(3.4, 1.5, sMap);
   float f = mix(stream(pathMain(p), wide), stream(pathCellar(p), wide), sWay);
   float ring = sBlaze * (1. - smoothstep(6.3, 6.9, r)) * (.7 + .5 * sin(r * 3.2 - sFlow * 5.)), k = f * sGlow * mix(1.45, 1., sMap) + ring * 1.1;
+  // Each time the court locks, a wave of gold runs outward through the joints.
+  if (sForge.w > .003) { float d = r - sForge.z; k += sForge.w * (exp(-d * d * 1.7) * 2.6 + step(d, 0.) * exp(d * .75) * .8); }
   return (mix(vec3(1., .5, .085), vec3(1.25, .74, .2), core * min(1., k * .7)) * max(core, sMap * .85) + vec3(.62, .25, .03) * (spill * mix(1.05, .8, sMap) + .05)) * k;
+}
+`;
+const FORGE = `
+// Light on a stone from something hot that lies low on the street. It rakes across: every rim that faces it flares, and the joint behind stays dark. x: soft light, y: the gleam.
+vec2 rake(vec3 n, vec3 v, vec2 to, float high, float sm) { vec3 l = normalize(vec3(to.x, high, to.y)); return vec2(max(0., dot(n, l)), pow(max(0., dot(n, normalize(l + v))), 36.) * (.12 + sm)); }
+// While the town turns, the gap round the court is a ring of molten gold, and so are the pits of its four cogs. The teeth of the ring gear stand dark against it,
+// and what comes out between them sweeps over the street in bars that go round with the court.
+vec3 forge(vec3 alb, vec3 n, vec3 v, vec3 p, float seam, float sm, float gap) {
+  float r = length(p.xz), off = r - ${GAP_R.toFixed(2)}; vec2 out_ = p.xz / max(r, .01), corner = 5.388 * sign(p.xz), to = corner - p.xz; float turn = (atan(p.x, p.z) - uTurn) * .15915494, pit = length(to), heat = sForge.x;
+  float teeth = .5 + .5 * sin(turn * 226.195), big = smoothstep(.4, .64, textureLod(tGrain, vec2(turn * 5., .37), 0.).r), bars = mix(teeth, big, smoothstep(.1, 1.3, off)), near = off > 0. ? exp(-off * .85) : exp(off * 1.05);
+  vec2 a = rake(n, v, -out_ * sign(off), .2, sm) * near * (.16 + 1.1 * bars), b = rake(n, v, to / max(pit, .01), .3, sm) * exp(-max(pit - 1.3, 0.) * 1.25) * (.6 + .4 * sForge.y);
+  // Fire on blue stone would only turn it grey, so the stone counts by its lightness here. And however hot it gets, gold stays gold: it bends off before the tone curve bleaches it.
+  vec3 gold = mix(vec3(1., .24, .016), vec3(1., .47, .07), near), c = (mix(vec3(lum(alb)), alb, .3) + .02) * gold * ((a.x + b.x) * 5.6 * heat) + gold * (a.y + b.y) * .75 * heat; c /= 1. + max(0., c.r - .45);
+  // The metal itself: brightest in the middle of the gap, and it runs.
+  float flow = textureLod(tGrain, vec2(turn * 9., r * .5 - sFlow * .11), 0.).r, lava = seam * max(gap * smoothstep(6.0, 6.24, r), (1. - smoothstep(1.2, 1.42, pit)) * .75); return c + (vec3(2.9, .8, .045) * lava * (.25 + 1.35 * flow) + vec3(.9, .3, .02) * seam * near * .5 * (1. - lava)) * heat;
+}
+// The front of a bark lights the stones it passes over, from ahead of it and from behind.
+vec3 boom(vec3 alb, vec3 n, vec3 v, vec3 p, float sm) {
+  vec2 q = p.xz - sBoom.xy; float r = length(q), d = r - sBoom.z; vec2 to = q / max(r, .01); if (d > 2.2 || dot(to, sBoomTo) < .5) return vec3(0.);
+  float k = (exp(-d * d * 2.4) + step(d, 0.) * exp(d * .7) * .3) * smoothstep(.55, .76, dot(to, sBoomTo)) * sBoom.w; vec2 a = rake(n, v, d < 0. ? to : -to, .34, sm); return vec3(.2, .88, 1.) * k * ((mix(vec3(lum(alb)), alb, .5) + .03) * a.x * 21. + a.y * 1.9);
 }
 `;
 const STONE = `
@@ -129,16 +168,19 @@ const body = kind => `
   vec3 alb = diffuseColor.rgb, n = normalize(vWN), p = vWP, v = normalize(cameraPosition - p); float sm = vLook.z, me = vLook.y, ao = vLook.w, seam = 0., spill = 0., damp = 0., lee = 1., pool = 0.${kind === 'paved' ? '' : ', water = 0.'};
 ${kind === 'paved' ? PAVED : CUT(kind === 'court') + (kind === 'laid' ? BOARDS : '') + `
   ao *= ${kind === 'court' ? 'land.r' : 'mix(land.r, 1., smoothstep(.1, .5, p.y))'};`}
-  vec3 cn; float edge; vec4 cheese = vWN.y > .4 ? cheeseAt(${kind === 'court' ? 'vLP.xz' : 'p.xz'}, cn, edge) : vec4(0.); if (vWN.y > .4) alb *= 1. - .5 * edge * (1. - cheese.a); alb = mix(alb, cheese.rgb, cheese.a); seam *= 1. - cheese.a; spill *= 1. - cheese.a;
-  if (cheese.a > 0.) { n = normalize(mix(n, cn + vec3(n.x, 0., n.z) * .22, cheese.a)); sm = mix(sm, .84, cheese.a); me *= 1. - cheese.a; ao = mix(ao, 1., cheese.a); damp *= 1. - cheese.a; water *= 1. - cheese.a; }
+  vec3 cn; float edge, thin; vec4 cheese = vWN.y > .4 ? cheeseAt(${kind === 'court' ? 'vLP.xz' : 'p.xz'}, n, cn, edge, thin) : vec4(0.);${kind === 'court' ? '\n  { float c0 = cos(uTurn), s0 = sin(uTurn); cn.xz = vec2(cn.x * c0 + cn.z * s0, -cn.x * s0 + cn.z * c0); }' : ''}
+  // Grease soaks into the stone round a splat: darker, and it shines.
+  if (vWN.y > .4) { float oil = edge * (1. - cheese.a); alb *= 1. - .62 * oil; sm = mix(sm, .7, oil * .8); damp = max(damp, oil * .8); } alb = mix(alb, cheese.rgb, cheese.a); seam *= 1. - cheese.a; spill *= 1. - cheese.a;
+  if (cheese.a > 0.) { n = normalize(mix(n, cn, cheese.a)); sm = mix(sm, .55, cheese.a); me *= 1. - cheese.a; ao = mix(ao, 1., cheese.a * .8); damp *= 1. - cheese.a; water *= 1. - cheese.a; }
   float moon_ = moonlight(); c = lightUp(alb, n, p, sm, me, ao, moon_ * lee, damp * uWet * (1. - me) * (1. - water));
+  if (cheese.a > 0.) c = mix(c, gloss(c, alb, n, v, p, moon_, thin), cheese.a);
   // Lanterns on wet stone, and the sky in standing water. Whatever keeps the moon off a pool also stands between it and the sky, so shadows show in it as dark reflections.
   if (damp * uWet > .02) c += streak(p, n, v, water) * ((.4 + .6 * ao) * uWet * damp); if (water > .01) c += puddle(p, v, reflect(-v, n), foot) * (pool * water * (.1 + .9 * ao) * (.3 + .7 * moon_) * (.62 + .9 * pow(1. - max(dot(n, v), 0.), 2.))) + (uSkyUp * .3 + uLamp * .1 * uLampK) * (pool * water * (1. - water) * 2.4);
   // Brass may glint, but only flames glow.
   if (me > .3) c /= 1. + .55 * max(0., max(c.r, max(c.g, c.b)) - .85);
-  c += seamLight(seam, spill) * (1. - .8 * morning(p));`;
+  c += seamLight(seam, spill) * (1. - .8 * morning(p)); if (sForge.x > .004) { vec3 hot = forge(alb, n, v, p, seam, sm, ${kind === 'court' ? '1.' : '0.'}); c = c * (1. - .72 * min(1., hot.r * 1.5)) * mix(vec3(1.), vec3(1., .9, .72), min(1., hot.r * 3.)) + hot; } if (sBoom.w > .004) c += boom(alb, n, v, p, sm);`;
 
 // kind: paved, laid or court. o: options for the material.
 export function street(o = {}, kind = 'laid') {
-  return material(`street ${kind}`, { pars: SPLAT + SEAM_GLSL + STONE + (kind === 'court' ? 'uniform float uTurn;\n' : ''), body: body(kind), uniforms: { ...SEAM, ...PAVING, uTurn: TURN } }, o);
+  return material(`street ${kind}`, { pars: SPLAT + SEAM_GLSL + STONE + GLOSS + FORGE, body: body(kind), uniforms: { ...SEAM, ...SHOW, ...PAVING, uTurn: TURN } }, o);
 }
