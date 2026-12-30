@@ -1,0 +1,82 @@
+// The things about town that move or burn: the lanterns' light, the cheese in the two stores, and the Great Wheel.
+import * as T from 'three';
+import { Builder, G, GOLD, ROOF2 } from './geom.js';
+import { town, refreshGlow, LIGHT } from './paint.js';
+import { STORES, HOME, LAMPS, LAMP_Y } from './config.js';
+
+const { PI, sin, cos, min, max } = Math, WHITE = new T.Color(0xffffff), OUT = new T.Color(0x241a48), near = new T.Sphere();
+
+// The paint for everything in town that moves, in one draw: cogs, traps, wheels.
+export const things = stage => stage.paint('things', town, { receive: true });
+
+export function cheeseWheel(b, x, y, z, r, h, rot = 0, color = GOLD) {
+  b.add(G.cyl, color, x, y, z, r, h, r, rot);
+  b.add(G.cyl, 0xe0801a, x, y, z, r * 1.03, h * 0.5, r * 1.03, rot);
+}
+
+export class Lanterns {
+  constructor(scene) {
+    // The glass of every lantern, in one draw. Each has its own flame: 0 is out, 1 is burning, more is flaring up.
+    this.flames = LAMPS.map(([x, z, out], i) => ({ x: x + (out || 0) * 0.35, y: LAMP_Y, z, lit: true, level: 1, seed: i * 2.4, flare: 0 }));
+    this.glass = new T.InstancedMesh(new T.CylinderGeometry(0.2, 0.145, 0.42, 6), new T.MeshBasicMaterial(), LAMPS.length); this.glass.name = 'lantern glass'; this.glass.frustumCulled = false;
+    const M = new T.Matrix4(); this.flames.forEach((f, i) => { this.glass.setMatrixAt(i, M.makeTranslation(f.x, f.y, f.z)); this.glass.setColorAt(i, WHITE); }); scene.add(this.glass);
+    // The glow in the air round each flame: soft discs that face the camera, one draw for all of them.
+    const quad = new T.PlaneGeometry(1, 1), hm = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uLamp: LIGHT.uLamp }, vertexShader: `
+      attribute vec4 lamp; varying vec2 vP; varying float vK; void main() { vP = position.xy * 2.; vK = lamp.w;
+        vec4 p = viewMatrix * vec4(lamp.xyz, 1.); p.xy += position.xy * (2.1 + .5 * lamp.w); p.z += .35; gl_Position = projectionMatrix * p; }`, fragmentShader: `
+      varying vec2 vP; varying float vK; uniform vec3 uLamp; void main() { float r = 1. - min(length(vP), 1.); gl_FragColor = vec4(uLamp * (r * r * .34 + pow(r, 7.) * 1.1) * vK, 1.);
+        #include <colorspace_fragment>
+      }` });
+    const hg = new T.InstancedBufferGeometry(); hg.index = quad.index; hg.setAttribute('position', quad.attributes.position); this.air = new T.InstancedBufferAttribute(new Float32Array(LAMPS.length * 4), 4); hg.setAttribute('lamp', this.air); hg.instanceCount = LAMPS.length;
+    this.flames.forEach((f, i) => this.air.setXYZW(i, f.x, f.y, f.z, 1)); this.halos = new T.Mesh(hg, hm); this.halos.name = 'lantern halos'; this.halos.frustumCulled = false; this.halos.renderOrder = 1; scene.add(this.halos);
+    this.glowAt = 0; this.levels = new Float32Array(LAMPS.length); this.tint = new T.Color();
+  }
+  // Flicker, and redraw the light map about 30 times a second. beat: 0 to 1 through each beat; the town breathes with it. leak: how far the morning has come.
+  burn(dt, t, beat, lamps, moving, leak) {
+    const pulse = 1 + 0.07 * (1 - beat) ** 3, dim = LIGHT.uLampK.value * (1 - 0.7 * min(1, leak)); LIGHT.uTime.value = t;
+    this.flames.forEach((f, i) => {
+      const s = lamps && lamps[i], lit = s ? s.lit : true; if (lit && !f.lit) f.flare = 0.7; f.lit = lit; f.flare = max(0, f.flare - dt * 1.4);
+      const wind = 0.92 + 0.06 * sin(t * 7.3 + f.seed) * sin(t * 4.1 + f.seed * 2) + 0.04 * sin(t * 17 + f.seed * 3); f.level += ((lit ? wind * pulse + f.flare : 0) - f.level) * min(1, dt * (lit ? 14 : 9));
+      this.levels[i] = f.level; this.tint.copy(LIGHT.uLamp.value).lerp(WHITE, 0.45).multiplyScalar(0.25 + 0.95 * min(1.3, f.level)); if (f.level < 0.25) this.tint.lerp(OUT, 1 - f.level * 4); this.glass.setColorAt(i, this.tint); this.air.setW(i, min(1.6, f.level) * dim);
+    });
+    this.glass.instanceColor.needsUpdate = this.air.needsUpdate = true;
+    if ((this.glowAt -= dt) <= 0) { this.glowAt = 1 / 31; refreshGlow(this.levels, moving); }
+  }
+}
+
+// Wheels of cheese in the stores, in cats' paws and in the street. Whoever places them uses it like an InstancedMesh: setMatrixAt(), then count.
+export class Wheels {
+  constructor(stage, cap = 90) {
+    const w = new Builder().of('cheese'); cheeseWheel(w, 0, 0, 0, 0.42, 0.34); for (let i = 0; i < 4; i++) w.add(G.cyl, 0xd9780f, sin(i * 1.7) * 0.22, 0.165, cos(i * 1.7) * 0.22, 0.07, 0.03, 0.07);
+    const geo = this.geo = w.build(); geo.computeBoundingSphere(); this.paint = things(stage); this.shape = this.paint.shape([{ geo }]); this.dark = stage.shadows.town.shape([{ geo }]);
+    this.stage = stage; this.first = stage.room(cap); this.balls = new Float32Array(cap * 4); this.count = 0; this.instanceMatrix = { needsUpdate: false }; stage.players.push(this);
+  }
+  setMatrixAt(i, m) { this.stage.move(this.first + i, m, WHITE, false); near.copy(this.geo.boundingSphere).applyMatrix4(m); near.center.toArray(this.balls, i * 4); this.balls[i * 4 + 3] = near.radius; }
+  draw(stage) {
+    const b = this.balls; for (let i = 0, o = 0; i < this.count; i++, o += 4) { stage.shadows.town.put(this.dark, this.first + i); if (stage.sees(b[o], b[o + 1], b[o + 2], b[o + 3])) this.paint.put(this.shape, this.first + i); }
+  }
+}
+// Position a wheel in one of the two store stacks.
+export function storeSlot(i, out) {
+  const [x, z] = STORES[i % 2], n = Math.floor(i / 2), layer = Math.floor(n / 8), k = n % 8;
+  return out.set(x - 1.2 + (k % 4) * 0.82, 0.45 + layer * 0.36, z - 0.45 + Math.floor(k / 4) * 0.9);
+}
+
+const SIZE = new T.Vector3(2.1, 2.6, 2.1);
+export class GreatWheel {
+  constructor(scene, stage) {
+    const g = new Builder().of('cheese'); g.add(G.cyl, GOLD, 0, 0, 0, 1.25, 0.75, 1.25, 0, 0, PI / 2); g.add(G.cyl, 0xe3173d, 0, 0, 0, 1.28, 0.42, 1.28, 0, 0, PI / 2);
+    for (let i = 0; i < 7; i++) for (const s of [-1, 1]) g.add(G.cyl, ROOF2, s * 0.37, sin(i * 0.9) * 0.8, cos(i * 0.9) * 0.8, 0.14 + (i % 3) * 0.05, 0.05, 0.14 + (i % 3) * 0.05, 0, 0, PI / 2);
+    // The group rolls about; what hangs in it turns on its axle. That mesh is only drawn while the wheel is see-through, and otherwise just says where it is.
+    const geo = g.build(), mat = town(), ghost = this.ghost = new T.Mesh(geo, mat); ghost.visible = false; ghost.name = 'Great Wheel, see-through'; geo.computeBoundingSphere();
+    this.group = new T.Group(); this.group.name = 'Great Wheel'; this.group.add(ghost); this.group.position.set(HOME[0], 1.5, HOME[1]); scene.add(this.group);
+    this.paint = things(stage); this.shape = this.paint.shape([{ geo }]); this.dark = stage.shadows.town.shape([{ geo }]); this.line = stage.lines.shape([{ geo, width: 0.05, color: 0x2a1530 }]); this.joint = stage.room(1); stage.players.push(this);
+    // Bella stands behind it for half the night, so it thins out for her like a house does, only less.
+    this.fade = { box: new T.Box3(), at: this.group.position, size: SIZE, mats: [mat], ghost, least: 0.42, o: 1 };
+  }
+  draw(stage) {
+    const { joint, ghost } = this; stage.move(joint, ghost.matrixWorld, WHITE, false); stage.shadows.town.put(this.dark, joint); if (ghost.visible) return;
+    near.copy(ghost.geometry.boundingSphere).applyMatrix4(ghost.matrixWorld); if (!stage.sees(near.center.x, near.center.y, near.center.z, near.radius + 0.05)) return;
+    this.paint.put(this.shape, joint); if (stage.ink) stage.lines.put(this.line, joint);
+  }
+}

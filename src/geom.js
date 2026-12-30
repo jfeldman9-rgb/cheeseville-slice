@@ -1,7 +1,10 @@
-// Small geometry helpers: merge painted primitives into single meshes.
+// Small geometry helpers: merge painted primitives into single shapes.
 import * as T from 'three';
 
-const M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), V = new T.Vector3(), S = new T.Vector3(), C = new T.Color();
+// Colours the whole town shares. Each is what a thing looks like in Deep Night; paint.js turns it to the other hours.
+export const GOLD = 0xf8a220, BRASS = 0xd08a24, STONE = 0x8d69ad, STONE2 = 0xa07cbd, DARK = 0x3f2b5c, TIMBER = 0x43254a, ROOF = 0xf8a220, ROOF2 = 0xd9780f, GAP = 0x24162f;
+
+const M = new T.Matrix4(), N = new T.Matrix3(), Q = new T.Quaternion(), E = new T.Euler(), V = new T.Vector3(), S = new T.Vector3(), C = new T.Color();
 
 export const G = {
   box: new T.BoxGeometry(1, 1, 1),
@@ -18,56 +21,69 @@ export const G = {
   wedge: new T.CylinderGeometry(1, 1, 1, 3, 1, false, Math.PI / 2).rotateZ(Math.PI / 2),
 };
 
-// Shapes added while `fine` is set (eyes, gems, inner ears) are drawn, but left out of outlines and shadows.
-// Shapes added while `lit` is set are lamplit from inside, like windows: their colour is stored 1 higher, and paint.js knows why.
+// What things are made of: [glow, metal, smoothness], each from 0 to 1. Every corner of every shape carries these three and how open it is to the sky,
+// as four bytes called `look`. A material that wants them declares `attribute vec4 look;`. paint.js does not read them yet.
+export const STUFF = {
+  plain: [0, 0, 0], stone: [0, 0, 0.25], plaster: [0, 0, 0.1], timber: [0, 0, 0.22], leaf: [0, 0, 0.3], cheese: [0, 0, 0.5], glass: [0, 0, 0.9],
+  brass: [0, 1, 0.7], gold: [0, 1, 0.75], iron: [0, 0.8, 0.45],
+  fur: [0, 0, 0.15], cloth: [0, 0, 0.4], skin: [0, 0, 0.2], nose: [0, 0, 0.6], bandage: [0, 0, 0.1], eye: [0, 0, 0.92], gem: [0.15, 0, 0.9],
+};
+const byte = v => Math.round(Math.min(1, Math.max(0, v)) * 255);
+// Gives a shape made elsewhere its `look`, all of one stuff. Do this for anything drawn with a material that reads it: a missing attribute is not reliably zero.
+export function withLook(geo, stuff = 'plain', open = 1) {
+  const n = geo.attributes.position.count, l = [...STUFF[stuff], open].map(byte), a = new Uint8Array(n * 4); for (let i = 0; i < a.length; i++) a[i] = l[i % 4];
+  geo.setAttribute('look', new T.BufferAttribute(a, 4, true)); return geo;
+}
+
+// Builds one shape out of many. Corners are kept once and shared through an index, which is how batch.js takes them.
+//   of(name)  what the shapes added next are made of, from STUFF. It stays until it is changed.
+//   fine      shapes added while it is set (eyes, gems, inner ears) are drawn, but left out of outlines and shadows.
+//   lit       shapes added while it is set are lamplit from inside, like windows: their colour is stored 1 higher, and paint.js knows why.
+//   open      how much sky the shapes added next can see, from 0 to 1.
+const heap = () => ({ pos: [], nor: [], col: [], look: [], idx: [] });
 export class Builder {
-  constructor() { this.main = { pos: [], nor: [], col: [] }; this.extra = { pos: [], nor: [], col: [] }; this.fine = this.lit = false; }
+  constructor() { this.main = heap(); this.extra = heap(); this.fine = this.lit = false; this.open = 1; this.of('plain'); }
+  of(name) { this.stuff = STUFF[name]; if (!this.stuff) throw Error(`no such stuff: ${name}`); return this; }
   add(geo, color, x = 0, y = 0, z = 0, sx = 1, sy = sx, sz = sx, rx = 0, ry = 0, rz = 0) {
-    M.compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), S.set(sx, sy, sz));
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
-    g.applyMatrix4(M);
-    C.set(color);
-    const p = g.attributes.position.array, n = g.attributes.normal.array, to = this.fine ? this.extra : this.main, up = this.lit ? 1 : 0;
-    for (let i = 0; i < p.length; i += 3) {
-      to.pos.push(p[i], p[i + 1], p[i + 2]); to.nor.push(n[i], n[i + 1], n[i + 2]); to.col.push(C.r + up, C.g + up, C.b + up);
+    M.compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), S.set(sx, sy, sz)); N.getNormalMatrix(M); C.set(color);
+    const p = geo.attributes.position, n = geo.attributes.normal, ix = geo.index, to = this.fine ? this.extra : this.main, first = to.pos.length / 3, up = this.lit ? 1 : 0, f = Math.fround;
+    const [glow, metal, smooth] = this.stuff, look = [byte(this.lit ? 1 : glow), byte(metal), byte(smooth), byte(this.open)];
+    for (let i = 0; i < p.count; i++) {
+      V.fromBufferAttribute(p, i).applyMatrix4(M); to.pos.push(f(V.x), f(V.y), f(V.z)); V.fromBufferAttribute(n, i).applyNormalMatrix(N); to.nor.push(f(V.x), f(V.y), f(V.z));
+      to.col.push(C.r + up, C.g + up, C.b + up); to.look.push(...look);
     }
-    g.dispose();
+    for (let i = 0, l = (ix || p).count; i < l; i++) to.idx.push(first + (ix ? ix.getX(i) : i));
+    return this;
+  }
+  // Adds a shape that is painted already, such as a part of a character.
+  join(geo, x = 0, y = 0, z = 0) {
+    const { position: p, normal: n, color: c, look: l } = geo.attributes, ix = geo.index, to = this.fine ? this.extra : this.main, first = to.pos.length / 3, by = [x, y, z];
+    for (let i = 0; i < p.count; i++) {
+      for (let a = 0; a < 3; a++) { to.pos.push(Math.fround(p.getComponent(i, a) + by[a])); to.nor.push(n.getComponent(i, a)); to.col.push(c.getComponent(i, a)); }
+      for (let a = 0; a < 4; a++) to.look.push(l ? l.array[i * 4 + a] : a < 3 ? 0 : 255);
+    }
+    for (let i = 0, k = (ix || p).count; i < k; i++) to.idx.push(first + (ix ? ix.getX(i) : i));
     return this;
   }
   get empty() { return !this.main.pos.length && !this.extra.pos.length; }
+  // The whole shape as plain triangles, the fine detail last. Every corner is written out, so the first n triangles can be drawn on their own.
   build() {
-    const g = new T.BufferGeometry(), all = k => this.main[k].concat(this.extra[k]), p = all('pos'), n = all('nor');
-    g.setAttribute('position', new T.Float32BufferAttribute(p, 3));
-    g.setAttribute('normal', new T.Float32BufferAttribute(n, 3));
-    g.setAttribute('color', new T.Float32BufferAttribute(all('col'), 3));
-    g.userData.shell = this.main.pos.length / 3;
+    const { main, extra } = this, all = main.idx.length + extra.idx.length, g = new T.BufferGeometry(), look = new Uint8Array(all * 4);
+    const out = (k, w, to) => { let i = 0; for (const from of [main, extra]) for (const c of from.idx) for (let a = 0; a < w; a++) to[i++] = from[k][c * w + a]; return to; };
+    const p = out('pos', 3, new Float32Array(all * 3)), n = out('nor', 3, new Float32Array(all * 3));
+    g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setAttribute('normal', new T.BufferAttribute(n, 3));
+    g.setAttribute('color', new T.BufferAttribute(out('col', 3, new Float32Array(all * 3)), 3)); g.setAttribute('look', new T.BufferAttribute(out('look', 4, look), 4, true));
+    g.userData.shell = main.idx.length;
     // Averaged normals keep the inverted-hull outline closed on hard edges.
-    const sum = new Map(), out = new Float32Array(p.length);
-    const key = i => `${Math.round(p[i] * 500)},${Math.round(p[i + 1] * 500)},${Math.round(p[i + 2] * 500)}`;
+    const sum = new Map(), hull = new Float32Array(p.length), at = [];
     for (let i = 0; i < p.length; i += 3) {
-      const k = key(i), s = sum.get(k) || [0, 0, 0];
-      s[0] += n[i]; s[1] += n[i + 1]; s[2] += n[i + 2]; sum.set(k, s);
+      const k = `${Math.round(p[i] * 500)},${Math.round(p[i + 1] * 500)},${Math.round(p[i + 2] * 500)}`; let s = sum.get(k); if (!s) sum.set(k, s = [0, 0, 0]);
+      s[0] += n[i]; s[1] += n[i + 1]; s[2] += n[i + 2]; at.push(s);
     }
-    for (let i = 0; i < p.length; i += 3) {
-      const s = sum.get(key(i)), l = Math.hypot(...s) || 1;
-      out[i] = s[0] / l; out[i + 1] = s[1] / l; out[i + 2] = s[2] / l;
-    }
-    g.setAttribute('hull', new T.BufferAttribute(out, 3));
+    at.forEach((s, i) => { const l = Math.hypot(...s) || 1; for (let a = 0; a < 3; a++) hull[i * 3 + a] = s[a] / l; });
+    g.setAttribute('hull', new T.BufferAttribute(hull, 3));
     return g;
   }
-}
-
-// The same shape without its fine detail. Shares the original's buffers, so it costs no memory.
-export function shellOf(geo) {
-  const n = geo.userData.shell; if (!n || n === geo.attributes.position.count) return geo;
-  const g = new T.BufferGeometry(); for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
-  g.setDrawRange(0, n); return g;
-}
-
-// Let a mesh cast its shadow without its fine detail.
-export function plainShadow(m) {
-  const g = m.geometry, n = g.userData.shell; if (n === g.attributes.position.count) return m;
-  m.onBeforeShadow = () => g.setDrawRange(0, n); m.onAfterShadow = () => g.setDrawRange(0, Infinity); return m;
 }
 
 export const glow = (o = {}) => new T.MeshBasicMaterial({ vertexColors: true, ...o });
