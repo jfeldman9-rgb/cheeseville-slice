@@ -16,7 +16,7 @@ import { writePng } from './grade.mjs';
 
 const { HOME, HOUSES, LAMPS, SPOTS, STORES, AREAS, NODES, EDGES, COURT_R, ARC_R } = LAYOUT;
 const { min, max, abs, floor, round, hypot, sin, cos, sqrt, PI, atan2, exp } = Math, at = p => fileURLToPath(new URL('../' + p, import.meta.url));
-export const VERSION = 1;                                    // raise it when the drawing below changes, so that an old bake is noticed
+export const VERSION = 2;                                    // raise it when the drawing below changes, so that an old bake is noticed
 export const PLAN = [1024, 1365], SHADE = [512, 683], FACE = 512, FACE_M = 2.4, EDGE = [-0.03, 0.22];      // EDGE: metres at 0 and at 255 in the plan's red
 export const FILES = { plan: 'assets/bake/gate_plan.png', shade: 'assets/bake/gate_shade.png', face: 'assets/env/ground/stone.png', note: 'assets/bake/gate.json' };
 
@@ -78,16 +78,16 @@ function pave(x0, z0) {
   if (r < APRON.at(-1) && !(z < -8.2 && side > 3.4)) return rings(x, z, APRON, [0.7, 0.4, 0.7, 0.76, 0.38], 71, [0.4, 0.82, 0.46, 0.38, 0.76], 0.014 + loose);
   if (z < -17.35) { if (side > 2.9 + 0.5 * noise(z * 0.7, 3, 18)) return is(0, 0.2, 0); rubble(x, z, 0.66, 72, 0.36, 0.4, 0.026 + loose); if (rnd(key, 1) < 0.12) is(0, 0.2, 0); return; }
   if (side < 3.7 && (z > 0 ? z < 13.9 : z > -17.4)) {
-    if (side < 1.94) return bond(x + 9, z, 0.86, 0.57, 73, 0.52, 0.34, 0.012 + loose, 0.16, 0.14);
-    if (side < 2.24) return bond(z, x > 0 ? x - 1.94 : x + 2.24, 0.62, 0.3, x > 0 ? 74 : 75, 0.14, 0.12, 0.016 + loose, 0, 0.1);      // the gutter
-    return bond(x, z, 0.33, 0.255, 76, 0.42, 0.42, 0.013 + loose, 0.05);
+    if (side < 1.94) return bond(x + 9, z, 0.86, 0.57, 73, 0.52, 0.34, 0.009 + loose, 0.16, 0.14);
+    if (side < 2.24) return bond(z, x > 0 ? x - 1.94 : x + 2.24, 0.62, 0.3, x > 0 ? 74 : 75, 0.14, 0.12, 0.01 + loose, 0, 0.1);      // the gutter
+    return bond(x, z, 0.35, 0.27, 76, 0.42, 0.42, 0.0065 + loose * 0.6, 0.05);
   }
   if (x < -10.3 && z > -8.3 && z < 11.6) {
     const d = abs(x + 12.8 + 0.12 * sin(z * 0.8)); if (d < 0.18) return bond(z, x + 12.8 + 0.12 * sin(z * 0.8) + 0.18, 0.58, 0.36, 77, 0.12, 0.12, 0.018 + loose, 0);
-    rubble(x, z, 0.4, 78, 0.34, 0.42, 0.018 + loose * 1.5); if (rnd(key, 1) < 0.025) is(0, 0.2, 0); return;
+    rubble(x, z, 0.4, 78, 0.34, 0.42, 0.011 + loose); if (rnd(key, 1) < 0.025) is(0, 0.2, 0); return;
   }
-  if (z < -8) { fans(x + 0.95, z, 1.9, 1.32, 0.262, 0.3, 79, 0.42, 0.34, 0.013 + loose); if (rnd(key, 1) < 0.008) is(0, 0.2, 0); return; }
-  if (z > 11.3) return fans(x + 1.1, z, 2.2, 1.5, 0.29, 0.33, 80, 0.44, 0.34, 0.013 + loose);
+  if (z < -8) { fans(x + 0.95, z, 1.9, 1.32, 0.272, 0.32, 79, 0.42, 0.34, 0.0065 + loose * 0.6); if (rnd(key, 1) < 0.008) is(0, 0.2, 0); return; }
+  if (z > 11.3) return fans(x + 1.1, z, 2.2, 1.5, 0.3, 0.35, 80, 0.44, 0.34, 0.007 + loose * 0.6);
   bond(x, z, 0.6, 0.42, 81, 0.4, 0.34, 0.015 + loose);
 }
 // How far every pixel is from the nearest one that `is` true, in pixels (Felzenszwalb and Huttenlocher).
@@ -102,7 +102,7 @@ export function plan() {
   for (let j = 0, i = 0; j < h; j++) for (let k = 0; k < w; k++, i++) { pave(BOX.x0 + (k + 0.5) * m, BOX.z0 + (j + 0.5) * m); ids[i] = key; tones[i] = 255 * min(1, max(0, tone)); gaps[i] = gap; }
   for (let j = 0, i = 0; j < h; j++) for (let k = 0; k < w; k++, i++) if (!ids[i] || k + 1 < w && ids[i] !== ids[i + 1] || j + 1 < h && ids[i] !== ids[i + w]) edge[i] = 1;
   // From the line between two stones to the rim of each, with every corner worn round: shrink the stones, then let them grow back a little less than they shrank.
-  let d = distance(edge, w, h); const R = 0.034, core = new Uint8Array(w * h); for (let i = 0; i < d.length; i++) core[i] = d[i] * m > gaps[i] + R ? 1 : 0;
+  let d = distance(edge, w, h); const R = 0.024, core = new Uint8Array(w * h); for (let i = 0; i < d.length; i++) core[i] = d[i] * m > gaps[i] + R ? 1 : 0;
   const back = distance(core, w, h), out = new Uint8Array(w * h); for (let i = 0; i < d.length; i++) out[i] = back[i] * m < R ? 0 : 1;
   const inside = distance(out, w, h), px = new Uint8Array(PLAN[0] * PLAN[1] * 3);
   for (let y = 0, o = 0; y < PLAN[1]; y++) for (let x = 0; x < PLAN[0]; x++, o += 3) {
@@ -132,8 +132,8 @@ export async function heights() {
   return high;
 }
 // Where water stands after rain: [x, z, half width, half length, depth]. In gutters, in dips by the walls and in front of lanterns, where they will mirror. Never on the gold path or under a trap.
-const POOLS = [[-2.8, 9.5, 0.8, 1.6, 0.95], [2.85, 9.2, 0.8, 1.5, 1], [-2.9, 13.1, 1.2, 0.8, 0.98], [2.75, 13.3, 1.3, 0.8, 1], [5, 15, 1.2, 0.7, 0.92], [-5.3, 14.9, 1.3, 0.75, 0.95], [-2.7, -8.9, 0.7, 1.2, 0.92], [2.7, -9.1, 0.7, 1.1, 0.95], [-2.9, -14.4, 1, 0.8, 0.95], [2.9, -14.5, 1.05, 0.8, 1], [-5.6, -11.6, 1.2, 0.8, 0.95],
-  [-8.6, -10.8, 1.5, 0.8, 0.95], [5.4, -12.9, 1.3, 0.8, 0.9], [-7.6, -15.2, 1.4, 0.75, 0.95], [-12.6, -9.4, 1, 0.9, 0.95], [-11.4, 0.7, 0.65, 1.3, 1], [-14.2, -2.6, 0.6, 1.4, 0.95], [-14.4, 6.3, 0.75, 1.2, 0.95], [-11.6, -6.6, 0.6, 0.9, 0.9], [-10.4, 13.5, 1.3, 0.8, 1], [-9, 18.4, 1.3, 0.8, 0.95], [-3.9, 19.8, 1, 0.6, 0.85], [5.1, 19.4, 1.2, 0.7, 0.9], [9, 18.3, 1.2, 0.85, 0.95], [10.9, 14.1, 1.1, 0.8, 1], [-14.2, 16.4, 0.9, 1.3, 0.95], [0.9, -20.5, 1.1, 0.8, 0.9], [-1.4, -23.5, 0.9, 0.9, 0.9]];
+const POOLS = [[-2.8, 9.5, 0.96, 1.95, 0.95], [2.85, 9.2, 0.96, 1.83, 1], [-2.9, 13.1, 1.44, 0.98, 0.98], [2.75, 13.3, 1.56, 0.98, 1], [5, 15, 1.44, 0.85, 0.92], [-5.3, 14.9, 1.56, 0.92, 0.95], [-2.7, -8.9, 0.84, 1.46, 0.92], [2.7, -9.1, 0.84, 1.34, 0.95], [-2.9, -14.4, 1.2, 0.98, 0.95], [2.9, -14.5, 1.26, 0.98, 1], [-5.6, -11.6, 1.44, 0.98, 0.95],
+  [-8.6, -10.8, 1.8, 0.98, 0.95], [5.4, -12.9, 1.56, 0.98, 0.9], [-7.6, -15.2, 1.68, 0.92, 0.95], [-12.6, -9.4, 1.2, 1.1, 0.95], [-11.4, 0.7, 0.78, 1.59, 1], [-14.2, -2.6, 0.72, 1.71, 0.95], [-14.4, 6.3, 0.9, 1.46, 0.95], [-11.6, -6.6, 0.72, 1.1, 0.9], [-10.4, 13.5, 1.56, 0.98, 1], [-9, 18.4, 1.56, 0.98, 0.95], [-3.9, 19.8, 1.2, 0.73, 0.85], [5.1, 19.4, 1.44, 0.85, 0.9], [9, 18.3, 1.44, 1.04, 0.95], [10.9, 14.1, 1.32, 0.98, 1], [-14.2, 16.4, 1.08, 1.59, 0.95], [0.9, -20.5, 1.32, 0.98, 0.9], [-1.4, -23.5, 1.08, 1.1, 0.9]];
 const toLine = (x, z, [ax, az], [bx, bz]) => { const dx = bx - ax, dz = bz - az, t = min(1, max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); return hypot(x - ax - dx * t, z - az - dz * t); };
 export function shade(high) {
   const [w, h] = SHADE, W = PLAN[0], H = PLAN[1], px = new Uint8Array(w * h * 3), m = BOX.w / w, up = (x, z) => { const i = floor((x - BOX.x0) / BOX.w * W), j = floor((z - BOX.z0) / BOX.d * H); return i < 0 || j < 0 || i >= W || j >= H ? 0 : high[j * W + i]; };
