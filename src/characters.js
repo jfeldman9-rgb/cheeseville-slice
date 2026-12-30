@@ -646,11 +646,11 @@ function bow(b, [x, y, z], color, k = 1) {
 }
 // A soft horsehair crest swept to one side over the dome. Keep the
 // cross sections upright even as it bends over the top and points back.
-function crest(b, color) {
+function crest(b, color, distant) {
   const A = lin(color), D = lin(0x79042e), L = lin(0xffb256);
   const path = along([[0, 0.608, 0.17], [0.031, 0.784, 0.084], [-0.048, 0.871, -0.132],
     [-0.104, 0.797, -0.365], [-0.058, 0.634, -0.465]]);
-  b.join(skin(9, 10, (u, v) => {
+  b.join(skin(distant ? 5 : 9, distant ? 6 : 10, (u, v) => {
     const up = unit(add(path(min(1, v + 0.015)), path(max(0, v - 0.015)), -1));
     const side = unit(cross([1, 0, 0], up)), across = cross(up, side);
     const w = (0.041 + 0.066 * sin(v * PI) ** 0.75) * (1 - v ** 7);
@@ -702,7 +702,7 @@ function helmet(b, { shell, band, gem, badge = 'gem', plume = null, cups = null,
     return [sin(u * TAU) * d, low + 0.052 + cos(u * TAU) * d, front + 0.04 - 0.006 * v];
   }, plain(0xfff1b1), { made: 'glint', flip: true }));
   b.fine = false;
-  if (plume) crest(b, plume);
+  if (plume) crest(b, plume, distant);
   // Steel cups for the ears of Daisy's soldiers.
   if (cups) for (const s of [-1, 1]) { const a = -s * cups.tilt, w = cups.wide * 1.16, at = (X, Y, Z) => [s * cups.x + X * cos(a) - Y * sin(a), cups.y + X * sin(a) + Y * cos(a), -0.03 + Z]; b.join(skin(4, 2, (u, v) => { const k = u * TAU + PI / 4, r = w * (1.02 - v * 0.98) * 1.15; return at(sin(k) * r, cups.tall * 1.1 * v, cos(k) * r * 0.62 - 0.05 * v); }, (p, n, u, v) => [n[2] > 0.5 ? mix3(D, S, 0.25) : mix3(D, S, 0.4 + 0.6 * v), 1], { made: 'steel' })); }
 }
@@ -933,24 +933,34 @@ function handLamp(b) {
   done({ kind: 'held', side: 1, wick: [x, y - 0.101, z], at: [[x, y, 0.08], [x, y - 0.2, z]] }, () => 0);
 }
 
-function pom() {
+function pom(distant = false) {
   const p = parts(), FUR = 0xf08a28, TOP = 0xffb14a, CREAM = 0xffeec4, TEAL = 0x1787ad, h = p.head;
-  tunic(p.body, { color: TEAL, stripe: 0x7fe6ea, belt: 0x2b2356, crowd: true }); collar(p.body, { color: 0x156480, stone: 0x50e5ff, crowd: true }); skull(h, { fur: FUR, top: TOP, under: 0xa04a16, mask: 0xbd661d, chops: CREAM, crowd: true });
-  nape(h, [
-    { count: 9, arc: 90, from: 0.285, to: -0.123, reach: 0.418, roll: 0.064, cuts: 3 },
+  if (distant) distantUniform(p, { wide: 1, under: 0x2b2356, tunic: TEAL, fur: FUR, tip: 0xffcf8a, trim: GOLD, plate: { shell: 0x7fd6ee } });
+  else {
+    tunic(p.body, { color: TEAL, stripe: 0x7fe6ea, belt: 0x2b2356, crowd: true });
+    for (const [k, s] of [['armL', 1], ['armR', -1]]) {
+      limb(p[k], { fur: FUR, paw: 0xffcf8a, sleeve: TEAL, s, crowd: true, big: 1.08 });
+      pauldron(p[k], s, { shell: 0x7fd6ee, k: 1.05 });
+    }
+    for (const k of ['legL', 'legR']) leg(p[k], { fur: FUR, paw: 0xffcf8a, crowd: true });
+  }
+  collar(p.body, { color: 0x156480, stone: 0x50e5ff, crowd: true });
+  skull(h, { fur: FUR, top: TOP, under: 0xa04a16, mask: 0xbd661d, chops: CREAM, crowd: true, distant });
+  const rows = [
+    { count: distant ? 7 : 9, arc: 90, from: 0.285, to: -0.123, reach: 0.418, roll: 0.064, cuts: distant ? 2 : 3 },
     { count: 7, arc: 73, from: 0.459, to: 0.046, reach: 0.496, roll: 0.062, fine: true, cuts: 3 },
-  ], { root: 0xc15714, tips: [0xffcf7a, 0xffebb8, 0xffb648, CREAM], softCoat: true });
+  ];
+  nape(h, distant ? rows.slice(0, 1) : rows, { root: 0xc15714, tips: [0xffcf7a, 0xffebb8, 0xffb648, CREAM], softCoat: true });
   fluff(h, [[0.371, 0.489, 0.378, 0.138, 0.13], [0.276, 0.585, 0.262, 0.15, 0.158],
     [0.176, 0.571, 0.121, 0.149, 0.115], [0.08, 0.473, 0.018, 0.145, 0.104]],
-    { root: 0xd5661d, tip: CREAM, steps: 5 });
-  for (const s of [-1, 1]) { ear(h, s, { x: 0.325, y: 0.42, wide: 0.12, tall: 0.31, tilt: 0.52, inner: 0xffc79a, fur: FUR, tip: 0xffcf85, rows: 3, z: 0.02 }); eye(h, s, { iris: 0x35d3dd, r: 0.104, gap: 0.152, y: 0.245, crowd: true }); brow(h, s, 0x7a3a16, { y: 0.341, x: 0.08, long: 0.14, rise: 0.04 }); }
-  muzzle(h, { fur: CREAM, crowd: true, wide: 0.159 });
-  helmet(h, { shell: 0x64c9e8, band: 0x362253, gem: 0x7a3cff, plume: 0xff2836, crowd: true });
-  for (const [k, s] of [['armL', 1], ['armR', -1]]) { limb(p[k], { fur: FUR, paw: 0xffcf8a, sleeve: TEAL, s, crowd: true, big: 1.08 }); pauldron(p[k], s, { shell: 0x7fd6ee, k: 1.05 }); } for (const k of ['legL', 'legR']) leg(p[k], { fur: FUR, paw: 0xffcf8a, crowd: true });
+    { root: 0xd5661d, tip: CREAM, steps: distant ? 3 : 5 });
+  for (const s of [-1, 1]) { ear(h, s, { x: 0.325, y: 0.42, wide: 0.12, tall: 0.31, tilt: 0.52, inner: 0xffc79a, fur: FUR, tip: 0xffcf85, rows: distant ? 2 : 3, z: 0.02 }); eye(h, s, { iris: 0x35d3dd, r: 0.104, gap: 0.152, y: 0.245, crowd: true, distant }); brow(h, s, 0x7a3a16, { y: 0.341, x: 0.08, long: 0.14, rise: 0.04 }); }
+  muzzle(h, { fur: CREAM, crowd: true, wide: 0.159, distant });
+  helmet(h, { shell: 0x64c9e8, band: 0x362253, gem: 0x7a3cff, plume: 0xff2836, crowd: true, distant });
   // A great plume of a tail that curls up over his back.
   tail(p.tail, { path: [[0, -0.02, 0], [0.231, -0.032, -0.195], [0.42, 0.122, -0.247],
-    [0.401, 0.358, -0.182], [0.213, 0.491, -0.147]], wide: 0.147, fur: 0xf7a548, tip: CREAM, curls: 6, steps: 6, rows: 9 });
-  cape(p.cape, { color: 0x44bce6, lining: 0x0f4a60, wide: 0.46, long: 0.49, steps: 16, folds: 5, velvet: 0.5, stitch: { v: 0.82, gems: false }, sign: { k: 0.118, side: -11 } });
+    [0.401, 0.358, -0.182], [0.213, 0.491, -0.147]], wide: 0.147, fur: 0xf7a548, tip: CREAM, curls: distant ? 3 : 6, steps: distant ? 4 : 6, rows: distant ? 6 : 9 });
+  cape(p.cape, { color: 0x44bce6, lining: 0x0f4a60, wide: 0.46, long: 0.49, steps: distant ? 8 : 16, folds: distant ? 3 : 5, velvet: 0.5, stitch: !distant && { v: 0.82, gems: false }, sign: { k: 0.118, side: -11 } });
   handLamp(p.armL);
   return p;
 }

@@ -176,7 +176,7 @@ test('expressions follow the pose and the game clock, preserving tint and hit fl
 });
 
 test('back rows keep both pupils, their smile and every moving joint in the same place', () => {
-  for (const name of ['grunt', 'zoomie']) {
+  for (const name of ['pom', 'grunt', 'zoomie']) {
     const full = createCharacter(name), small = createCharacter(name, true), face = faceOf(name, true);
     for (const x of [-0.15, 0.15]) {
       const pupil = face(x, 0.253, 0.325, x, 0.23);
@@ -205,9 +205,9 @@ test('the phone changes body, shadow and worn helmet together with a margin for 
   stage.dot = 24 / 1024;
   stage.ink = false;
   const camera = new T.PerspectiveCamera(Math.atan(0.5) * 360 / Math.PI, 1, 0.1, 90);
-  function at(distance, bare = false) {
+  function at(distance, bare = false, long = 1) {
     cats.begin();
-    cats.push({ x: 0, z: 0, yaw: 0, bare }, poseOf('idle', 0));
+    cats.push({ x: 0, z: 0, yaw: 0, bare, long }, poseOf('idle', 0));
     if (bare) cats.helmet(0, 1, 0, 0, 0, 0, 1);
     cats.end();
     camera.position.set(0, 0.6, distance);
@@ -224,6 +224,7 @@ test('the phone changes body, shadow and worn helmet together with a margin for 
   const bytes = stage.bytes();
   assert.equal(at(9.5), false);
   assert.equal(at(12), true);
+  assert.equal(at(12, false, 1.55), true, 'the launch stretch preserves the mesh');
   assert.equal(at(9.5), true);
   assert.equal(at(8), false);
   assert.equal(at(14, true), true);

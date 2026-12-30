@@ -60,7 +60,7 @@ function untie(medley, shape, parts, first) {
 
 // A shadow is no finer than the dots of its map. So where the map is small, as on a phone, everybody throws a plainer one: of all the corners in a cell a few dots wide only the one
 // furthest out is kept, and triangles left without a size go. The same sides face the moon as before, because a map holds only the far side of everything.
-const CELL = 4, WIDEST = 0.12, COARSE = 0.02;       // dots to a cell, and how wide one may get. Maps finer than COARSE, in metres to a dot, get the full shape
+const CELL = 4.5, CAT_CELL = 5, WIDEST = 0.12, COARSE = 0.02;       // dots to a cell, and how wide one may get. Maps finer than COARSE, in metres to a dot, get the full shape
 function plainer(geo, cell) {
   const p = geo.attributes.position, ix = geo.index, n = geo.userData.shell || (ix || p).count, of = geo.userData.loose?.of, at = Array.from({ length: n }, (_, i) => { const c = ix ? ix.getX(i) : i; return [p.getX(c), p.getY(c), p.getZ(c)]; });
   const mid = [0, 1, 2].map(a => { let lo = Infinity, hi = -Infinity; for (const c of at) { lo = min(lo, c[a]); hi = max(hi, c[a]); } return (lo + hi) / 2; }), best = new Map(), seen = new Set(), points = [], links = [];
@@ -105,10 +105,10 @@ export class Troupe {
     this.eyes = cat ? new Float32Array(this.cap * 8) : null; this.awake = 0;
     const body = keys.map((k, joint) => ({ k, geo: parts[k], joint })), dark = body.map(p => ({ ...p, shell: true })); this.body = untie(this.fill, this.fill.shape(body), body, first);
     // Every part throws its shadow from where it is: swinging paws, ears and tail too. Only the fine detail is left out.
-    this.cast = () => { const { moving } = stage.shadows, list = stage.dot > COARSE ? dark.map(p => ({ ...p, geo: plainer(p.geo, min(WIDEST, stage.dot * CELL)) })) : dark; return untie(moving, moving.shape(list), list, first); };
+    this.cast = () => { const { moving } = stage.shadows, list = stage.dot > COARSE ? dark.map(p => ({ ...p, geo: plainer(p.geo, min(WIDEST, stage.dot * (cat ? CAT_CELL : CELL))) })) : dark; return untie(moving, moving.shape(list), list, first); };
     // The phone's back rows use fewer rings and folds, with exactly the same
-    // joints. Pack both distances in the cats' single batch during warm-up.
-    if (name === 'grunt' || name === 'zoomie') this.prepareDistance = () => {
+    // joints. Pack both distances in the same batch during warm-up.
+    if (name === 'grunt' || name === 'zoomie' || name === 'pom') this.prepareDistance = () => {
       const small = createCharacter(name, true);
       if (small === parts) return; // rigid model with its own geometry
       const list = keys.map((k, joint) => ({ k, geo: small[k], joint }));
@@ -116,7 +116,7 @@ export class Troupe {
       const { moving } = stage.shadows;
       this.distant = {
         body: untie(this.fill, this.fill.shape(list), list, first),
-        hat: this.fill.shape([{ geo: small.hat }]),
+        hat: small.hat && this.fill.shape([{ geo: small.hat }]),
         shadow: untie(moving, moving.shape(shade), shade, first),
       };
     };
@@ -170,6 +170,7 @@ export class Troupe {
       if (keys[i] === 'legL' || keys[i] === 'legR') v.set(0, -0.17, 0.05).applyMatrix4(m).toArray(this.feet, this.walked++ * 3);
     }
     stage.move(first + keys.length, root); const big = k * max(sq, 1 / sqrt(sq)) * max(long, thin);
+    me.scale = k; // Changing the squash or stretch during an impact must not swap the mesh.
     v.set(0, MIDDLE, 0).applyMatrix4(root).toArray(this.balls, this.n * 4); this.balls[this.n++ * 4 + 3] = this.reach * big;
     if (this.hat && !r.bare) this.wear(this.hang('hat', pose.head), tone, this.hatReach * big, me);
   }
@@ -221,14 +222,14 @@ export class Troupe {
     // Project one local metre, allowing for the taller portrait frame. Two
     // thresholds keep the shape steady while a cat bobs along the boundary.
     const vertical = far && hypot(l[1], l[5], l[9]);
-    const unit = far && 0.5 * sqrt(vertical * max(vertical, hypot(l[0], l[4], l[8]))) / this.reach;
+    const unit = far && 0.5 * sqrt(vertical * max(vertical, hypot(l[0], l[4], l[8])));
     for (let i = 0; i < this.n; i++) {
       const joint = this.first + i * this.step, o = i * 4, x = b[o], y = b[o + 1], z = b[o + 2], r = b[o + 3];
       const seen = stage.sees(x, y, z, r), me = this.last[i];
       if (far) {
         const depth = x * l[3] + y * l[7] + z * l[11] + l[15];
         const threshold = me.fresh ? 0.107 : me.distant ? 0.115 : 0.1;
-        me.distant = r * unit < depth * threshold;
+        me.distant = me.scale * unit < depth * threshold;
       }
       const shape = far && me.distant ? far : this;
       if (seen || !stage.falls || stage.falls(x, y, z, r)) shadows.moving.put(shape.shadow, joint);
