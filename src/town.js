@@ -71,12 +71,12 @@ function house(b, x0, x1, z0, z1, h, i) {
     if (gable) { const m = max(3, round(L / 1.35)), step = (L - 0.2) / m, wx = -a + 0.09 + step * (m >> 1) + step / 2; if (m % 2) k.window(0, h * 0.6, 0.62, 0.74, { frame: S.wood, shutters: S.paint, stone: S.stone, wide: 0.3 }); else k.window(wx, h * 0.6, 0.62, 0.74, { frame: S.wood, shutters: S.paint, stone: S.stone, wide: 0.3 }); }
     else {
       const wins = narrow ? [-0.25 * w] : [-0.27 * w, 0.27 * w], y = h * 0.62; for (const x of wins) { const ww = narrow ? 0.9 : 0.76; k.window(x, y, ww, 0.82, { frame: S.wood, shutters: S.paint, stone: S.stone, box: true, shut: narrow ? [1, 1] : [x < 0 ? 1 : 0, x > 0 ? 1 : 0], wide: narrow ? 0.3 : 0.4 }); planting(k, x, y - 0.55, 0.2, ww + 0.14, { colors: S.bloom, ramp: i % 2 ? 'box' : 'moss' }); }
-      k.door(narrow ? 0.25 * w : 0, narrow ? 0.74 : 0.84, 1.42, { color: i % 2 ? 0x7c3b2a : 0x2f6470, tone: S.tone });
+      k.at(0, 0, 0.09, 0, () => k.door(narrow ? 0.25 * w : 0, narrow ? 0.74 : 0.84, 1.42, { color: i % 2 ? 0x7c3b2a : 0x2f6470, tone: S.tone }));
     }
   };
   k.at((x0 + x1) / 2, 0, (z0 + z1) / 2, 0, () => {
     // A stone foot, a course of dressed stone on it, and four walls.
-    k.body(-hw - 0.05, hw + 0.05, -hd - 0.05, hd + 0.05, 0, foot, { lean: 0.07 }); k.of('block'); k.vary(INK.pale, 0.05).block(0, foot + 0.02, hd + 0.04, w + 0.24, 0.13, 0.16, { c: 0.035, faces: 'lrudf' }); for (const e of [-1, 1]) if (seen(e < 0 ? 'w' : 'e')) k.vary(INK.pale, 0.05).block(e * (hw + 0.04), foot + 0.02, 0, 0.16, 0.13, d, { c: 0.035, faces: 'ud' + (e < 0 ? 'l' : 'r') });
+    k.body(-hw - 0.05, hw + 0.05, -hd - 0.05, hd + 0.05, 0, foot, { lean: 0.07 }); k.of('block'); { const q = narrow ? 0.25 * w : 0, g = (narrow ? 0.74 : 0.84) / 2 + 0.2; for (const [a, b2] of [[-hw - 0.12, q - g], [q + g, hw + 0.12]]) k.vary(INK.pale, 0.05).block((a + b2) / 2, foot + 0.02, hd + 0.04, b2 - a, 0.13, 0.16, { c: 0.035, faces: 'lrudf' }); }      // it stops at the door for (const e of [-1, 1]) if (seen(e < 0 ? 'w' : 'e')) k.vary(INK.pale, 0.05).block(e * (hw + 0.04), foot + 0.02, 0, 0.16, 0.13, d, { c: 0.035, faces: 'ud' + (e < 0 ? 'l' : 'r') });
     for (const [s, ry, L, r] of [['s', 0, w, hd], ['n', PI, w, hd], ['e', PI / 2, d, hw], ['w', -PI / 2, d, hw]]) k.at(sin(ry) * r, 0, cos(ry) * r, ry, () => wall(s, L));
     if (S.stone) for (const e of [-1, 1]) if (seen(e < 0 ? 'w' : 'e') || seen('s')) k.quoins(e * hw, hd, e, 1, foot + 0.09, h - 0.02);
 
@@ -141,7 +141,7 @@ const glowing = (k, fn) => { const b = k.b; b.lit = true; b.of('glass'); fn(b); 
 function gate(k) {
   for (const s of [-1, 1]) k.at(s * 4.7, 0, -18, 0, () => {
     // A round tower: battered foot, laid stone, two mouldings, a ring of brackets, and a tall hat of cheese that kicks out at the brim.
-    k.of('block', INK.stone).turn(0, 0, 0, [[1.98, 0], [1.94, 0.26], [1.7, 0.42]], 18, { foot: 0.45 }); k.of('wall', INK.stone).turn(0, 0, 0, [[1.72, 0.4], [1.52, 2.6], [1.5, 5.5]], 18, { low: 0.94, high: 1.04, foot: 0.7 });
+    k.of('block', INK.stone).turn(0, 0, 0, [[1.98, 0], [1.94, 0.26], [1.7, 0.42]], 18, { foot: 0.45 }); k.of('drum', INK.stone).turn(0, 0, 0, [[1.72, 0.4], [1.52, 2.6], [1.5, 5.5]], 18, { low: 0.94, high: 1.04, foot: 0.7 });
     k.of('block', INK.pale).turn(0, 0, 0, [[1.5, 3.52], [1.63, 3.57], [1.63, 3.68], [1.5, 3.74]], 18, { hard: 0.9 }).turn(0, 0, 0, [[1.5, 5.18], [1.78, 5.3], [1.78, 5.5], [1.4, 5.56]], 18, { hard: 0.9 });
     for (let i = 0; i < 14; i++) { const a = i / 14 * PI * 2; if (cos(a) < -0.4) continue; k.of('block').vary(INK.stone, 0.1).block(sin(a) * 1.62, 5.02, cos(a) * 1.62, 0.24, 0.32, 0.28, { c: 0.045, faces: 'lrdf', ry: a }); }
     const R = 2.12, hat = v => [R * (1 - v) ** 1.22, 5.5 + 3.2 * v]; k.of('roof').sheet(18, 6, (u, v) => { const [r, y] = hat(v), a = u * PI * 2; return [r * sin(a), y, r * cos(a)]; }, (u, v) => [u * 26, v * 9, 0.18, 0.75 + 0.25 * v]); k.of('beam', 0x35202c).turn(0, 0, 0, [[R - 0.02, 5.48], [1.4, 5.5]], 14, { low: 0.8, high: 0.8 });

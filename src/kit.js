@@ -7,11 +7,11 @@ import * as T from 'three';
 
 const { PI, sin, cos, min, max, abs, hypot, round, ceil } = Math, TAU = PI * 2, lerp = (a, b, k) => a + (b - a) * k;
 
-export const SKIN = { plain: 0, wall: 10, block: 12, plaster: 14, post: 16, beam: 18, roof: 20, soil: 22, leaf: 24, rind: 26, cloth: 28, flag: 30, wild: 32, hedge: 34 };
+export const SKIN = { plain: 0, wall: 10, block: 12, plaster: 14, post: 16, beam: 18, roof: 20, soil: 22, leaf: 24, rind: 26, cloth: 28, flag: 30, wild: 32, hedge: 34, drum: 36 };
 // name: [skin, metal, smoothness]
 const MADE = {
   plain: [0, 0, 0], wall: [SKIN.wall, 0, 0.3], block: [SKIN.block, 0, 0.34], plaster: [SKIN.plaster, 0, 0.06], post: [SKIN.post, 0, 0.26], beam: [SKIN.beam, 0, 0.26], roof: [SKIN.roof, 0, 0.4], soil: [SKIN.soil, 0, 0.1],
-  leaf: [SKIN.leaf, 0, 0.14], rind: [SKIN.rind, 0, 0.44], cheese: [0, 0, 0.5], cloth: [SKIN.cloth, 0, 0.16], flag: [SKIN.flag, 0, 0.32], wild: [SKIN.wild, 0, 0.05], hedge: [SKIN.hedge, 0, 0.1],
+  leaf: [SKIN.leaf, 0, 0.14], rind: [SKIN.rind, 0, 0.44], cheese: [0, 0, 0.5], cloth: [SKIN.cloth, 0, 0.16], flag: [SKIN.flag, 0, 0.32], wild: [SKIN.wild, 0, 0.05], hedge: [SKIN.hedge, 0, 0.1], drum: [SKIN.drum, 0, 0.3],
   iron: [0, 0.7, 0.55], gilt: [0, 0, 0.5], gold: [0, 1, 0.66], brass: [0, 1, 0.72], wax: [38, 0, 0.9], glass: [255, 0, 0.9],
 };
 // The colours of the kit, as they look in Deep Night.

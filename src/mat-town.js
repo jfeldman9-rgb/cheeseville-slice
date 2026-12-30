@@ -27,16 +27,17 @@ void roof(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 p, 
 }
 void surface(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 p) {
   int skin = int(vLook.x * 255. + .5); vec3 a = abs(n); bool top = a.y > .72, side = a.x > a.z; vec2 uv = top ? p.xz : side ? p.zy : p.xy; vec3 t = !top && side ? vec3(0., 0., 1.) : vec3(1., 0., 0.), b = top ? vec3(0., 0., 1.) : vec3(0., 1., 0.);
+  if (skin == 36) { uv = vec2(atan(n.x, n.z) * 1.62, p.y); t = normalize(cross(vec3(0., 1., 0.), n)); }             // a round tower: the stones go round it, with no seam where front turns to side
   vec4 g = texture2D(tGrain, uv * .19); float fine = texture2D(tGrain, uv * .83).g, edge = 1. - smoothstep(.86, .99, max(a.x, max(a.y, a.z)));           // edge: a corner that has been taken off
   if (skin == 20) { roof(alb, n, sm, ao, p, fine, g); return; }
-  if (skin == 10 || skin == 30) {                                     // laid stones, and flagstones
+  if (skin == 10 || skin == 30 || skin == 36) {                                     // laid stones, and flagstones
     vec4 s = texture2D(tStone, uv * (skin == 30 ? vec2(.13) : vec2(.15, .19)) + .31); vec2 d = s.xy * 2. - 1.; float deep = smoothstep(.1, .46, s.z);
     n = normalize(n + (t * d.x + b * d.y) * (skin == 30 ? .8 : 1.2)); vec3 own = mix(alb * vec3(.76, .84, 1.12), alb * vec3(1.2, .98, .84), smoothstep(.3, .95, s.w)) * (.6 + .66 * s.w); own *= 1. + .4 * smoothstep(.62, .92, s.z);
     alb = mix(alb * vec3(.2, .17, .27), own, deep); ao *= .5 + .5 * deep; sm = .16 + .24 * s.z * g.a;
     float moss = smoothstep(.5, .78, g.a * .62 + (1. - deep) * .3 + fine * .2 - .16 * max(p.y, 0.)); alb = mix(alb, vec3(.05, .115, .06) * (.5 + fine), moss * .7);
   } else if (skin == 12) {                                            // one dressed stone: pitted, and pale where its edges are worn
     vec2 q = uv * .47 + .13; float soft = texture2D(tGrain, q).r, chip = smoothstep(.4, .2, texture2D(tGrain, uv * .71 + .37).r); vec2 lean = soft - vec2(texture2D(tGrain, q + vec2(.014, 0.)).r, texture2D(tGrain, q + vec2(0., .014)).r);
-    n = normalize(n + (t * lean.x + b * lean.y) * 3.4); alb *= (.74 + .5 * soft) * (1. - .26 * chip) * (1. + .6 * edge * (.55 + .7 * soft)); alb = mix(alb, alb * vec3(.86, .93, 1.1), g.a * .6);
+    n = normalize(n + (t * lean.x + b * lean.y) * 2.4); alb *= (.8 + .38 * soft) * (1. - .17 * chip) * (1. + .65 * edge * (.6 + .6 * soft)); alb = mix(alb, alb * vec3(.86, .93, 1.1), g.a * .6);
     alb = mix(alb, vec3(.055, .12, .06), .5 * smoothstep(.62, .84, g.r * .62 + fine * .2 + (top ? .1 : 0.) - .1 * p.y)); sm *= .7 + .5 * g.a;
   } else if (skin == 14) {                                            // lime plaster. Where it has come off, the stones behind it show
     float gone = g.a * .72 + texture2D(tGrain, uv * .47).r * .34 + .26 * smoothstep(1.75, .9, p.y), k = smoothstep(.93, .955, gone), rim = smoothstep(.86, .93, gone) * (1. - k); float run = texture2D(tGrain, vec2(uv.y * .13, uv.x * .7)).b;
