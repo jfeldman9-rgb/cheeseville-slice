@@ -5,10 +5,16 @@
 // switched off, because that would rebuild every shader in the middle of a fight.
 import * as T from 'three';
 import { LIGHT } from './light.js';
+import { Stage } from './batch.js';
 
-const { min, max, hypot, floor } = Math, UP = new T.Vector3(0, 1, 0);
+const { min, max, hypot, floor, abs } = Math, UP = new T.Vector3(0, 1, 0);
 const TOWN = 1, MOVERS = 2;         // layers that only the shadow cameras look at. batch.js calls them STILL_SHADE and MOVING_SHADE
-const BLOBS = 72;
+const BLOBS = 240;                   // pools and feet together
+// Everyone's pool, in metres before he is scaled: how wide, how dark, how far it is drawn out behind him, and a tight dark core under those who need no wide one.
+const POOL = {
+  bella: { wide: 0.62, dark: 0.42, back: 0, core: 0.38 }, indy: { wide: 0.56, dark: 0.42, back: 0, core: 0.34 }, pom: { wide: 1.6, dark: 0.92, back: 0.55 },
+  grunt: { wide: 1.5, dark: 0.9, back: 0.55 }, zoomie: { wide: 1.4, dark: 0.86, back: 0.55 }, chonk: { wide: 1.38, dark: 0.88, back: 0.45 },
+};
 export const REACH_NEAR = 12, REACH_TOWN = 24;                                                    // metres from the middle to the edge of each map
 
 function slim(n) {
@@ -24,7 +30,7 @@ export class Shadows {
       const s = light.shadow; s.mapSize.set(size, size); s.map = slim(size); s.autoUpdate = false; s.needsUpdate = true; s.bias = bias; s.normalBias = normal; s.radius = 1.15; s.camera.layers.set(layer);
       Object.assign(s.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 90 }); s.camera.updateProjectionMatrix();
     }
-    this.sizes = sizes; this.reach = REACH_NEAR; this.was = new T.Vector3(1e3, 0, 0); this.sign = ''; this.age = 9; this.n = 0; this.movers = []; this.at = [new T.Vector3(), new T.Vector3(), new T.Vector3(), new T.Vector3()];
+    this.sizes = sizes; this.pools = []; this.spare = []; this.reach = REACH_NEAR; this.was = new T.Vector3(1e3, 0, 0); this.sign = ''; this.age = 9; this.n = 0; this.movers = []; this.at = [new T.Vector3(), new T.Vector3(), new T.Vector3(), new T.Vector3()];
     this.blobs(scene);
   }
   // Sort everything that casts a shadow into its map. movers: groups that move. Batches with instances always count as moving.
@@ -47,18 +53,40 @@ export class Shadows {
     near.target.position.copy(c); near.position.copy(c).addScaledVector(dir, 40); near.shadow.needsUpdate = true;
   }
   // ---------- contact shade ----------
+  // What the moon's map cannot do: hold everyone to the ground, and set them off from it. All of it is one draw.
+  //   a foot       small, hard and nearly black, under each paw, and gone when the paw is up
+  //   a pool       wide and soft. It lies under and behind him as the camera sees him, so the street darkens right round his outline. Light fighters get a deep
+  //                one, which is what makes them stand out without glowing. Bella and Indy are darker than the street, so theirs stays close to their feet
+  // view.js says where the pools go, through blob(). Whose they are and where the feet are, it does not say: actors.js notes that down as it poses them.
   blobs(scene) {
-    const q = new T.PlaneGeometry(2, 2), g = new T.InstancedBufferGeometry(); g.index = q.index; g.setAttribute('position', q.attributes.position); this.spots = new T.InstancedBufferAttribute(new Float32Array(BLOBS * 4), 4); this.spots.setUsage(T.DynamicDrawUsage); g.setAttribute('spot', this.spots); g.instanceCount = 0;
-    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'attribute vec4 spot; varying vec3 vP; void main() { vP = vec3(position.xy, spot.w); gl_Position = projectionMatrix * viewMatrix * vec4(spot.x + position.x * spot.z, .1, spot.y - position.y * spot.z, 1.); }', fragmentShader: `varying vec3 vP;
-      void main() { float r = 1. - min(1., dot(vP.xy, vP.xy)); gl_FragColor = vec4(.012, .008, .03, r * r * (.45 + .55 * r) * vP.z);
+    const q = new T.PlaneGeometry(2, 2), g = new T.InstancedBufferGeometry(), attr = w => { const a = new T.InstancedBufferAttribute(new Float32Array(BLOBS * w), w); a.setUsage(T.DynamicDrawUsage); return a; }; g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('spot', this.spots = attr(4)); g.setAttribute('kind', this.kinds = attr(2)); g.instanceCount = 0;
+    // spot: x, z, how wide, how dark. kind: how far it is drawn out behind him, and how hard its edge is.
+    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: `attribute vec4 spot; attribute vec2 kind; varying vec4 vP;
+      void main() {
+        vec2 back = spot.xy - cameraPosition.xz; back *= min(1., 1. / max(length(back), .001)); vec2 at = position.xy; at.y = at.y * (1. + kind.x * .5) + kind.x * .62; vP = vec4(position.xy, spot.w, kind.y);
+        gl_Position = projectionMatrix * viewMatrix * vec4(spot.x + (at.x * -back.y + at.y * back.x) * spot.z, kind.y > .5 ? .075 : .06, spot.y + (at.x * back.x + at.y * back.y) * spot.z, 1.);
+      }`, fragmentShader: `varying vec4 vP;
+      void main() { float d = min(1., length(vP.xy)), soft = 1. - d * d, hard = 1. - smoothstep(.45, 1., d); gl_FragColor = vec4(.009, .008, .034, mix(soft * soft * (3. - 2. * soft), hard, vP.w) * vP.z);
         #include <colorspace_fragment>
       }` });
     this.shade = new T.Mesh(g, m); this.shade.frustumCulled = false; this.shade.renderOrder = -1; scene.add(this.shade);
   }
-  begin() { this.n = 0; }
+  begin() { this.n = 0; this.pools.length = 0; }
   // r: how wide. y: how far off the ground; the higher, the wider and fainter. k: how dark.
-  blob(x, z, r, y = 0, k = 0.78) { if (this.n >= BLOBS) return; const up = max(0, y), f = k * max(0, 1 - up / 2.4); if (f > 0.02) this.spots.setXYZW(this.n++, x, z, r * (1 + min(1, up) * 0.5), f); }
-  end() { const g = this.shade.geometry; g.instanceCount = this.n; this.shade.visible = this.n > 0; this.spots.clearUpdateRanges(); this.spots.addUpdateRange(0, this.n * 4); this.spots.needsUpdate = true; }
+  blob(x, z, r, y = 0, k = 0.78) { const l = this.pools, p = this.spare[l.length] ||= {}; if (l.length >= BLOBS) return; p.x = x; p.z = z; p.r = r; p.y = max(0, y); p.k = k; p.who = null; p.big = 1; l.push(p); }
+  spot(x, z, r, k, back = 0, hard = 0) { if (this.n >= BLOBS || k < 0.02) return; this.spots.setXYZW(this.n, x, z, r, k); this.kinds.setXY(this.n++, back, hard); }
+  end() {
+    const l = this.pools, cast = Stage.of(this.scene).players;
+    for (const t of cast) for (let i = 0, a = t.prints; i < (t.stood || 0); i++) { const x = a[i * 4], z = a[i * 4 + 2]; for (const p of l) if (!p.who && abs(p.x - x) < 0.02 && abs(p.z - z) < 0.02) { p.who = POOL[t.name] || POOL.grunt; p.big = a[i * 4 + 3]; break; } }
+    // Where many stand together their pools would add up to a black hole, so each takes its share.
+    for (const p of l) {
+      const w = p.who, up = 1 + min(1, p.y) * 0.5, low = max(0, 1 - p.y / 2.4); if (!w) { this.spot(p.x, p.z, p.r * up, p.k * low); continue; }
+      let crowd = 0; for (const o of l) if (o !== p && o.who) { const d = hypot(o.x - p.x, o.z - p.z) / (p.big * w.wide + o.big * o.who.wide); if (d < 1) crowd += (1 - d) * o.who.dark; }
+      this.spot(p.x, p.z, p.big * w.wide * up, w.dark * low / (1 + 0.5 * crowd), w.back); if (w.core) this.spot(p.x, p.z, p.big * w.core * up, 0.62 * low);
+    }
+    for (const t of cast) for (let i = 0, f = t.feet; i < (t.walked || 0); i++) { const y = f[i * 3 + 1]; if (y < 0.5) this.spot(f[i * 3], f[i * 3 + 2], (t.name === 'chonk' ? 0.34 : t.name === 'bella' ? 0.27 : 0.19) * (1 + y), 0.85 * max(0, 1 - y / 0.36), 0, 1); }
+    const g = this.shade.geometry; g.instanceCount = this.n; this.shade.visible = this.n > 0; for (const [a, w] of [[this.spots, 4], [this.kinds, 2]]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * w); a.needsUpdate = true; }
+  }
   // After the graphics chip has been away.
   restore() { this.moon.shadow.needsUpdate = this.near.shadow.needsUpdate = true; this.age = 9; }
   bytes() { return (this.sizes.town ** 2 + this.sizes.figures ** 2) * 3; }

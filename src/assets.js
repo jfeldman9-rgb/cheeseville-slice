@@ -16,7 +16,11 @@ export const ASSET_MANIFEST = {
     fur: [1.7, 1.5, 2.3],                          // v3's fur is neutral grey, and this gives it the violet of the approved sheet. Leave it out for a painted model, whose fur has its colour
     drop: /_outline$/,                             // the ink hull
     attach: ['attach_crown'],
-    spring: { bones: ['cape_C1', 'tail_1'], most: 0.14 },  // radians. The clips already move cape, tail and bow, so this is only a little drag in turns
+// Her clips already move cape, tail and bow, so these springs are stiff and may only add a little. See SPRINGS in actors.js. long: metres in the file, for a joint on its own
+    spring: [
+      { bones: ['cape_C1', 'cape_C2'], pull: 170, rest: 7, air: 2.4, flap: 0.5, most: 0.2, fore: 0.04 }, { bones: ['cape_L'], long: 0.3, pull: 190, rest: 8, air: 1.8, flap: 0.4, most: 0.13, fore: 0.04 }, { bones: ['cape_R'], long: 0.3, pull: 190, rest: 8, air: 1.8, flap: 0.4, most: 0.13, fore: 0.04 },
+      { bones: ['tail_1', 'tail_2', 'tail_3'], pull: 140, rest: 6, air: 1.6, flap: 0.3, most: 0.17, fore: 9 }, { bones: ['bow'], long: 0.12, pull: 260, rest: 9, air: 1, flap: 0, most: 0.12, fore: 9 },
+    ],
     // hit: the frame, 30 a second, on which the blow lands or the bark peaks. once: does not come round to where it began.
     clips: {
       idle: {}, idle_look: {}, run: {}, crown_combo_1: { hit: 5 }, crown_combo_2: { hit: 5 }, crown_combo_3: { hit: 8 }, bark: { hit: 12 }, wheel_roll: {}, slumber_lie: {}, slumber_spring: { once: true },
