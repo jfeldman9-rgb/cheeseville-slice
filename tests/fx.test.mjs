@@ -10,8 +10,8 @@ registerHooks({ resolve: (name, from, next) => name === 'three' ? { url: lib, sh
 const pen = new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => { t[k] = v; return true; } });
 globalThis.document = { createElement: () => ({ getContext: () => pen }) };
 
-const T = await import('three'), { Effects, MARKS, MARK } = await import('../src/fx.js'), { MoveFx } = await import('../src/movefx.js'), { Sprites, BOOKS, SHEET, TEAM, reach } = await import('../src/sprites.js'), { Trails, RIBBONS, NETS, STRANDS } = await import('../src/trails.js');
-const { REACT } = await import('../src/react.js'), bakery = await import('../tools/bake-flipbooks.mjs');
+const T = await import('three'), { Effects, MARKS, MARK } = await import('../src/fx.js'), { MoveFx } = await import('../src/movefx.js'), { Sprites, BOOKS, SHEET, TEAM, QUAY, reach } = await import('../src/sprites.js'), { Trails, RIBBONS, NETS, STRANDS } = await import('../src/trails.js');
+const { REACT } = await import('../src/react.js'), { AREAS } = await import('../src/config.js'), { BOX } = await import('../src/glow.js'), bakery = await import('../tools/bake-flipbooks.mjs');
 
 // As much of view.js as the effects ever see, with a graphics chip that only counts.
 function stage({ sprites = 420 } = {}) {
@@ -63,6 +63,10 @@ test('warnings are always magenta, ours never are', () => {
 
 test('nothing flickers: no mark on the ground has a beat faster than three a second', () => {
   const { own } = stage(), { fragmentShader } = own().find(o => o.name === 'effect marks').material; assert.ok(!/sin\(\s*f\s*\*/.test(fragmentShader)); for (const [, speed] of fragmentShader.matchAll(/(?:sin|cos)\([^)]*uTime\s*\*\s*([\d.]+)/g)) assert.ok(speed / 6.283 < 3, `${speed} is too fast`);
+});
+
+test('nothing lies on the water beyond the street', () => {
+  const square = AREAS.find(a => a.id === 'square'); assert.ok(QUAY > square.z1 && QUAY < BOX.z0 + BOX.d, 'cut under the low wall, past the last spot anyone can stand on'); const { own } = stage(); for (const o of own()) assert.ok(/if \(v(Land|P\.z) < 0\.\) discard/.test(o.material.fragmentShader) && o.material.vertexShader.includes(QUAY), o.name);
 });
 
 test('a busy fight never wipes out the marks that must stay, nor smoke the sparks', () => {

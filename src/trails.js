@@ -6,7 +6,7 @@
 import * as T from 'three';
 import { LIGHT } from './paint.js';
 import { BARK_REACH, BARK_HALF } from './sim.js';
-import { Pool } from './sprites.js';
+import { Pool, QUAY } from './sprites.js';
 
 const { sin, cos, min, max, PI, hypot, random, atan2 } = Math, between = (a, b) => a + random() * (b - a), C = new T.Color();
 export const RIBBONS = 30, NETS = 6, STRANDS = 16, SEGS = 24;                // glowing ribbons, nets, strings to a net, pieces to a ribbon
@@ -16,7 +16,7 @@ const CLAW = 0, WALL = 1, PATH = 2, CROWN = 3, STRING = 4;
 const NET_LIFE = 2.62;
 
 const VERT = `
-attribute vec4 a0, a1, a2, a3; uniform float uTime; uniform vec3 uHero; uniform vec4 uPath[${SEGS + 1}]; varying vec4 vC, vS, vR; varying vec3 vN; varying float vSeed;
+attribute vec4 a0, a1, a2, a3; uniform float uTime; uniform vec3 uHero; uniform vec4 uPath[${SEGS + 1}]; varying vec4 vC, vS, vR; varying vec3 vN; varying float vSeed, vLand;
 const float FAR = 2.;
 vec3 string_(float v, float t, float ang) {                     // up from the edge of the net, twist shut over the cats, wriggle, then go up with the catch
   float shut = smoothstep(.14, .44, t), up = 1. - pow(1. - clamp(t / .16, 0., 1.), 3.), go = max(0., t - 2.25), wr = shut * (1. - smoothstep(2.2, 2.5, t)), a = ang + shut * 2.3 * v * v + wr * .12 * sin(t * 13.) * v;
@@ -25,12 +25,12 @@ vec3 string_(float v, float t, float ang) {                     // up from the e
 }
 void main() {
   float u = position.x, v = position.y, w = v * .5 + .5, kind = a1.x, L = a1.y, t = uTime - a0.w, f = t / L; if (t < 0. || f >= 1.) { gl_Position = vec4(FAR, FAR, FAR, 1.); return; }
-  float s = sin(a1.z), c = cos(a1.z), quick = 1. - pow(1. - min(1., f / .4), 3.); vec3 p; vC = a2; vS = vec4(u, w, kind, f); vR = a3; vN = vec3(0.); vSeed = a3.w;
+  float s = sin(a1.z), c = cos(a1.z), quick = 1. - pow(1. - min(1., f / .4), 3.); vec3 p; vC = a2; vS = vec4(u, w, kind, f); vR = a3; vN = vec3(0.); vLand = 1.; vSeed = a3.w;
   if (kind < .5) {                                              // a3: inner and outer radius, tilt, seed
     float head = mix(-1.55, 1.5, quick), tail = mix(-1.55, 1.5, pow(smoothstep(.1, 1., f), 1.6)), th = mix(tail, head, u) * a1.w, r = mix(a3.x * .96, a3.y * 1.02, w); vec2 q = vec2(sin(th), cos(th)) * r; vN = vec3(q.x * a1.w, q.y, 0.); vR = vec4(a3.x, a3.y, tail, head);
     q *= 1. + .1 * f; p = vec3(q.x * cos(a3.z), q.x * sin(a3.z), q.y); p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + vec3(uHero.x, a0.y, uHero.z);
   } else if (kind < 1.5) {                                      // a3: half its angle, reach, height, seed
-    float go = 1. - pow(1. - f, 2.2), R = a3.y * (.12 + .88 * go), th = a1.z + mix(-a3.x, a3.x, u), r = max(.02, R - (1. - w) * a1.w * (.5 + .7 * go)); p = vec3(a0.x + sin(th) * r, a0.y + a3.z * w * w * sin(3.1416 * min(1., .2 + f * .8)), a0.z + cos(th) * r);
+    float go = 1. - pow(1. - f, 2.2), R = a3.y * (.12 + .88 * go), th = a1.z + mix(-a3.x, a3.x, u), r = max(.02, R - (1. - w) * a1.w * (.5 + .7 * go)); p = vec3(a0.x + sin(th) * r, a0.y + a3.z * w * w * sin(3.1416 * min(1., .2 + f * .8)), a0.z + cos(th) * r); vLand = ${QUAY} - p.z;
   } else if (kind < 2.5) {                                      // a3: how far to the side, half its width, height, 1 standing up
     float at = (1. - u) * float(${SEGS}); int i = int(at + .5); vec4 here = uPath[i], a = uPath[max(i - 1, 0)], b = uPath[min(i + 1, ${SEGS})]; vec2 d = a.xy - b.xy; d = dot(d, d) > 1e-6 ? normalize(d) : vec2(s, c); vec2 side = vec2(d.y, -d.x);
     float wide = a3.y; p = vec3(here.x, a3.z, here.y); p.xz += side * (a3.x + (a3.w > .5 ? 0. : v * wide)); if (a3.w > .5) p.y += v * wide; vC.a *= here.w; vSeed = a1.w;
@@ -44,12 +44,12 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
 }`;
 const FRAG = `
-uniform float uTime, uLampK, uLaid; uniform sampler2D tGrain; uniform vec3 uFig, uFigMoon, uLamp; varying vec4 vC, vS, vR; varying vec3 vN; varying float vSeed;
+uniform float uTime, uLampK, uLaid; uniform sampler2D tGrain; uniform vec3 uFig, uFigMoon, uLamp; varying vec4 vC, vS, vR; varying vec3 vN; varying float vSeed, vLand;
 // A blade: a hard outer edge and a soft inner one.
 float blade(float x, float at, float wide, float px) { return (1. - smoothstep(at - px * .5, at + px * .5, x)) * pow(smoothstep(at - wide, at, x), 1.7); }
 float line(float x, float at, float wide) { float d = abs(x - at) / wide; return max(0., 1. - d * d); }
 void main() {
-  float u = vS.x, w = vS.y, kind = vS.z, f = vS.w, k = 0., hot = 0., cover = .5;
+  if (vLand < 0.) discard; float u = vS.x, w = vS.y, kind = vS.z, f = vS.w, k = 0., hot = 0., cover = .5;
   if (kind > 3.5) {                                             // cheese: solid, round, and it shines
     float x = w * 2. - 1.; vec3 up = vec3(0., 1., 0.), n = normalize(vN * x + normalize(vec3(.1, .75, .66)) * sqrt(max(0., 1. - x * x))); float key = smoothstep(-.2, .6, dot(n, normalize(vec3(.4, .8, .3)))), gleam = smoothstep(.93, .985, dot(n, normalize(vec3(.2, .8, .56))));
     vec3 c = mix(vec3(.86, .5, .2), vec3(1., .9, .66), key) * mix(uFig + uFigMoon * key, vec3(1.), .35) * (.72 + .28 * smoothstep(1., .7, abs(x))) + uLamp * uLampK * .05 + gleam * .45; float a = 1. - smoothstep(1. - fwidth(x) * 1.5, 1., abs(x));

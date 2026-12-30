@@ -11,6 +11,7 @@ const { sin, cos, min, max, PI, atan2, hypot, random, ceil, floor } = Math, betw
 // Where each flipbook starts on the sheet and how many frames it has. The same list as in tools/bake-flipbooks.mjs.
 export const BOOKS = { puff: [0, 16], hit: [16, 16], splash: [32, 16], shock: [48, 8], glow: [56, 1], spark: [57, 1], glint: [58, 1], star: [59, 1], crumb: [60, 1], drop: [61, 1], tuft: [62, 1], crown: [63, 1] };
 export const SHEET = 1024;
+export const QUAY = 21.6;            // the street ends under the low wall here (town.js); past it is water, and nothing may lie on that
 const STARS = 48;                    // places kept for the stars round dizzy heads
 // What the chip has to know about every copy of a shape, four numbers at a time (a0, a1, ...), all in one buffer. The fourth is always the time it starts.
 // Only what changed is sent, and it lies side by side, so a whole blow is one small parcel.
@@ -27,14 +28,14 @@ const FACE = 0, ALONG = 1, FLAT = 2, FALLS = 3, DRIP = 4;
 
 const VERT = `
 attribute vec4 a0, a1, a2, a3, a4, a5; uniform float uTime, uLampK, uReach[64]; uniform vec4 uBox; uniform sampler2D tGlow; uniform vec3 uFig, uFigMoon, uLamp;
-varying vec4 vUv, vC, vK; varying float vMix, vHot;
+varying vec4 vUv, vC, vK; varying float vMix, vHot, vLand;
 vec2 cell(float n, vec2 q) { return (vec2(mod(n, 8.), floor(n / 8.)) + .5 + vec2(q.x, -q.y) * .5) / 8.; }
 void main() {
   float t = uTime - a0.w, L = a1.w, f = t / L; if (t < 0. || f >= 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
   float g = a4.x, drag = a4.y, k = drag > 0. ? (1. - exp(-drag * t)) / drag : t, way = a3.z; vec3 v = a1.xyz, p = a0.xyz + v * k; p.y -= .5 * g * t * t; v = v * exp(-drag * t) - vec3(0., g * t, 0.);
   bool down = false; float spin = a3.w;
   if (way > 2.5) {                                              // heavy bits: up, down, one small hop, and then they lie there
-    float low = .09, land = (a1.y + sqrt(a1.y * a1.y + 2. * g * max(a0.y - low, 0.))) / g;
+    float low = .09, land = (a1.y + sqrt(a1.y * a1.y + 2. * g * max(a0.y - low, 0.))) / g; if (a0.z + a1.z * land > ${QUAY}) { low = -12.; land = 9.; }          // over the wall: gone
     if (t > land) { float s = t - land, hop = .32 * (g * land - a1.y), air = 2. * hop / g, u = min(s, air); p = vec3(a0.x + a1.x * (land + u * .45), max(low, low + hop * u - .5 * g * u * u), a0.z + a1.z * (land + u * .45)); down = way > 3.5 || s > air; spin += (land + u * .5) * (a3.w - 3.14) * 4.; }
     else spin += t * (a3.w - 3.14) * 4.;
   }
@@ -47,7 +48,7 @@ void main() {
     if (way == 2. || down) { right = vec3(1., 0., 0.); up = vec3(0., 0., -1.); if (way > 3.5) size *= 1.25; }
     float c = cos(spin), s = sin(spin); o = vec2(c * q.x - s * q.y, s * q.x + c * q.y) * size;
   }
-  vec4 eye = viewMatrix * vec4(p + right * o.x + up * o.y, 1.);
+  vec4 eye = viewMatrix * vec4(p + right * o.x + up * o.y, 1.); vLand = way == 2. ? ${QUAY} - p.z + o.y : 1.;
   // Pulled a little toward the camera along the line of sight, so that a puff does not end in a straight line where it meets the ground.
   if (way < .5) eye.xyz *= 1. - min(.4, size * .55) / length(eye.xyz);
   gl_Position = projectionMatrix * eye; vUv = vec4(cell(a3.x + i, q), cell(a3.x + min(i + 1., n - 1.), q)); vMix = at - i;
@@ -58,8 +59,9 @@ void main() {
   vK = vec4(air, a5.z, n > 1.5 ? 0. : smoothstep(.5, 1., f) * .5, air > .5 ? exp(-f * 4.) : a5.w);
 }`;
 const FRAG = `
-uniform sampler2D tSheet; varying vec4 vUv, vC, vK; varying float vMix, vHot;
+uniform sampler2D tSheet; varying vec4 vUv, vC, vK; varying float vMix, vHot, vLand;
 void main() {
+  if (vLand < 0.) discard;
   vec2 s = mix(texture2D(tSheet, vUv.xy).rg, texture2D(tSheet, vUv.zw).rg, vMix); float a = smoothstep(vK.z, vK.z + vK.y, s.r) * vC.a, cover = 1.; vec3 c;
   // Heat runs through the colour's own family: deep orange, orange, yellow, and white only in the heart of something young.
   if (vK.x > .5) { cover = vK.x - 1.; c = pow(vC.rgb + .004, vec3(mix(1.35, mix(.5, .2, vK.w), smoothstep(.12, .95, s.g)))) * vHot * (.34 + .66 * s.g * s.g); if (vK.x > 1.9) c = vC.rgb * vHot * (.5 + .75 * s.g) + smoothstep(.86, 1., s.g) * .5; }

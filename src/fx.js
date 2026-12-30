@@ -7,7 +7,7 @@ import * as T from 'three';
 import { LIGHT } from './paint.js';
 import { COURT_R, NET_REARM } from './config.js';
 import { BARK_HALF } from './sim.js';
-import { TEAM, Pool } from './sprites.js';
+import { TEAM, Pool, QUAY } from './sprites.js';
 
 const { sin, cos, min, max, PI, hypot, atan2, random, ceil } = Math;
 export const MARKS = 46, MAP_W = 1024, MAP_H = 1365;
@@ -26,19 +26,19 @@ const BANDS = 20;                    // the shader draws the shapes pixel by pix
 // A flat band, not a square: nothing is drawn in the empty middle of a ring. position.x goes round, position.y is 0 inside and 1 outside.
 function band() { const p = [], ix = []; for (let i = 0; i <= BANDS; i++) p.push(i / BANDS, 0, 0, i / BANDS, 1, 0); for (let i = 0; i < BANDS; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); return new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(p, 3)).setIndex(ix); }
 const MARK_V = `
-attribute vec4 a0, a1, a2, a3; uniform float uTime; varying vec2 vP; varying vec4 vC; varying vec4 vK;
+attribute vec4 a0, a1, a2, a3; uniform float uTime; varying vec3 vP; varying vec4 vC; varying vec4 vK;
 void main() {
   float f = (uTime - a0.w) / a1.w, kind = a3.x; vK = vec4(kind, f, a3.z, a3.w); vC = a2; if (f < 0. || f >= 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
   float e = 1. - pow(1. - f, 3.), lo = 0., hi = 1.09, th = position.x * 6.2831853; if (kind < .5) { lo = max(0., .15 + .82 * e - .4); hi = .2 + .84 * e; } else if (kind > 1.5 && kind < 2.5) { th = (position.x * 2. - 1.) * ${(BARK_HALF + 0.03).toFixed(3)}; hi = min(1.04, .1 + .98 * e); } else if (kind > 3.5 && kind < 4.5) lo = .74; else if (kind > 4.5 && kind < 5.5) lo = .4; else if (kind > 5.5 && kind < 6.5) lo = .62; else if (kind > 6.5 && kind < 7.5) lo = a3.w > 0. ? 0. : .82;
-  vec2 q = vec2(sin(th), cos(th)) * mix(lo, hi, position.y); vP = q; q *= a1.x; float s = sin(a3.y), c = cos(a3.y);
+  vec2 q = vec2(sin(th), cos(th)) * mix(lo, hi, position.y); vP.xy = q; q *= a1.x; float s = sin(a3.y), c = cos(a3.y); vP.z = ${QUAY} - (a0.z - s * q.x + c * q.y);
   gl_Position = projectionMatrix * viewMatrix * vec4(a0.x + c * q.x + s * q.y, a0.y, a0.z - s * q.x + c * q.y, 1.);
 }`;
 const MARK_F = `
-uniform float uTime; uniform sampler2D tGrain; varying vec2 vP; varying vec4 vC; varying vec4 vK; vec4 o;
+uniform float uTime; uniform sampler2D tGrain; varying vec3 vP; varying vec4 vC; varying vec4 vK; vec4 o;
 void lay(vec3 c, float a) { a = clamp(a, 0., 1.); o = vec4(c * a, a) + o * (1. - a); }
 float bar(float x, float at, float half_, float px) { return 1. - smoothstep(half_ - px * .5, half_ + px * .5, abs(x - at)); }
 void main() {
-  float r = length(vP), th = atan(vP.x, vP.y), turn = th * .15915494, px = fwidth(r) + .002, kind = vK.x, f = vK.y, e = 1. - pow(1. - f, 3.); vec3 c = vC.rgb, ink = vec3(.025, .008, .05); o = vec4(0.);
+  if (vP.z < 0.) discard; float r = length(vP.xy), th = atan(vP.x, vP.y), turn = th * .15915494, px = fwidth(r) + .002, kind = vK.x, f = vK.y, e = 1. - pow(1. - f, 3.); vec3 c = vC.rgb, ink = vec3(.025, .008, .05); o = vec4(0.);
   if (kind < .5) {
     float R = .15 + .82 * e, wide = .02 * (1. - f) + .005, grain = texture2D(tGrain, vec2(turn * 5., r * .45 - f * .5)).b, back = r < R ? pow(max(0., 1. - (R - r) / .38), 2.) : 0.;
     lay(c * .75, back * smoothstep(.32, .7, grain) * .6 * (1. - f)); lay(mix(c, vec3(1., .97, .9), .5 * (1. - f)) * (1. + 1.1 * exp(-f * 7.)), bar(r, R, wide, px + .012) * (1. - f) * (1. + f)); o *= vC.a * min(1., 1.6 - 1.6 * f);
@@ -58,7 +58,7 @@ void main() {
   } else if (kind < 6.5) {
     float q = abs(fract(turn * 4. + uTime * .16) - .5), on = smoothstep(.2, .2 + px * 2., q), tip = max(0., 1. - abs(r - .76) / .12) * .055 / max(r, .1); lay(ink, bar(r, .93, .085, px) * on * .75); lay(c * 1.3, bar(r, .93, .05, px) * on); lay(c * 1.3, (1. - smoothstep(tip - px, tip, q * 1.57)) * step(.64, r) * step(r, .88)); o *= vC.a;
   } else if (kind > 7.5) {                                      // nine cracks that shoot out: a molten heart, a deep red edge and a dark rim, then only the dark is left
-    float open_ = smoothstep(0., .08, f), warp = (texture2D(tGrain, vP * .55 + vK.z * 7.).r - .5) * .7 + (texture2D(tGrain, vP * 1.9 - vK.z * 3.).r - .5) * .5 * min(1., .3 / max(r, .05)), a = turn * 9. + warp * smoothstep(.05, .4, r) + 9., id = mod(floor(a), 9.), h = fract(sin(id * 12.9 + vK.z * 61.) * 437.58), len = (.5 + .47 * h) * open_;
+    float open_ = smoothstep(0., .08, f), warp = (texture2D(tGrain, vP.xy * .55 + vK.z * 7.).r - .5) * .7 + (texture2D(tGrain, vP.xy * 1.9 - vK.z * 3.).r - .5) * .5 * min(1., .3 / max(r, .05)), a = turn * 9. + warp * smoothstep(.05, .4, r) + 9., id = mod(floor(a), 9.), h = fract(sin(id * 12.9 + vK.z * 61.) * 437.58), len = (.5 + .47 * h) * open_;
     float d = abs(fract(a) - .5 - (h - .5) * .4) * .698 * r, wide = .085 * pow(max(0., 1. - r / max(len, .01)), .8) * (.55 + .45 * h) + .004, in_ = step(r, len), heat = exp(-f * 2.6) * (1. - .45 * min(1., r / max(len, .01))), old = 1. - smoothstep(.6, 1., f), q = d / wide, soft = px / wide;
     vec3 deep = pow(c + .004, vec3(1.5)) * (.2 + 1.5 * heat), core = mix(c, vec3(1., .88, .58), .55) * (.6 + 4.6 * heat);
     lay(c * .8, pow(max(0., 1. - r / .9), 1.5) * (1. - smoothstep(0., .6, f)) * .6); lay(ink, in_ * (1. - smoothstep(1.6, 1.6 + soft, q)) * .94 * old); lay(mix(deep, core, (1. - smoothstep(.1, .72, q)) * smoothstep(.08, .4, heat)), in_ * (1. - smoothstep(.95, .95 + soft, q)) * smoothstep(.06, .28, heat));
