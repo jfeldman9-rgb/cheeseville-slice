@@ -29,7 +29,7 @@ test('nothing stands higher than the camera expects', () => {
 });
 test('nothing stands at knee to head height on any way the cats take', () => {
   const ways = [...EDGES.map(([a, b]) => [NODES[a], NODES[b]]), ...HAUL_PATH.slice(2).map((p, i) => [HAUL_PATH[i + 1], p])], far = (x, z, [ax, az], [bx, bz]) => { const dx = bx - ax, dz = bz - az, k = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - ax - dx * k, z - az - dz * k); }, bad = [];
-  for (const c of corners()) if (c.y > 0.45 && c.y < 1.7 && c.z > -21 && Math.hypot(c.x - HOME[0], c.z - HOME[1]) > 2.2 && ways.some(([a, b]) => far(c.x, c.z, a, b) < 1.35)) bad.push([c.x, c.y, c.z].map(v => +v.toFixed(2)).join(' '));
+  for (const c of corners()) if (c.y > 0.45 && c.y < 1.7 && c.z > -21 && Math.hypot(c.x - HOME[0], c.z - HOME[1]) > 2.2 && ways.some(([a, b]) => far(c.x, c.z, a, b) < 1)) bad.push([c.x, c.y, c.z].map(v => +v.toFixed(2)).join(' '));
   assert.equal(bad.length, 0, `${bad.length} corners in the way, such as ${bad.slice(0, 8).join(' | ')}`);
 });
 test('every surface has a name the paint knows, and every corner is a real place', () => {

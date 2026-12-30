@@ -7,17 +7,17 @@ import * as T from 'three';
 
 const { PI, sin, cos, min, max, abs, hypot, round, ceil } = Math, TAU = PI * 2, lerp = (a, b, k) => a + (b - a) * k;
 
-export const SKIN = { plain: 0, wall: 10, block: 12, plaster: 14, post: 16, beam: 18, roof: 20, soil: 22, leaf: 24, rind: 26, cloth: 28, flag: 30, wild: 32 };
+export const SKIN = { plain: 0, wall: 10, block: 12, plaster: 14, post: 16, beam: 18, roof: 20, soil: 22, leaf: 24, rind: 26, cloth: 28, flag: 30, wild: 32, hedge: 34 };
 // name: [skin, metal, smoothness]
 const MADE = {
   plain: [0, 0, 0], wall: [SKIN.wall, 0, 0.3], block: [SKIN.block, 0, 0.34], plaster: [SKIN.plaster, 0, 0.06], post: [SKIN.post, 0, 0.26], beam: [SKIN.beam, 0, 0.26], roof: [SKIN.roof, 0, 0.4], soil: [SKIN.soil, 0, 0.1],
-  leaf: [SKIN.leaf, 0, 0.14], rind: [SKIN.rind, 0, 0.44], cheese: [0, 0, 0.5], cloth: [SKIN.cloth, 0, 0.16], flag: [SKIN.flag, 0, 0.32], wild: [SKIN.wild, 0, 0.05],
+  leaf: [SKIN.leaf, 0, 0.14], rind: [SKIN.rind, 0, 0.44], cheese: [0, 0, 0.5], cloth: [SKIN.cloth, 0, 0.16], flag: [SKIN.flag, 0, 0.32], wild: [SKIN.wild, 0, 0.05], hedge: [SKIN.hedge, 0, 0.1],
   iron: [0, 0.7, 0.55], gilt: [0, 0, 0.5], gold: [0, 1, 0.66], brass: [0, 1, 0.72], wax: [38, 0, 0.9], glass: [255, 0, 0.9],
 };
 // The colours of the kit, as they look in Deep Night.
 export const INK = { stone: 0x8f79ab, pale: 0xb3a0c4, deep: 0x66548a, warm: 0xa58a9c, oak: 0x6b3f2e, dark: 0x4a2a2c, plank: 0x8a5636, iron: 0x2b1a40, gold: 0xf8a220, brass: 0xd08a24, teal: 0x15808f, cream: 0xe9d9c8, red: 0xa8283c, soil: 0x2e1f2c, clay: 0xb8602c };
 
-const Q = new T.Quaternion(), E = new T.Euler(), P = new T.Vector3(), ONE = new T.Vector3(1, 1, 1), M = new T.Matrix4(), byte = v => round(min(1, max(0, v)) * 255);
+const C = new T.Color(), Q = new T.Quaternion(), E = new T.Euler(), P = new T.Vector3(), ONE = new T.Vector3(1, 1, 1), M = new T.Matrix4(), byte = v => round(min(1, max(0, v)) * 255);
 
 export class Kit {
   constructor(b, seed = 7) { this.b = b; this.m = new T.Matrix4(); this.saved = []; this.c = new T.Color(1, 1, 1); this.n = seed; this.open = 1; this.of('plain'); }
@@ -222,6 +222,12 @@ export class Kit {
   // A wheel of cheese lying down, with a waxed band. wedge: cut open, showing its holes.
   wheel(x, y, z, r, h, { color = INK.gold, band = 0xd9601a, n = 12, turn = 0 } = {}) {
     const b = h * 0.2; this.of('rind').vary(color, 0.05).turn(x, y, z, [[r - b, 0], [r, b], [r, h - b], [r - b, h], [0, h + 0.004]], n, { hard: 0.6, from: turn, low: 0.8 }); this.of('wax', band); this.skin = SKIN.rind; this.turn(x, y, z, [[r + 0.008, h * 0.36], [r + 0.012, h * 0.64]], n, { from: turn }); return this;
+  }
+  // Fairy lights on a wire: from x0 to x1, hung from hooks at the height y, z in front of the wall. Bulbs are lamplit from inside, like the windows.
+  lights(x0, x1, y, z, { step = 0.4, sag = 0.09, colors = [0xffe2a4, 0xffb255, 0xffd27a, 0xff8a5c] } = {}) {
+    const n = max(3, round((x1 - x0) / step / 3)) * 3, at = i => [lerp(x0, x1, i / n), y - sag * sin((i % 3) / 3 * PI), z]; return this.fine(() => {
+      this.of('iron', INK.iron).pipe(Array.from({ length: n + 1 }, (_, i) => at(i)), 0.012, 3); for (let i = 0; i < n; i++) { const p = at(i), q = at(i + 1), c = C.set(colors[(i * 7 + (n >> 1)) % colors.length]); this.of('glass'); this.c.setRGB(1 + c.r * 1.25, 1 + c.g * 1.25, 1 + c.b * 1.25); this.turn((p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - 0.115, z, [[0, 0], [0.052, 0.055], [0, 0.115]], 4, { low: 1, high: 1, hard: 2 }); }
+    });
   }
   // A lantern on a post, or hung from a wall. The flame itself is in props.js, at the height y above the ground.
   lantern(x, y, z, out = 0) {

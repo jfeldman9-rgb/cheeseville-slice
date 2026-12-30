@@ -31,20 +31,22 @@ function leaf(k, p, d, n, l, w, c, sway, open = 1) {
 // One blossom: petals round a bright middle.
 function bloom(k, p, n, r, c, heart, sway, petals = 5) {
   const u = unit(...cross(n, Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), v = cross(n, u), l = []; k.smooth = Math.round(min(1, sway) * 255); k.c.setRGB(...heart); const mid = k.v(p[0] - n[0] * r * 0.1, p[1] - n[1] * r * 0.1, p[2] - n[2] * r * 0.1, ...n);
-  for (let i = 0; i < petals; i++) { const a = i / petals * PI * 2 + p[0] * 9, q = i % 2 ? 0.86 : 1.08, s = sin(a), e = cos(a); k.c.setRGB(c[0] * q, c[1] * q, c[2] * q); l.push(k.v(p[0] + (u[0] * e + v[0] * s) * r + n[0] * r * 0.3, p[1] + (u[1] * e + v[1] * s) * r + n[1] * r * 0.3, p[2] + (u[2] * e + v[2] * s) * r + n[2] * r * 0.3, ...n)); }
-  for (let i = 0; i < petals; i++) k.t(mid, l[i], l[(i + 1) % petals]);
+  const at = (a, f, up, q) => { const s = sin(a) * r * f, e = cos(a) * r * f; k.c.setRGB(c[0] * q, c[1] * q, c[2] * q); return k.v(p[0] + u[0] * e + v[0] * s + n[0] * r * up, p[1] + u[1] * e + v[1] * s + n[1] * r * up, p[2] + u[2] * e + v[2] * s + n[2] * r * up, ...n); };
+  if (petals < 5) { for (let i = 0; i < petals; i++) l.push(at(i / petals * PI * 2 + p[0] * 9, 1, 0.3, i % 2 ? 0.86 : 1.08)); for (let i = 0; i < petals; i++) k.t(mid, l[i], l[(i + 1) % petals]); return; }
+  // Each petal is a kite: narrow at the heart, widest two thirds of the way out.
+  for (let i = 0; i < petals; i++) { const a = i / petals * PI * 2 + p[0] * 9, w = PI / petals * 0.86, x = at(a - w, 0.72, 0.16, 0.94), y = at(a, 1.12, 0.3, 1.1), z = at(a + w, 0.72, 0.16, 0.86); k.t(mid, x, y); k.t(mid, y, z); }
 }
-const HEART = tone(0xffd257), core = (k, c) => { k.c.setRGB(...c); k.smooth = 60; };
+const HEART = tone(0xffd257), core = (k, c) => { k.of('hedge'); k.c.setRGB(...c); };
 
 // A round bush at (x, y, z), r wide and h times as high. ramp: its greens. flowers: how many, in which colours. head: big round flower heads instead of single blossoms.
 export function bush(k, x, y, z, r, { h = 0.86, ramp = 'box', flowers = 9, colors = [0xfff1f6, 0xffc53d], head = 0, size = 1, full = 1 } = {}) {
-  k.of('leaf'); const n = Math.round((92 + 150 * r * r) * full / size ** 1.6), C = colors.map(tone);
+  k.of('leaf'); const n = Math.round((126 + 206 * r * r) * full / size ** 1.6), C = colors.map(tone);
   // The dark heart of it. This is what throws the shadow; the leaves are too thin to.
-  core(k, shade(ramp, 0.3, 0.8)); k.turn(x, y, z, [[r * 0.62, -r * 0.1], [r * 0.86, r * h * 0.3], [r * 0.7, r * h * 0.68], [r * 0.36, r * h * 0.87], [0, r * h * 0.92]], 9, { open: 0.8, foot: 0.3, hard: 0.1, low: 0.5, high: 1.1 });
-  k.fine(() => {
+  core(k, shade(ramp, 0.42)); k.turn(x, y, z, [[r * 0.62, -r * 0.1], [r * 0.86, r * h * 0.3], [r * 0.7, r * h * 0.68], [r * 0.36, r * h * 0.87], [0, r * h * 0.92]], 9, { open: 0.8, foot: 0.3, hard: 0.1, low: 0.5, high: 1.1 });
+  k.of('leaf').fine(() => {
     for (let i = 0; i < n; i++) {
       // Leaves hang over each other like shingles: each points out and down its side of the bush, and those on the crown stand up a little.
-      const f = (i + 0.5) / n, up = 1 - f * 1.14, ring = sqrt(max(0, 1 - up * up)), a = i * GOLDEN + k.r(-0.2, 0.2), lump = 1 + 0.08 * sin(a * 3 + x * 2) + 0.06 * sin(up * 7 + a * 2), N = unit(cos(a) * ring, up / h, sin(a) * ring), rr = r * lump * k.r(0.86, 0.97), fall = [N[0] * N[1], N[1] * N[1] - 1, N[2] * N[1]], turn = k.r(-0.75, 0.75), S = cross(N, fall);
+      const f = (i + 0.5) / n, up = 1 - f * 1.14, ring = sqrt(max(0, 1 - up * up)), a = i * GOLDEN + k.r(-0.2, 0.2), lump = 1 + 0.08 * sin(a * 3 + x * 2) + 0.06 * sin(up * 7 + a * 2), N = unit(cos(a) * ring, up / h, sin(a) * ring), rr = r * lump * k.r(0.86, 0.97), fall = [N[0] * N[1], N[1] * N[1] - 1, N[2] * N[1]], turn = k.r(-0.75, 0.75), S = cross(N, fall); if (N[2] < -0.3 && up < 0.8) continue;      // the camera always looks north, so nobody ever sees the back of a bush
       const out = 0.42 + 0.3 * k.r() + 0.25 * max(0, up), D = unit(fall[0] * 0.8 + S[0] * turn + N[0] * out, fall[1] * 0.8 + S[1] * turn + N[1] * out, fall[2] * 0.8 + S[2] * turn + N[2] * out), l = r * 0.07 + k.r(0.16, 0.24) * size, lit = 0.24 + 0.6 * max(0, up) + k.r(-0.12, 0.2);
       leaf(k, [x + cos(a) * ring * rr, y + max(-0.02, up * rr * h), z + sin(a) * ring * rr], D, N, l, l * k.r(0.58, 0.72), shade(ramp, lit, k.r(0.9, 1.12)), 0.16 + 0.36 * max(0, up), 0.5 + 0.5 * max(0, min(1, up * 1.3 + 0.35)));
     }

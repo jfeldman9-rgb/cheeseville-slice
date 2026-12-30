@@ -11,19 +11,19 @@ vec3 bump(vec2 uv, float here, vec3 t, vec3 b) { return t * (here - texture2D(tG
 
 // Rind tiles, row over row up from the eaves, on a roof of any shape. Here the paint is not a colour: x tiles along, y rows up, z which cheese the roof is.
 void roof(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 p, float fine, vec4 g) {
-  float u = alb.x, v = alb.y, tone = alb.z, r = floor(v), f = v - r, along = u + mod(r, 2.) * .5, i = floor(along), w = along - i - .5, lip = f - 1.3 * w * w; float own = dice(vec2(i, r + tone * 50.));
-  if (lip < 0.) { own = dice(vec2(i + (w > 0. ? .5 : -.5), r - 1. + tone * 50.)); lip += 1.; w -= sign(w) * .5; }
+  float u = alb.x, v = alb.y, tone = alb.z, id = floor(tone * 50. + .5), r = floor(v), f = v - r, along = u + mod(r, 2.) * .5, i = floor(along), w = along - i - .5, lip = f - 1.3 * w * w; float own = dice(vec2(i, r + id));
+  if (lip < 0.) { own = dice(vec2(i + (w > 0. ? .5 : -.5), r - 1. + id)); lip += 1.; w -= sign(w) * .5; }
   float seen = clamp(1.5 - fwidth(v) * 2.2, 0., 1.), edge = smoothstep(0., .17, lip), over = 1. - smoothstep(.66, 1., lip);
   vec3 rind = mix(mix(vec3(.8, .3, .02), vec3(.66, .175, .016), min(tone * 2., 1.)), vec3(.4, .062, .022), max(tone * 2. - 1., 0.)); rind = mix(rind, rind * vec3(1.16, 1.3, 1.5), .6 * smoothstep(.62, 1., own));
   vec3 down = normalize(cross(cross(vec3(0., 1., 0.), n), n)), side = normalize(cross(n, down));
   alb = rind * mix(vec3(.8), vec3((.34 + .66 * edge) * (.62 + .62 * own) * (.5 + .5 * over) * (1. + .55 * (1. - smoothstep(.1, .3, abs(lip - .17))))), seen) * (.78 + .44 * g.r);
   n = normalize(n + (down * (1. - edge) * 1.15 + side * w * 1.1 * edge + side * (own - .5) * .22) * seen);
   // It is cheese, so here and there it has holes.
-  vec2 q = vec2(u * .31 + tone * 7.3, v * .3 + tone * 3.1), c = floor(q); float h = dice(c + .5);
+  vec2 q = vec2(u * .31 + id * .146, v * .3 + id * .062), c = floor(q); float h = dice(c + .5);
   if (h > .52) { vec2 d = (q - c - .5 - (vec2(dice(c + 1.7), dice(c + 3.1)) - .5) * .5) * vec2(1.45, 1.2); float R = .1 + .13 * fract(h * 7.7), l = length(d), in_ = 1. - smoothstep(R - .035, R, l), ring = (1. - smoothstep(R, R + .05, l)) * (1. - in_);
     n = normalize(mix(n, normalize(n - (side * -d.x * sign(1.) + down * d.y) / R * .95), in_)); alb = mix(alb, rind * vec3(.62, .5, .4) * (.35 + .65 * smoothstep(-R, R, -d.y)), in_); alb *= 1. + .5 * ring; ao *= 1. - .4 * in_; }
   // Moss creeps up from the eaves in the damp.
-  float moss = smoothstep(.62, .82, g.a * .55 + fine * .3 + .32 * smoothstep(2.6, 0., v)); alb = mix(alb, vec3(.045, .1, .05) * (.6 + fine), moss * .75); sm = mix(.15 + .3 * own, .08, moss) * mix(1., edge, seen); ao *= mix(1., .55 + .45 * over, seen);
+  float moss = smoothstep(.64, .84, g.a * .55 + fine * .3 + .3 * smoothstep(2.2, 0., v)); alb = mix(alb, vec3(.07, .12, .045) * (.6 + fine), moss * .6); sm = mix(.15 + .3 * own, .08, moss) * mix(1., edge, seen); ao *= mix(1., .55 + .45 * over, seen);
 }
 void surface(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 p) {
   int skin = int(vLook.x * 255. + .5); vec3 a = abs(n); bool top = a.y > .72, side = a.x > a.z; vec2 uv = top ? p.xz : side ? p.zy : p.xy; vec3 t = !top && side ? vec3(0., 0., 1.) : vec3(1., 0., 0.), b = top ? vec3(0., 0., 1.) : vec3(0., 1., 0.);
@@ -35,8 +35,8 @@ void surface(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 
     alb = mix(alb * vec3(.2, .17, .27), own, deep); ao *= .5 + .5 * deep; sm = .16 + .24 * s.z * g.a;
     float moss = smoothstep(.5, .78, g.a * .62 + (1. - deep) * .3 + fine * .2 - .16 * max(p.y, 0.)); alb = mix(alb, vec3(.05, .115, .06) * (.5 + fine), moss * .7);
   } else if (skin == 12) {                                            // one dressed stone: pitted, and pale where its edges are worn
-    vec2 q = uv * .47 + .13; float soft = texture2D(tGrain, q).r, chip = smoothstep(.34, .27, texture2D(tGrain, uv * .71 + .37).r); vec2 lean = soft - vec2(texture2D(tGrain, q + vec2(.014, 0.)).r, texture2D(tGrain, q + vec2(0., .014)).r);
-    n = normalize(n + (t * lean.x + b * lean.y) * 3.4 + bump(uv * .83, fine, t, b) * .28); alb *= (.74 + .5 * soft) * (1. - .3 * chip) * (1. + .6 * edge * (.55 + .7 * soft)); alb = mix(alb, alb * vec3(.86, .93, 1.1), g.a * .6);
+    vec2 q = uv * .47 + .13; float soft = texture2D(tGrain, q).r, chip = smoothstep(.4, .2, texture2D(tGrain, uv * .71 + .37).r); vec2 lean = soft - vec2(texture2D(tGrain, q + vec2(.014, 0.)).r, texture2D(tGrain, q + vec2(0., .014)).r);
+    n = normalize(n + (t * lean.x + b * lean.y) * 3.4); alb *= (.74 + .5 * soft) * (1. - .26 * chip) * (1. + .6 * edge * (.55 + .7 * soft)); alb = mix(alb, alb * vec3(.86, .93, 1.1), g.a * .6);
     alb = mix(alb, vec3(.055, .12, .06), .5 * smoothstep(.62, .84, g.r * .62 + fine * .2 + (top ? .1 : 0.) - .1 * p.y)); sm *= .7 + .5 * g.a;
   } else if (skin == 14) {                                            // lime plaster. Where it has come off, the stones behind it show
     float gone = g.a * .72 + texture2D(tGrain, uv * .47).r * .34 + .26 * smoothstep(1.75, .9, p.y), k = smoothstep(.93, .955, gone), rim = smoothstep(.86, .93, gone) * (1. - k); float run = texture2D(tGrain, vec2(uv.y * .13, uv.x * .7)).b;
@@ -49,6 +49,8 @@ void surface(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 
     alb *= .45 + 1.1 * fine * (.5 + g.r); n = normalize(n + bump(uv * .83, fine, t, b) * 3.); sm = .1;
   } else if (skin == 24) {                                            // leaves: the third byte is how far the wind moves them
     alb *= .82 + .36 * fine; sm = .2;
+  } else if (skin == 34) {                                            // the inside of a bush: leaves too deep to be worth building
+    vec4 s = texture2D(tStone, uv * vec2(.92, 1.2) + .17); vec2 d = s.xy * 2. - 1.; float up = smoothstep(.06, .5, s.z); alb *= (.3 + .7 * up) * (.55 + .95 * s.w); n = normalize(n + (t * d.x + b * d.y) * 1.3 - b * .15); ao *= .45 + .55 * up; sm = .2;
   } else if (skin == 26) {                                            // cheese rind and clay: waxy, a little uneven
     alb *= (.8 + .36 * g.r) * (1. + .3 * edge); n = normalize(n + bump(uv * .83, fine, t, b) * .5);
   } else if (skin == 28) alb *= (.8 + .34 * g.r) * (.88 + .22 * fine);     // cloth
@@ -67,7 +69,7 @@ const BODY = `
   #include <color_fragment>
   vec3 alb = diffuseColor.rgb, n = normalize(vWN), p = vWP;
   if (vLook.x > .9 && alb.r > 3.5) {          // a leaded window: its paint says where on the pane this is, and which window
-    vec2 q = vec2(alb.r - 4., alb.g); float own = alb.b; bool side = abs(n.x) > abs(n.z); vec3 v = normalize(cameraPosition - p), t = side ? vec3(0., 0., -sign(n.x)) : vec3(sign(n.z), 0., 0.);
+    vec2 q = vec2(alb.r - 4., alb.g); float own = floor(alb.b * 256. + .5) / 256.; bool side = abs(n.x) > abs(n.z); vec3 v = normalize(cameraPosition - p), t = side ? vec3(0., 0., -sign(n.x)) : vec3(sign(n.z), 0., 0.);
     // The room lies behind the glass, so what is in it slides as you pass: a lamp on a table, a warm wall, curtains drawn back.
     vec2 back = q - vec2(dot(v, t), v.y) / max(dot(v, n), .3) * .3, to = back - vec2(.5 + (own - .5) * .4, -.02 - .1 * own); float lamp = exp(-dot(to * vec2(1.5, 1.2), to * vec2(1.5, 1.2)) * 6.), hem = min(q.x, 1. - q.x) + .035 * sin(q.y * 7. + own * 9.), drape = 1. - smoothstep(.11, .17, hem - .09 * q.y);
     vec2 m = vec2(side ? p.z : p.x, p.y) * 4.6, k = abs(fract(vec2(m.x + m.y, m.x - m.y)) - .5), w = fwidth(m) + .001; float wide = .055 + w.x + w.y, lead = smoothstep(.5 - wide, .5 - wide * .35, max(k.x, k.y)) * clamp(1.4 - (w.x + w.y) * 1.9, 0., 1.);
@@ -76,7 +78,7 @@ const BODY = `
   } else if (vLook.x > .9) {                  // anything else with a lamp in it: its paint is stored 1 higher
     vec3 v = normalize(cameraPosition - p); c = uWindow * max(alb - 1., 0.) * 1.9 * (.72 + .5 * texture2D(tGrain, p.xy * .2 + p.zz * .17).r) + mirror(reflect(-v, n), .1, 0.) * bend(vec3(.04), max(dot(n, v), 0.), 1.);
   } else {
-    float sm = vLook.z, me = vLook.y, ao = vLook.w, glow = vLook.x > .13 ? vLook.x : 0.; surface(alb, n, sm, ao, p); bool leafy = abs(vLook.x * 255. - 24.) < .5;
+    float sm = vLook.z, me = vLook.y, ao = vLook.w, glow = vLook.x > .13 ? vLook.x : 0.; surface(alb, n, sm, ao, p); bool leafy = abs(vLook.x * 255. - 24.) < .5 || abs(vLook.x * 255. - 34.) < .5;
     float open = ao * opening(p, normalize(vWN)), key = moonlight() * (leafy ? 1. : smoothstep(-.02, .22, dot(normalize(vWN), uMoonDir))); c = lightUp(alb, n, p, sm, me, open, key, 0.) + alb * glow * 2.;
     float hot = max(c.r, max(c.g, c.b)); if (hot > 1.3) c *= (1.3 + (hot - 1.3) / (1. + (hot - 1.3) * .7)) / hot;         // gold glints, it does not glare
     if (leafy) {                              // light comes through a leaf, green and soft: moon from behind, and any lantern near by
