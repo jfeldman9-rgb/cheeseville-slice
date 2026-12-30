@@ -115,6 +115,8 @@ vec3 mirror(vec3 r, float rough, float lampK) {
 // The phone's HDR format has few steps in dark blue. A little noise in proportion to brightness hides them.
 vec3 grainy(vec3 c) { float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5; return c * (1. + n * vec3(.02, .02, .036)); }
 
+// Plain light stays under the 1.2 where post.js starts to glow. Only flames, windows, glints and effects glow: a street or a cat that does lays a haze over everyone near it.
+vec3 below(vec3 c) { return c / (1. + .8 * max(0., max(c.r, max(c.g, c.b)) - .75)); }
 const float LAMP = 5.4;
 // Light on anything that stands still. alb: its paint, as seen in full moonlight in Deep Night. sm: smoothness. me: metal. ao: how open it is.
 // key: how much moon gets there. wet: 1 lets lanterns draw long streaks.
@@ -131,7 +133,7 @@ vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, 
   // Light things under a lantern would burn out, so the brighter the paint, the less it takes. The strength has a soft ceiling too, for a flash on top of a lantern.
   c += body * lampc * lit * nk * LAMP / (1. + 2.4 * lum(alb)) * (.35 + .65 * ao);
   // Light that has bounced off the lit street comes back on everything near it.
-  c += body * lampc * lit * .22 * ao;
+  c = below(c + body * lampc * lit * .22 * ao);
   vec3 f0 = mix(vec3(.045), alb, me), h = normalize(l + v), hl = normalize(lamp.xyz + v);
   c += f0 * uShine * (shine(max(dot(n, h), 0.), max(dot(l, h), 0.), rough) * nl * key * ao);
   // A wet street stretches a lantern toward you: the highlight is read off a normal pressed flat along the line of sight.

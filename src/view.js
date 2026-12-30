@@ -322,7 +322,7 @@ export class View {
     if (sim) this.drawSim(dt, sim, at, t); else this.drawPlan(plan, t);
     this.drawScout(camDt);
     // Short-lived lights: a glow Bella carries, a warm one on the Great Wheel, and every flash from fx.js.
-    const lights = this.lit ||= []; lights.length = 0; if (sim) lights.push({ x: sim.bella.vx, z: sim.bella.vz, r: 2.7, k: 0.3 }, { x: W.great.position.x, z: W.great.position.z, r: 3.2, k: 0.42 }); for (const l of this.fx.lights) lights.push({ x: l.x, z: l.z, r: l.r, k: l.k * 0.6 });          // enough to feel the blow, not so much that it bleaches whoever throws it
+    const lights = this.lit ||= []; lights.length = 0; if (sim) lights.push({ x: sim.bella.vx, z: sim.bella.vz, r: 2.7, k: 0.3 }, { x: W.great.position.x, z: W.great.position.z, r: 3.2, k: 0.42 }); for (const l of this.fx.lights) lights.push({ x: l.x, z: l.z, r: l.r, k: l.k * 0.45 });          // enough to feel the blow, not so much that it bleaches whoever throws it
     W.burn(dt, t, this.beat - this.beatN, sim ? sim.lamps : null, lights); this.fx.update(dt, W.courtAngle); this.moves.frame(dt, this.camera);
     if (this.licking) { this.licking += dt; LIGHT.uLick.value = min(1, this.licking / 2.2); }
     const map = this.mode === 'plan' || this.mode === 'map', turning = !!sim && sim.court.phase !== 'idle';

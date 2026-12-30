@@ -30,14 +30,16 @@ const BODY = `
   // Red cloth and gold keep their colour in the dark.
   c += alb * smoothstep(.25, .6, alb.r - alb.b) * (.1 + .12 * uHero) * (1. - .8 * smoothstep(.2, .6, alb.g)) * uRimK * soft_;
   vec3 f0 = mix(vec3(.045), alb, me), h = normalize(l + v), hl = normalize(lamp.xyz + v);
-  c += f0 * uShine * shine(max(dot(n, h), 0.), max(dot(l, h), 0.), rough) * max(nl, 0.) * sh * 1.4 + f0 * lampc * shine(max(dot(n, hl), 0.), max(dot(lamp.xyz, hl), 0.), rough) * max(nk, 0.) * lit * 2.6;
-  if (sm > .5) c += mirror(reflect(-v, n), rough, .35 + .65 * min(1., lit)) * bend(f0, nv, sm) * feet * 1.25;
+  vec3 glint = f0 * uShine * shine(max(dot(n, h), 0.), max(dot(l, h), 0.), rough) * max(nl, 0.) * sh * 1.4 + f0 * lampc * shine(max(dot(n, hl), 0.), max(dot(lamp.xyz, hl), 0.), rough) * max(nk, 0.) * lit * 2.6;
+  if (sm > .5) glint += mirror(reflect(-v, n), rough, .35 + .65 * min(1., lit)) * bend(f0, nv, sm) * feet * 1.25;
   // Satin and fur light up where they turn away from you.
   float away = 1. - nv; c += soft_ * away * away * away * (alb * 1.6 + .03) * (sky * up + moon * sh) * .75;
   // The moon's edge, only on the moon's side and never underneath, and a warm one toward the nearest flame.
   float edge = mix(pow(away, 2.8), smoothstep(.46, .8, away), .4 + .6 * uHero) * (.45 + .55 * open_), side = smoothstep(-.25, .5, dot(n, normalize(vec3(l.x * .9, .5, -.55)))) * smoothstep(-.7, .1, n.y);
   c += mix(uRim, vec3(.72, .84, 1.), .5) * edge * side * uRimK * mix(1.3, 3.2, uHero) * (.5 + .5 * sh) * (1. - .6 * k);
   c += lampc * edge * smoothstep(0., .7, nk) * lit * mix(.7, 1.3, uHero);
+  // Fur, cloth and bright edges stay under the glow, or they lay a haze over whoever wears them. Gold and steel may still glint.
+  c = below(c) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
   c += alb * vLook.x * 1.4; c = mix(c, vec3(1.7), vHit * .92);`;
 
 // name: bella, indy, pom, or any cat. rim: the moon's edge. on: what a lantern turns them.
