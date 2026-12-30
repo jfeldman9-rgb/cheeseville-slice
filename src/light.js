@@ -143,17 +143,19 @@ vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, 
   vec3 v = normalize(cameraPosition - p), l = uMoonDir; float sky, k = morning(p); vec4 lamp = lantern(p, n, sky);
   float nv = max(dot(n, v), .02), rough = max(.12, 1. - sm), warm = smoothstep(.12, .5, alb.r - alb.b);         // cheese stays warm when the stones go blue
   sky = mix(sky, 1., k * .6); airCloud = cloud(p.xz); key *= mix(.42 + .58 * airCloud, 1., max(k, .7 * airPool(p.xz) * step(.001, uStage.z))) * sky; ao *= sky;      // clouds cross the moon, but hardly over the fight
-  vec3 cheese = mix(uCheese, uCheese2, k), dim = mix(mix(uShade, uShade2, k), cheese * .26, warm), moon = mix(mix(uMoon, uMoon2, k), cheese * .8, warm);
+  vec3 cheese = mix(uCheese, uCheese2, k), dim = mix(uShade, uShade2, k), moon = mix(uMoon, uMoon2, k), cool = vec3(lum(moon)) * vec3(.9, 1., 1.15);
+  // Whole roofs are made of cheese. At night they keep their colour but step back a little, or they would be the brightest thing in the picture.
+  dim = mix(dim, mix(cheese * .2, dim, .2), warm); moon = mix(moon, mix(cheese * .56, cool, .24 * (1. - k)), warm);
   // Brown wood under a blue moon would go black. The eye knows it is wood, so it stays a little browner and lighter than it really would.
   float wood = smoothstep(.02, .1, alb.r - alb.b) * (1. - warm) * (1. - me) * (1. - k) * .75; dim = mix(dim, lum(dim) * vec3(2.4, 1.5, 1.), wood); moon = mix(moon, lum(moon) * vec3(2.05, 1.35, .92), wood);
   float nl = clamp((dot(n, l) + .25) / 1.1, 0., 1.), lit = lamp.w / (1. + .3 * lamp.w) * (1. - .8 * k), nk = max(dot(n, lamp.xyz) * .9 + .1, 0.);
-  // A flame's light reddens as it fades, so the rim of a pool turns amber and rose where it meets the moonlight, not grey.
+  // A flame's light loses its colour as it fades. A little orange on blue stone is brown, and that made the whole street look muddy; so only the pool itself is honey, and its rim is a pale rose that the moonlight takes over from.
   // Close to the flame the eye is used to its colour, so the moon counts for less there.
   // That keeps gold gold: added to full moonlight it would only turn the street beige.
-  float core = smoothstep(.02, .62, lit); vec3 lampc = mix(uLamp, vec3(1., .74, .5), .3) * mix(vec3(1.1, .72, .56), vec3(1., 1., .86), core), body = alb * (1. - me * .9);
+  float core = smoothstep(.02, .62, lit); vec3 lampc = mix(vec3(lum(uLamp)) * vec3(1.3, .93, .8), mix(uLamp, vec3(1., .74, .5), .3) * vec3(1., 1., .86), core), body = alb * (1. - me * .9);
   // Walls get light thrown up from the moonlit paving, most of it low down: a house front in the shade is deep blue, never black.
   float up_ = (1. - abs(n.y)) * (.55 + .45 * exp(-max(p.y, 0.) * .45)) * sky;
-  vec3 c = body * (dim * ((.74 + .38 * n.y) * ao + .8 * up_) + moon * (nl * key + .1 * up_)) * (1. - .45 * core) * stage(p.xz);
+  vec3 c = body * (dim * ((.74 + .38 * n.y) * ao + 1.25 * up_) + moon * (nl * key + .1 * up_)) * (1. - .45 * core) * stage(p.xz);
   // Light things under a lantern would burn out, so the brighter the paint, the less it takes. The strength has a soft ceiling too, for a flash on top of a lantern.
   c += body * lampc * lit * nk * LAMP / (1. + 2.4 * lum(alb)) * (.35 + .65 * ao);
   // Light that has bounced off the lit street comes back on everything near it.

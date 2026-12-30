@@ -34,7 +34,7 @@ vec4 cheeseAt(vec2 p, vec3 under, out vec3 n, out float edge, out float thin) {
   float a = textureLod(tGrain, p * .43, 0.).r, b = textureLod(tGrain, p.yx * .43 + .31, 0.).r, soft = textureLod(tGrain, p * .16 + .7, 0.).r; vec2 lump = vec2(a, b) - .5;
   vec2 cell = floor(p * 5.2), q = fract(p * 5.2) - .5; float own = fract(sin(dot(cell, vec2(12.99, 78.23))) * 4375.85), R = .1 + .2 * fract(own * 7.7), hole = step(.62, own) * smoothstep(.45, .8, up); q -= (vec2(fract(own * 31.7), fract(own * 57.3)) - .5) * .36; float l = length(q), in_ = hole * (1. - smoothstep(R * .72, R, l));
   thin = 1. - smoothstep(.05, .75, up); n = normalize(vec3(fall * (9.5 * (1. - up) * (1. - up) + 1.4) + lump * 1.5 * (.35 + .65 * up) + under.xz * mix(.6, .16, up) - q / max(R, .05) * in_ * .75, 1.).xzy);
-  vec3 c = mix(vec3(.36, .15, .022), vec3(.7, .4, .085), smoothstep(0., .6, up)) * (.84 + .32 * soft), m = mix(vec3(.38, .27, .17), vec3(.7, .62, .47), smoothstep(0., .6, up)) * (.88 + .22 * soft); float mozz = smoothstep(.3, .7, h.g / max(h.r, .01));
+  vec3 c = mix(vec3(.29, .135, .034), vec3(.58, .355, .1), smoothstep(0., .6, up)) * (.84 + .32 * soft), m = mix(vec3(.3, .25, .19), vec3(.54, .49, .41), smoothstep(0., .6, up)) * (.88 + .22 * soft); float mozz = smoothstep(.3, .7, h.g / max(h.r, .01));
   return vec4(mix(c, m, mozz) * (1. - .42 * in_ * (1. - .5 * mozz)), smoothstep(line - .025, line + .025, h.r));
 }
 `;
@@ -92,20 +92,21 @@ vec3 boom(vec3 alb, vec3 n, vec3 v, vec3 p, float sm) {
 const STONE = `
 uniform sampler2D tPlan, tShade, tFace; uniform highp sampler2D tLamps; const float LAMP_Y = ${LAMP_Y.toFixed(2)}, MOST = ${MOST.toFixed(2)};
 // Each stone cuts its own piece out of the picture of hewn stone and turns it its own way, so no two look alike. xy: which way it leans there, z: height, -.5 to .5.
+// It is read a step softer than it could be: the broad dents stay, the scratches go, because those are what crawls behind a fight.
 vec3 faceOf(vec2 p, float own, float foot) {
   float q = fract(own * 5.37) * 4., side = step(2., q), way = step(1., mod(q, 2.)) * 2. - 1., k = 1. / 2.4; vec2 a = mix(p, p.yx, side) * way + vec2(own * 3.1, own * 7.7) * 2.4;
-  vec3 f = textureLod(tFace, a * k, max(0., log2(foot * k * 512.) - .35)).xyz; vec2 l = (f.xy * 2. - 1.) * way; return vec3(mix(l, l.yx, side), f.z - .5);
+  vec3 f = textureLod(tFace, a * k, max(0., log2(foot * k * 512.) + 1.15)).xyz; vec2 l = (f.xy * 2. - 1.) * way; return vec3(mix(l, l.yx, side), f.z - .5);
 }
 // Three quiet stones: slate, a violet grey and a worn one, all within a step of each other, so that from where the camera stands they make one floor. Warm colours are left to the lanterns.
-vec3 quarry(float tone, float own) { return mix(mix(vec3(.112, .1, .166), vec3(.142, .124, .204), min(1., tone * 2.)), vec3(.184, .162, .252), max(0., tone * 2. - 1.)) * mix(vec3(1.05, .985, .97), vec3(.95, 1.01, 1.04), fract(own * 9.13)); }
-const vec3 JOINT = vec3(.082, .075, .128);          // what lies between them: the same stone, wetter and in shade
+vec3 quarry(float tone, float own) { return mix(mix(vec3(.13, .118, .19), vec3(.166, .149, .236), min(1., tone * 2.)), vec3(.212, .191, .29), max(0., tone * 2. - 1.)) * mix(vec3(1.05, .985, .97), vec3(.95, 1.01, 1.04), fract(own * 9.13)); }
+const vec3 JOINT = vec3(.092, .086, .146);          // what lies between them: the same stone, wetter and in shade
 // A lantern in wet stone, found the way a mirror does it: follow the line of sight down to the ground and up again to where the flames hang, and see how far it passes from
 // the nearest one. Still water shows the flame itself, drawn out a little toward you; every damp stone leans its own way, so there it breaks up into a long trail of glints.
 vec3 streak(vec3 p, vec3 n, vec3 v, float water) {
   vec3 r = reflect(-v, n); vec2 q = p.xz + r.xz / max(r.y, .15) * (LAMP_Y - p.y), at = texelFetch(tLamps, ivec2(clamp(q - uBox.xy, vec2(0.), 1. / uBox.zw - 1.)), 0).xy, d = q - at, t = normalize(v.xz + .0001);
   float a = d.x * t.y - d.y * t.x, b = dot(d, t), lit = clamp(texture2D(tGlow, (at - uBox.xy) * uBox.zw).b * MOST - .32, 0., 1.) * (1. - .85 * morning(p)) * uLampK; a *= a; b *= b;
-  float still = exp(-a / .024 - b / .28) * 1.7 + exp(-a / .16 - b / 1.3) * .14, broken = exp(-a / .14 - b / 2.4) * .26 + exp(-a / .7 - b / 5.) * .05;
-  return uLamp * vec3(1., .8, .56) * (lit * mix(broken, still, water));
+  float still = exp(-a / .014 - b / .24) * 1.35 + exp(-a / .12 - b / 1.1) * .1, broken = exp(-a / .14 - b / 2.4) * .26 + exp(-a / .7 - b / 5.) * .05;
+  float k = lit * mix(broken, still, water); return mix(vec3(.66, .57, .5), uLamp * vec3(1., .86, .7), smoothstep(0., .6, k)) * k;       // faint glints are pale: a little orange on blue stone is brown
 }
 // What standing water shows: a black sky, moonlit clouds and a star here and there between them. The clouds hang 9 m up, so they slide past as you walk.
 vec3 puddle(vec3 p, vec3 v, vec3 r, float foot) {
@@ -114,7 +115,7 @@ vec3 puddle(vec3 p, vec3 v, vec3 r, float foot) {
   float star = step(.45, fract(h.x * 7.3 + h.y)) * exp(-dot(s, s) / (.0007 + foot * foot * 1.5)) * (.4 + .6 * h.x) * (.7 + .3 * sin(uTime * (1. + h.y * 2.) + h.x * 40.)) * (1. - c) * (1. - morning(p));
   vec2 at = vec2(atan(r.x, -r.z) * .15915494 + .5, asin(clamp(r.y, -1., 1.)) * .31830989 + .5); vec3 m = textureLod(tMirror, at, 2.).rgb;
   float light = smoothstep(.75, 1.05, uSkyUp.r / max(uSkyUp.b, .001));                 // at dusk and dawn the sky is rosy and bright, and so is the water
-  return uSkyUp * mix(vec3(.62, .82, 1.1), vec3(1.), light) * mix(mix(.12, .24, light), mix(.5, .7, light), c * c) + uShine * (m.b * m.b * .1 * (.3 + c) + star * .5 * (1. - light)) + uLamp * m.g * m.g * .12 * uLampK;
+  return uSkyUp * mix(vec3(.6, .82, 1.12), vec3(1.), light) * mix(mix(.06, .24, light), mix(.5, .7, light), c * c) + uShine * (m.b * m.b * .1 * (.3 + c) + star * .5 * (1. - light)) + uLamp * m.g * m.g * .12 * uLampK;
 }
 // Slow, soft ripples: they bend what the water shows without breaking it up.
 vec2 ripple(vec2 p) { return (vec2(texture2D(tGrain, p * .21 + uTime * vec2(.009, .006)).r, texture2D(tGrain, p.yx * .19 - uTime * vec2(.007, .01)).r) - .5) * .07; }
@@ -141,8 +142,8 @@ const PAVED = `
   float soil = smoothstep(-.04, .3, land.g * 1.1 - high * .72 + (g.r - .5) * .34); alb = mix(alb, mix(vec3(.088, .07, .098), vec3(.05, .075, .078), smoothstep(.62, .84, slow.a * .7 + g.r * .3)) * (.86 + .28 * g.g), soil * .55); sm *= 1. - .4 * soil; lean = mix(lean, (g.rg - .5) * .24 + lean * .5, soil * .8);
   // Water stands at one height, so it fills the joints, then drowns the low stones and leaves the high ones dry.
   // The stones it lies on are nearly level, so a puddle is one sheet with one clear shore, not a hundred little islands. Round it, and in broad patches everywhere, the street is damp and shines softly.
-  float deep = land.b - mix(.47, high, .24); pool = smoothstep(.3, .62, land.b); float water = smoothstep(.0, .035, deep), wet = max(smoothstep(-.3, .0, deep) * step(.02, land.b), .5 * smoothstep(.3, .75, slow.a)); damp = max(wet * mix(.55, 1., stone), water);
-  alb *= mix(1., .74, wet * (1. - soil * .4)); sm = mix(sm, .5 + .06 * f.z, wet); vec3 bed = mix(alb * .34, vec3(.006, .011, .026), smoothstep(0., .22, deep)); alb = mix(alb, bed, water);
+  float deep = land.b - mix(.47, high, .24); pool = smoothstep(.3, .62, land.b); float water = smoothstep(.0, .035, deep), wet = max(smoothstep(-.3, .0, deep) * step(.02, land.b), .72 * smoothstep(.34, .72, slow.a)); damp = max(wet * mix(.55, 1., stone), water);
+  alb *= mix(1., .7, wet * (1. - soil * .4)); sm = mix(sm, .5 + .06 * f.z, wet); vec3 bed = mix(alb * .34, vec3(.009, .017, .042), smoothstep(0., .22, deep)); alb = mix(alb, bed, water);
   n = normalize(vec3(lean.x * calm, 1., lean.y * calm)); if (water > 0.) { vec2 w = ripple(at); n = normalize(mix(n, vec3(w.x, 1., w.y), water)); sm = mix(sm, .12, water); ao = mix(ao, max(ao, land.r), water); }
   seam = (1. - smoothstep(-.006, .03, d)) * (1. - .3 * water); spill = exp(-max(d, 0.) * 20.) * (.4 + max(0., dot(n.xz, down)));`;
 // ---------- the court and what lies on the street ----------
@@ -154,7 +155,7 @@ const CUT = court => `
     vec2 q = ${court ? 'vec2(atan(lp.x, lp.y) * max(length(lp), .3) * .5, length(lp) * 9.)' : 'lp * vec2(1.1, 7.)'}; float brush = texture2D(tGrain, q).b - .5, rub = smoothstep(.2, .62, g.r * .62 + slow.r * .5 - low * 1.1); lean = vec2(brush * .1 + (g.r - .5) * .22, (g.g - .5) * .1);
     alb = mix(alb, vec3(lum(alb)) * vec3(1.46, 1.02, .5), .62) * mix(vec3(.42, .42, .4), vec3(.86), rub) * (1. + .35 * smoothstep(.05, .5, low) * (1. - smoothstep(.55, .8, low))) * (1. + .08 * brush); sm = mix(.4, sm - .06, rub) - .05 * brush; me *= mix(.6, 1., rub); ao *= 1. - .5 * low;
   } else if (seam < .5 && alb.r < alb.b) {     // stone
-    vec3 f = faceOf(lp, own, foot); lean = f.xy * .2 + (vec2(own, fract(own * 5.3)) - .5) * .08; alb = mix(vec3(.146, .127, .208), alb, .3) * (.74 + .22 * f.z + .5 * slow.r) * mix(vec3(1.04, .985, .97), vec3(.96, 1.01, 1.03), fract(own * 9.13)) * (1. + .1 * smoothstep(.02, .3, low) * (1. - smoothstep(.35, .75, low)));
+    vec3 f = faceOf(lp, own, foot); lean = f.xy * .2 + (vec2(own, fract(own * 5.3)) - .5) * .08; alb = mix(vec3(.168, .151, .238), alb, .3) * (.74 + .22 * f.z + .5 * slow.r) * mix(vec3(1.04, .985, .97), vec3(.96, 1.01, 1.03), fract(own * 9.13)) * (1. + .1 * smoothstep(.02, .3, low) * (1. - smoothstep(.35, .75, low)));
     ao *= 1. - .34 * low; float soil = smoothstep(.05, .5, low * .8 + ${court ? '0.' : 'land.g * .75'} + (g.r - .5) * .5 - f.z * .5) * ${court ? '.45' : '.8'}; alb = mix(alb, JOINT, soil * .7); damp = smoothstep(.36, .76, slow.a * .8 + slow.r * .3) * (1. - soil); sm = mix(.3 + .06 * f.z, .54, damp); alb *= 1. - .24 * damp;
   }${court ? ' else if (me < .5 && lum(alb) < .06) alb = mix(alb, JOINT * (.8 + .4 * g.r), .8);' : ''}
   // The rims of the stones are modelled round, and lit as steeply as that they would draw a bright and a dark line round each of them. So stone is lit as if it were flatter.
@@ -180,7 +181,9 @@ ${kind === 'paved' ? PAVED : CUT(kind === 'court') + (kind === 'laid' ? BOARDS :
   float moon_ = moonlight(); c = lightUp(alb, n, p, sm, me, ao, moon_ * lee, damp * uWet * (1. - me) * (1. - water));
   if (cheese.a > 0.) c = mix(c, gloss(c, alb, n, v, p, moon_, thin), cheese.a);
   // Lanterns on wet stone, and the sky in standing water. Whatever keeps the moon off a pool also stands between it and the sky, so shadows show in it as dark reflections.
-  if (damp * uWet > .02) c += streak(p, n, v, water) * ((.4 + .6 * ao) * uWet * damp); if (water > .01) c += puddle(p, v, reflect(-v, n), foot) * (pool * water * (.1 + .9 * ao) * (.3 + .7 * moon_) * (.62 + .9 * pow(1. - max(dot(n, v), 0.), 2.))) + uSkyUp * (pool * water * (1. - water) * 1.5);
+  if (damp * uWet > .02) c += streak(p, n, v, water) * ((.4 + .6 * ao) * uWet * damp); if (water > .01) c += puddle(p, v, reflect(-v, n), foot) * (pool * water * (.4 + .6 * ao) * (.55 + .45 * moon_) * (.8 + .9 * pow(1. - max(dot(n, v), 0.), 2.))) + uSkyUp * (pool * water * (1. - water) * 1.5);
+  // Damp stone holds a little of the sky, in broad soft patches. That is what makes a night street look wet from this high up, where a true reflection would hardly show.
+  c += uSkyUp * (damp * (1. - water) * (1. - me) * .17 * (.35 + .65 * ao) * (.45 + .55 * moon_) * smoothstep(.3, .72, slow.r));
   // Brass may glint, but only flames glow.
   if (me > .3) c /= 1. + .9 * max(0., max(c.r, max(c.g, c.b)) - .5);
   c += seamLight(seam, spill) * (1. - .8 * morning(p)); if (sForge.x > .004) { vec3 hot = forge(alb, n, v, p, seam, sm, ${kind === 'court' ? '1.' : '0.'}); c = c * (1. - .72 * min(1., hot.r * 1.5)) * mix(vec3(1.), vec3(1., .9, .72), min(1., hot.r * 3.)) + hot; } if (sBoom.w > .004) c += boom(alb, n, v, p, sm);`;

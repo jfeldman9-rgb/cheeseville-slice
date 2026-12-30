@@ -95,7 +95,7 @@ const FORMAT = { r11: { format: T.RGBFormat, type: T.UnsignedInt101111Type }, ha
 export class Post {
   // extras: what tiers.js allows a desktop on top. glow: 2 starts the glow at half size with one step more, for a finer one. gtao: shade where things meet, see gtao.js.
   constructor(renderer, how, { glow = 4, gtao = false } = {}) {
-    this.renderer = renderer; Object.assign(this, how); this.levels = LEVELS; this.w = this.h = 0; this.wide = glow; this.finer = glow < 4 ? 1 : 0; this.glowK = this.finer ? 0.46 : 0.5; this.on = { glow: true, grade: true };
+    this.renderer = renderer; Object.assign(this, how); this.levels = LEVELS; this.w = this.h = 0; this.wide = glow; this.finer = glow < 4 ? 1 : 0; this.glowK = this.finer ? 0.42 : 0.45; this.on = { glow: true, grade: true };
     if (this.path === 'direct') return; if (this.depth === 16) this.slimDepth(renderer.getContext()); if (this.samples) this.discard(renderer.getContext());
     const slim = { ...FORMAT[this.hdr], depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter };
     this.picture = new T.WebGLRenderTarget(4, 4, { ...slim, depthBuffer: true, resolveDepthBuffer: false, samples: this.samples });

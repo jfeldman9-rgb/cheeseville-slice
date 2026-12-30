@@ -11,7 +11,8 @@ const { PI, sin, cos, min, max, round } = Math, W = 0xffffff, BLACK = 0x1d0c28, 
 // but in the tint of the joint they hang from. So a trap is built once and can change colour in the middle of a fight for nothing.
 const of = (...l) => l.map(c => new T.Color(c)), AGES = of(0xffc02e, 0xf78f1c, 0xd8600f), TINTS = { own: of(W, W), cheese: of(W, 0x6f6788), pale: of(0xefa52c, 0x7d7596), hole: of(0xa84c0c, 0x4f4766), cord: of(W, 0x77748a) };      // ready, gone off
 // A net is paler and quieter than any other trap: fresh mozzarella, then straw, then smoked. It is only bright for the moment between a cat stepping on it and the net going off.
-const CORDS = of(0xb3a994, 0xb39c74, 0xa07f58), LIVE = new T.Color(1.5, 1.3, 0.95), SLACK = CORDS.map(c => c.clone().multiplyScalar(0.62)), NET = 1.6, MESH = NET / 4;
+// The first is nearly grey, because light.js takes anything browner for wood and keeps it brown under the moon.
+const CORDS = of(0x858079, 0x857a68, 0x7f6b50), LIVE = new T.Color(1.5, 1.3, 0.95), SLACK = CORDS.map(c => c.clone().multiplyScalar(0.7)), NET = 1.6, MESH = NET / 3;
 
 // Builds one kind of trap, w metres wide. to(part, tint) is the Builder to use: tint is one of TINTS, and `own` keeps the colours it is given.
 // A shape whose paint is not shaded (low and high at 1) has its tint exactly as it is written above.
@@ -26,21 +27,20 @@ function build(type, w, to) {
   const kits = new Map(), kit = (part, tint) => { const b = to(part, tint); let k = kits.get(b); if (!k) kits.set(b, k = new Kit(b, 97 + kits.size * 31)); return k; };
   // A hole in cheese: a lip that stands up a little, and a dish that goes dark. It lies flat; turn it with at().
   const hole = (skin, dark, r, n = 8) => { skin.of('rind', W).turn(0, 0, 0, [[r * 1.34, 0], [r, 0.045]], n, { low: 1, high: 1.22 }); dark.of('plain', W).turn(0, 0, 0, [[r, 0.045], [0, 0.012]], n, { low: 0.32, high: 1 }); };
-  if (type === 'net') {                // a net of mozzarella cord, staked out flat on the cobbles
-    // Whoever fights here stands right on it, so it lies low and thin and lets the street show through. It is its own part: it whips away when the net goes off, then grows
-    // back until the net is ready again. Held only at its corners, its edges draw in between them.
-    const web = kit('web', 'cord').of('plain', W), step = Kit.rich ? 0.15 : 0.27, lie = (x, z, wave = 0) => { const u = (x / NET) ** 2, v = (z / NET) ** 2; return [x * (1 - 0.1 * u * u * (1 - v)) + wave, 0.032 + 0.15 * (u * v) ** 3, z * (1 - 0.1 * v * v * (1 - u)) - wave]; };
-    for (const way of [1, -1]) for (let i = -3; i <= 3; i++) { const half = NET - Math.abs(i) * MESH, n = Math.ceil(half * 2.83 / step); cord(web, Array.from({ length: n + 1 }, (_, j) => { const u = -half + 2 * half * j / n; return lie(i * MESH + u, way * (i * MESH - u), 0.013 * sin(u * 6 + i * 2.3 + way) * (1 - (u / half) ** 2)); }), 0.021, i + way * 3); }
-    for (const e of [-1, 1]) for (const turned of [0, 1]) { const n = Math.ceil(2 * NET / step); cord(web, Array.from({ length: n + 1 }, (_, j) => { const u = -NET + 2 * NET * j / n; return turned ? lie(u, e * NET) : lie(e * NET, u); }), 0.03, e + turned * 2); }
-    for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) if (!((i + j) % 2) && Math.abs(i * j) < 16) { const [x, y, z] = lie(i * MESH, j * MESH); web.turn(x, y - 0.012, z, [[0.052, 0], [0, 0.046]], 5, { low: 0.92, high: 1.2, hard: -1, from: i }); }
+  if (type === 'net') {                // a net of mozzarella cord, slung just over the cobbles between four slim poles
+    // Whoever fights here stands right on it, so it is thin and quiet and lets the street show through. It is its own part: it whips away when the net goes off, then grows back
+    // until the net is ready again. Seven cords each way, flat in the middle and rising to the poles: fx.js (`wet`) lets light slide along them and counts on them lying just so.
+    const web = kit('web', 'cord').of('plain', W), n = Kit.rich ? 22 : 13, lie = (x, z) => [x, 0.09 + 0.42 * (Math.abs(x * z) / (NET * NET)) ** 3, z];
+    for (let i = -3; i <= 3; i++) for (const turned of [0, 1]) cord(web, Array.from({ length: n + 1 }, (_, j) => { const u = -NET + 2 * NET * j / n; return turned ? lie(u, i * MESH) : lie(i * MESH, u); }), Math.abs(i) === 3 ? 0.03 : 0.022, i + turned * 7);
+    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const [x, y, z] = lie(i * MESH, j * MESH); web.turn(x, y - 0.012, z, [[0.05, 0], [0, 0.044]], 5, { low: 0.92, high: 1.2, hard: -1, from: i + j }); }
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      // Slim poles, no thicker than a broom, lean away from the pull, so the corners can still be found in a crowd. On each sits the head of a cat no bigger than a fist.
+      // The poles are no thicker than a broom and lean away from the pull, so the corners can still be found in a crowd. On each sits the head of a cat no bigger than a fist.
       // Where the cord is tied on there is a bead of the cheese it was pulled from: that is what shows how old the net is.
-      const [x, y, z] = lie(sx * NET, sz * NET), own = kit('body', 'own'), at = NET + 0.06; cord(web, [[x, y, z], [sx * (at + 0.055), 0.27, sz * (at + 0.055)]], 0.028, 0); kit('web', 'cheese').of('plain', W).turn(x, y - 0.03, z, [[0.045, 0], [0.07, 0.035], [0, 0.085]], 6, EVEN);
+      const [x, y, z] = lie(sx * NET, sz * NET), own = kit('body', 'own'), at = NET + 0.03; kit('web', 'cheese').of('plain', W).turn(x, y - 0.03, z, [[0.045, 0], [0.068, 0.035], [0, 0.085]], 6, EVEN);
       own.at(at * sx, 0, at * sz, 0, () => {
-        own.of('post', 0x6a3824).turn(0, -0.02, 0, [[0.042, 0], [0.028, 0.66]], 5, { flat: true, ...EVEN }); own.of('gilt', 0xb9812c).turn(0, 0.25, 0, [[0.036, 0], [0.052, 0.02], [0.036, 0.045]], 6, { hard: 2 });
-        own.of('plain', 0xb3a994).turn(0, 0.62, 0, [[0.03, 0], [0.082, 0.05], [0.07, 0.115], [0, 0.15]], 7, { hard: 0.3, low: 0.9, high: 1.2 }); for (const e of [-1, 1]) own.turn(e * 0.048, 0.71, 0, [[0.036, 0], [0, 0.12]], 4, { low: 1, high: 1.25 });
-      }, sz * 0.17, sx * -0.17);
+        own.of('post', 0x6a3824).turn(0, -0.02, 0, [[0.042, 0], [0.028, 0.68]], 5, { flat: true, ...EVEN });
+        own.of('plain', 0xb8b3ab).turn(0, 0.63, 0, [[0.03, 0], [0.08, 0.05], [0.068, 0.11], [0, 0.145]], 7, { hard: 0.3, low: 0.9, high: 1.2 }); for (const e of [-1, 1]) own.turn(e * 0.046, 0.715, 0, [[0.035, 0], [0, 0.115]], 4, { low: 1, high: 1.25 });
+      }, sz * 0.09, sx * -0.09);
     }
   } else if (type === 'wall') {        // a rampart of cheddar right across the street: fat blocks bound with iron, their tops dipped in red wax, and the town's arms in the middle
     const n = Math.round(w / 1.15), s = w / n, dark = kit('body', 'hole'), own = kit('body', 'own'), mid = (n - 1) / 2;
@@ -92,7 +92,7 @@ function build(type, w, to) {
     }, 0, s * -PI / 2);
   }
 }
-// A cord of cheese string that lies on the ground: soft on top, open below, and hand-pulled, so a little thicker here than there. r: half its width.
+// A cord of cheese string: soft on top, open below, and hand-pulled, so a little thicker here than there. r: half its width.
 function cord(k, pts, r, seed) {
   let last = null; pts.forEach((p, i) => {
     const a = pts[max(0, i - 1)], b = pts[min(pts.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, x = -(b[2] - a[2]) / l, z = (b[0] - a[0]) / l, q = r * (1 + 0.2 * sin(i * 2.1 + seed * 1.7));
@@ -102,12 +102,12 @@ function cord(k, pts, r, seed) {
 // The same net from high above, on the planning map, where a cord would be thinner than a pixel: a few broad bands and four corners.
 function plainNet(to) {
   const k = new Kit(to('web', 'cord')).of('plain', W), band = (x0, z0, x1, z1, w) => { const l = Math.hypot(x1 - x0, z1 - z0), x = -(z1 - z0) / l * w, z = (x1 - x0) / l * w; k.flat([x0 + x, 0.09, z0 + z], [x1 + x, 0.09, z1 + z], [x1 - x, 0.09, z1 - z], [x0 - x, 0.09, z0 - z], [0, 1, 0], 1, 1.3); };
-  for (const way of [1, -1]) for (const i of [-1, 0, 1]) { const h = NET - Math.abs(i) * NET / 2, c = i * NET / 2; band(c - h, way * (c + h), c + h, way * (c - h), 0.065); } for (const e of [-1, 1]) { band(-NET, e * NET, NET, e * NET, 0.085); band(e * NET, -NET, e * NET, NET, 0.085); }
+  for (const e of [-1, -0.5, 0, 0.5, 1]) { const w = Math.abs(e) === 1 ? 0.085 : 0.065; band(-NET, e * NET, NET, e * NET, w); band(e * NET, -NET, e * NET, NET, w); }
   const own = new Kit(to('body', 'own')); for (const x of [-1, 1]) for (const z of [-1, 1]) own.of('post', 0x8a5636).turn(x * NET, 0, z * NET, [[0.2, 0], [0.2, 0.12], [0, 0.13]], 6);
 }
 // The mark on the ground where a trap may go: only its plain outline, because chalk is see-through.
 function sketch(type, w, to) {
-  if (type === 'net') { const r = NET, web = to('web', 'cord'); for (const way of [1, -1]) for (const i of [-1, 0, 1]) web.add(G.box, W, i * r / 2, 0.1, way * i * r / 2, 0.09, 0.05, (r - Math.abs(i) * r / 2) * 2.83, 0, way * -PI / 4); for (const e of [-1, 1]) { web.add(G.box, W, e * r, 0.1, 0, 0.1, 0.05, r * 2); web.add(G.box, W, 0, 0.1, e * r, r * 2, 0.05, 0.1); } for (const sx of [-1, 1]) for (const sz of [-1, 1]) to('body', 'own').add(G.rod, W, sx * r, 0.2, sz * r, 0.12, 0.4, 0.12); }
+  if (type === 'net') { const r = NET, web = to('web', 'cord'); for (const e of [-1, -0.5, 0, 0.5, 1]) { web.add(G.box, W, e * r, 0.1, 0, 0.09, 0.05, r * 2); web.add(G.box, W, 0, 0.12, e * r, r * 2, 0.05, 0.09); } for (const sx of [-1, 1]) for (const sz of [-1, 1]) to('body', 'own').add(G.rod, W, sx * r, 0.2, sz * r, 0.12, 0.4, 0.12); }
   else if (type === 'wall') { const n = Math.round(w / 1.15); for (let i = 0; i < n; i++) for (let y = 0; y < 2; y++) to('body', 'cheese').add(G.box, W, (i - (n - 1) / 2) * w / n, 0.42 + y * 0.8, 0, w / n - 0.05, 0.76, 0.85); }
   else if (type === 'swiss') { to('body', 'cheese').add(G.cyl, W, 0, 0.1, 0, 1.75, 0.2, 1.75); }
   else if (type === 'gouda') { to('body', 'own').add(G.cyl, W, 0, 0.2, 0, 1, 0.4, 1); to('turret', 'own').add(G.box, W, 0, 0.75, 0, 0.9, 0.5, 1); to('turret', 'own').add(G.cyl, W, 0, 1.15, 0.35, 0.36, 1.7, 0.36, PI / 2); for (const s of [-1, 1]) to('turret', 'own').add(G.cyl, W, s * 0.6, 0.75, 0, 0.45, 0.16, 0.45, 0, 0, PI / 2); }
