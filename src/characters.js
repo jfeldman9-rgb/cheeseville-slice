@@ -60,7 +60,7 @@ function skin(steps, rows, at, paint, { made = 'fur', closed = true, flip = null
   P.forEach((p, i) => {
     // At the roots let the head turn in the light as a single volume.
     if (groom) {
-      const head = unit(add(p, HEAD.at, -1)), k = 0.82 * (1 - soft(0.1, 0.78, UV[i][1]));
+      const head = unit(add(p, HEAD.at, -1)), k = 0.96 * (1 - soft(0.3, 0.88, UV[i][1]));
       nor[i] = unit(mix3(nor[i], head, k));
     }
     const [c, open = 1, m = made, own = 0, fiber] = paint(p, nor[i], ...UV[i]), l = lookOf(m, open);
@@ -142,10 +142,11 @@ function nape(b, rows, { root, tips, shine = 0, softCoat = false }) {
   let seed = 13;
   for (const { count, arc, from, to, reach, roll, sweep = 12, fine = false, cuts = 4 } of rows) {
     b.fine = fine;
-    const step = 2 * arc / (count - 1), base = HEAD.r[0] * Math.sqrt(1 - ((from - HEAD.at[1]) / HEAD.r[1]) ** 2) - 0.024;
+    const step = 2 * arc / (count - 1);
     for (let i = 0; i < count; i++) {
       const j = dice(seed++), k = dice(seed++), offset = i * step - arc + (j - 0.5) * step * 0.3;
-      const end = to + (k - 0.5) * 0.078 + 0.028 * (offset / arc) ** 2;
+      const start = from - j * 0.036, end = to + (k - 0.5) * 0.078 + 0.028 * (offset / arc) ** 2;
+      const base = HEAD.r[0] * Math.sqrt(1 - ((start - HEAD.at[1]) / HEAD.r[1]) ** 2) - 0.024;
       const A = lin(root), B = lin(tips[floor(j * tips.length)]);
       b.join(skin(cuts, [0, 0.34, 0.64, 0.84, 1], (u, v) => {
         const side = 2 * u - 1, fan = (1 - v ** 2.6) * (0.76 + 0.38 * sin(PI * v));
@@ -153,11 +154,13 @@ function nape(b, rows, { root, tips, shine = 0, softCoat = false }) {
         const a = (180 + offset + bend + side * step * fan * 0.81) * DEG;
         const r = mix(base, reach + (j - 0.5) * 0.04, v * (2 - v)) + roll * sin(v * PI)
           - 0.068 * side * side * fan;
-        return [r * sin(a), mix(from, end, v) + 0.038 * v * side * side * fan, r * cos(a) * 0.91];
+        return [r * sin(a), mix(start, end, v) + 0.038 * v * side * side * fan, r * cos(a) * 0.91];
       }, (p, n, u, v) => {
         const ridge = 1 - abs(2 * u - 1), feather = v ** (softCoat ? 0.83 : 1.77);
-        const c = mix3(A, B, feather * (0.12 + 0.64 * ridge + 0.24 * v));
-        return [c, 0.5 + 0.5 * (0.73 * ridge + 0.27 * v), 'fur', shine * v * v * (0.5 + 0.5 * ridge), u];
+        const part = soft(0.34, 0.65, v);
+        const c = mix3(A, B, mix(softCoat ? 0.35 : 0.025, feather * (0.12 + 0.64 * ridge + 0.24 * v), part));
+        const open = mix(1, 0.51 + 0.49 * (0.73 * ridge + 0.27 * v), part);
+        return [c, open, 'fur', shine * v * v * (0.5 + 0.5 * ridge), mix(u, 0.5, v ** 2)];
       }, { closed: false, flip: false, groom: true }));
     }
   }
@@ -207,15 +210,37 @@ function eye(b, s, { iris, r = 0.1, gap = 0.155, y = 0.255, z = 0.324, crowd = f
   }, { flip: true }));
   b.fine = false;
 }
-// A pointed ear: a shell of fur with a hollow of paler skin in front.
-function ear(b, s, { x, y = 0.45, wide, tall, tilt, inner, fur, tip, edge = null, steps = 7, rows = 4, z = -0.03, cup = 0.5, flops = 0 }) {
-  const done = flops && loosen(b);
-  // A shell with a hollow front. across: -1 to 1, up: 0 to 1. The skin inside follows the hollow, a finger's width in front of it.
-  const a = -s * tilt, base = [s * x, y, z], turn = ([X, Y, Z]) => add(base, [X * cos(a) - Y * sin(a), X * sin(a) + Y * cos(a), Z]), w = t => wide * (0.78 + 0.75 * t * (1 - t)) * (1 - t ** 2.4), F = lin(fur), E = lin(tip);
-  const lean = v => -0.05 * sin(v * PI) - v * v * 0.03, hollow = (across, v) => -Math.sqrt(max(0, 1 - across * across)) * cup * 0.42 * w(v) + lean(v);
-  b.join(skin(steps, rows, (u, v) => { const k = u * TAU, c = cos(k); return turn([sin(k) * w(v), tall * v, c > 0 ? hollow(sin(k), v) : c * 0.55 * w(v) + lean(v)]); }, (p, n, u, v) => [mix3(F, E, v * 0.7), 0.6 + 0.4 * v]));
-  const I = lin(inner), D = mix3(I, lin(0x3a1030), 0.5), lip = edge && lin(edge); b.fine = true;
-  b.join(skin(4, rows, (u, v) => { const X = (u * 2 - 1) * 0.82, t = 0.04 + v * 0.88; return turn([X * w(t), tall * t, hollow(X, t) + 0.014]); }, (p, n, u, v) => { const m = abs(u * 2 - 1); return [lip && m > 0.9 ? lip : mix3(D, I, 0.25 + 0.75 * max(m * 0.8, v)), 0.6 + 0.4 * max(m, v), 'hide']; }, { closed: false, flip: true })); b.fine = false;
+// One closed ear with a cupped front and a rolled rim. Both colours and the
+// rim share the same corners as the shell, even where the top joint folds.
+function ear(b, s, { x, y = 0.45, wide, tall, tilt, inner, fur, tip, edge = null, rows = 4, z = -0.03, cup = 0.5, flops = 0 }) {
+  const done = flops && loosen(b), a = -s * tilt, base = [s * x, y, z];
+  const turn = ([X, Y, Z]) => add(base, [X * cos(a) - Y * sin(a), X * sin(a) + Y * cos(a), Z]);
+  const lean = v => -0.036 * sin(v * PI) - 0.052 * v * v;
+  // Half a section, from the hollow, over the lip and round to the back.
+  const profile = [[0, -cup * 0.35], [0.51, -cup * 0.07]];
+  if (rows > 4) profile.push([0.66, 0.052]);
+  profile.push([0.788, 0.173]);
+  if (edge) profile.push([0.89, 0.158]);
+  profile.push([1, 0.025], [0.784, -0.404]);
+  if (rows > 4) profile.push([0.43, -0.573]);
+  profile.push([0, -0.636]);
+  const count = 2 * (profile.length - 1), section = u => profile[round(min(u, 1 - u) * count)];
+  const F = lin(fur), E = lin(tip), I = lin(inner), D = mix3(I, lin(0x420d2e), 0.77);
+  const rim = edge ? lin(edge) : mix3(F, E, 0.46);
+  b.join(skin(count, rows, (u, v) => {
+    const [k, deep] = section(u), side = u <= 0.5 ? 1 : -1;
+    const width = wide * (v ? 0.78 + 0.77 * v * (1 - v) : 0) * (1 - v ** 2.55);
+    return turn([side * k * width + s * wide * 0.073 * sin(v * PI), tall * v, deep * width + lean(v)]);
+  }, (p, n, u, v) => {
+    const [k, deep] = section(u);
+    if (v === 1 || !v) return [v ? E : F, v ? 1 : 0.64];
+    if (u < 0.25 || u > 0.75) {
+      if (k < 0.73) return [mix3(D, I, 0.27 + 0.68 * soft(0.85, 0.17, v) - 0.17 * k), 1 - 0.38 * k, 'hide'];
+      if (deep > 0.1) return [rim, 1, edge ? 'hide' : 'fur', edge ? 0.16 : 0];
+    }
+    const sheen = soft(0.2, 0.96, v + 0.1 * abs(k));
+    return [mix3(F, E, sheen), 0.74 + 0.26 * sheen, 'fur', 0.38 * sheen, 0.5 + (u > 0.5 ? -0.5 : 0.5) * k];
+  }, { flip: true }));
   // Big ears bend: once where they grow out of the head, and again half way up.
   if (flops) done({ kind: 'ear', side: -s, at: [0, ...(flops > 1 ? [0.45] : []), 1].map(v => turn([0, tall * v, lean(v)])) }, (px, py) => (px - base[0]) * -sin(a) + (py - base[1]) * cos(a) > tall * 0.5 ? 1 : 0);
 }
@@ -477,7 +502,7 @@ function bella() {
   fluff(h, [[0.39, 0.462, 0.425, 0.125, 0.19], [0.294, 0.544, 0.315, 0.141, 0.202],
     [0.188, 0.566, 0.181, 0.144, 0.154], [0.09, 0.443, 0.05, 0.118, 0.128]],
     { root: FUR, tip: 0x796899, shine: 0.58 });
-  for (const s of [-1, 1]) { ear(h, s, { x: 0.232, y: 0.43, wide: 0.118, tall: 0.27, tilt: 0.34, inner: 0xd9708f, fur: FUR, tip: 0x453d5c, rows: 5, steps: 9 }); eye(h, s, { iris: 0xffa51f, r: 0.112, gap: 0.158 }); brow(h, s, 0x6f6292, { y: 0.394, x: 0.093, long: 0.14, rise: -0.07 }); h.join(lock([s * 0.17, 0.47, 0.06], [s * 0.5, 1, 0.1], [0, 0, 1], 0.09, 0.07, { ...f, steps: 2 })); }
+  for (const s of [-1, 1]) { ear(h, s, { x: 0.232, y: 0.43, wide: 0.118, tall: 0.27, tilt: 0.34, inner: 0xd9708f, fur: FUR, tip: 0x5b507a, rows: 5 }); eye(h, s, { iris: 0xffa51f, r: 0.112, gap: 0.158 }); brow(h, s, 0x6f6292, { y: 0.394, x: 0.093, long: 0.14, rise: -0.07 }); h.join(lock([s * 0.17, 0.47, 0.06], [s * 0.5, 1, 0.1], [0, 0, 1], 0.09, 0.07, { ...f, steps: 2 })); }
   muzzle(h, { fur: 0x807090 }); crown(h, 0.535, 0xe3173d, { r: 0.205, tall: 0.18 });
   bow(h, [-0.275, 0.53, 0.09], 0xf01f49, 1.05);
   plaster(h);
@@ -500,7 +525,7 @@ function indy() {
   ], { root: 0x241e33, tips: [0x766693, 0x9180b1, 0x8574a8], shine: 0.83 });
   for (const i of [-1, 0, 1]) h.join(tuft([i * 0.055, 0.545, 0.05], [i * 0.45, 1, -0.1], [i * 0.3, 0.2, -1], 0.17 - abs(i) * 0.05, 0.085, { root: FUR, tip: TIP, steps: 5, rows: 3 }));
   // Her ears are most of her outline: as tall as the rest of her head, rimmed in pale gold, and they bend in the wind.
-  for (const s of [-1, 1]) { ear(h, s, { x: 0.25, y: 0.37, wide: 0.2, tall: 0.68, tilt: 0.66, inner: 0xe2685c, edge: 0xffd98c, fur: FUR, tip: 0x554c72, steps: 10, rows: 7, cup: 0.8, flops: 2 }); eye(h, s, { iris: 0xffa51f, r: 0.112, gap: 0.158 }); brow(h, s, 0x8b81a8, { y: 0.396, x: 0.093, long: 0.14, rise: 0.12 }); }
+  for (const s of [-1, 1]) { ear(h, s, { x: 0.25, y: 0.37, wide: 0.2, tall: 0.68, tilt: 0.66, inner: 0xe2685c, edge: 0xffd98c, fur: FUR, tip: 0x71628f, rows: 7, cup: 0.8, flops: 2 }); eye(h, s, { iris: 0xffa51f, r: 0.112, gap: 0.158 }); brow(h, s, 0x8b81a8, { y: 0.396, x: 0.093, long: 0.14, rise: 0.12 }); }
   muzzle(h, { fur: 0x76698a });
   for (const [k, s] of [['armL', 1], ['armR', -1]]) limb(p[k], { fur: FUR, paw: GREY, s, trim: GOLD }); for (const k of ['legL', 'legR']) leg(p[k], { fur: FUR, paw: GREY });
   pauldron(p.armL, 1, { shell: 0x19b9b4, k: 1.06, crowd: false }); pauldron(p.armR, -1, { shell: 0x19b9b4, k: 0.86, crowd: false });
@@ -528,7 +553,7 @@ function pom() {
     [0.176, 0.571, 0.121, 0.149, 0.115], [0.08, 0.473, 0.018, 0.145, 0.104]],
     { root: 0xd5661d, tip: CREAM, steps: 5 });
   ruff(p.body, [[0.6, 0.15, 5, 0.2, 0.75]], { root: 0xc86a24, tip: CREAM, wide: 0.18, from: -108, to: 78 });
-  for (const s of [-1, 1]) { ear(h, s, { x: 0.325, y: 0.42, wide: 0.12, tall: 0.31, tilt: 0.52, inner: 0xffc79a, fur: FUR, tip: 0xffcf85, steps: 6, rows: 3, z: 0.02 }); eye(h, s, { iris: 0x35d3dd, r: 0.104, gap: 0.152, y: 0.245, crowd: true }); brow(h, s, 0x7a3a16, { y: 0.341, x: 0.08, long: 0.14, rise: 0.04 }); }
+  for (const s of [-1, 1]) { ear(h, s, { x: 0.325, y: 0.42, wide: 0.12, tall: 0.31, tilt: 0.52, inner: 0xffc79a, fur: FUR, tip: 0xffcf85, rows: 3, z: 0.02 }); eye(h, s, { iris: 0x35d3dd, r: 0.104, gap: 0.152, y: 0.245, crowd: true }); brow(h, s, 0x7a3a16, { y: 0.341, x: 0.08, long: 0.14, rise: 0.04 }); }
   muzzle(h, { fur: CREAM, crowd: true }); helmet(h, { shell: 0x7fd6ee, band: 0x2b2356, gem: 0x7a3cff, plume: 0xff3a35, crowd: true });
   for (const [k, s] of [['armL', 1], ['armR', -1]]) { limb(p[k], { fur: FUR, paw: 0xffcf8a, sleeve: TEAL, s, crowd: true, big: 1.08 }); pauldron(p[k], s, { shell: 0x7fd6ee, k: 1.05 }); } for (const k of ['legL', 'legR']) leg(p[k], { fur: FUR, paw: 0xffcf8a, crowd: true });
   // A great plume of a tail that curls up over his back.
@@ -549,7 +574,7 @@ function cat(o = {}) {
   // Whiskery cheeks stand out sideways, three to a side, and make a cat's head wide where a dog's is round.
   for (const s of [1, -1]) for (const [az, el, k, wide] of [[86, 4, 0.85, 0.13], [80, -15, 1.15, 0.16], [70, -34, 0.95, 0.15]]) { const { at, out } = spot(s * az, el); h.join(lock(add(at, out, -0.035), [s, el / 80 + 0.02, -0.22], [s * 0.25, 0.75, 0.6], c.cheeks * k, wide, { root: c.fur, tip: c.tip, shut: 0.75, curl: 0.22, deep: 0.5, late: 0.9 })); }
   h.fine = true; mane(h, [{ el: -34, from: 108, to: 252, n: 5, long: 0.15, wide: 0.16, off: 20, curl: 0.2 }], { root: c.fur, tip: c.tip, shut: 0.7, steps: 2 }); mane(h, [{ el: 10, from: 130, to: 230, n: 3, long: 0.17 }, { el: -14, from: 118, to: 242, n: 4, long: 0.15 }].map(r => ({ ...r, wide: 0.09, off: 4, curl: 0 })), { root: c.dark, tip: c.dark, shut: 1, steps: 2, deep: 0.3 }); for (const i of [-1, 0, 1]) h.join(lock([i * 0.06, 0.45 + (i ? 0 : 0.01), 0.285], [i * 0.2, 1, -0.75], [0, 0.5, 1], 0.11, 0.05, { root: c.dark, tip: c.dark, steps: 2, deep: 0.3, curl: -0.15, shut: 1 })); h.fine = false;
-  for (const s of [-1, 1]) { ear(h, s, { ...c.ears, inner: 0xf09abb, fur: c.fur, tip: c.tip, steps: 6, rows: c.ears.flops ? 4 : 3 }); eye(h, s, { iris: c.iris, r: 0.108, gap: 0.15, crowd: !big, squint: c.kind ? 0 : 0.5 }); if (!c.kind) brow(h, s, 0x3a2452, { y: 0.331, x: 0.06, long: 0.17, wide: 0.058, rise: 0.46 }); }
+  for (const s of [-1, 1]) { ear(h, s, { ...c.ears, inner: 0xf09abb, fur: c.fur, tip: c.tip, rows: c.ears.flops ? 4 : 3 }); eye(h, s, { iris: c.iris, r: 0.108, gap: 0.15, crowd: !big, squint: c.kind ? 0 : 0.5 }); if (!c.kind) brow(h, s, 0x3a2452, { y: 0.331, x: 0.06, long: 0.17, wide: 0.058, rise: 0.46 }); }
   muzzle(h, { fur: 0xfbf4ff, nose: 0xf0789f, crowd });
   const out = w > 1 ? (w - 1) * 0.33 : 0; for (const [k, s] of [['armL', 1], ['armR', -1]]) { limb(p[k], { fur: c.fur, paw: c.tip, sleeve: c.tunic, s, crowd: !big, out, big: w > 1 ? 1.3 : 1.05, bands: c.dark }); if (c.plate) pauldron(p[k], s, { ...c.plate, out: out * 0.75, trim: c.trim, crowd: !big }); } for (const k of ['legL', 'legR']) leg(p[k], { fur: c.fur, paw: c.tip, crowd });
   tail(p.tail, { path: [[0, -0.02, 0], [0.19 * w, -0.05, -0.15], [0.37 * w, 0.08, -0.17], [0.36 * w, 0.31, -0.11], [0.45 * w, 0.52, -0.08]], wide: big ? 0.09 : 0.066, fur: c.fur, tip: c.dark, bands: c.dark, steps: big ? 7 : 5, rows: 9 });
