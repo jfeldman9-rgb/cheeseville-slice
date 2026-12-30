@@ -3,6 +3,7 @@ import { Sim, STEP } from './sim.js';
 import * as P from './plan.js';
 import { postAt, NIGHTS, CARDS, SPOTS, LAST_LIGHT } from './config.js';
 import { View } from './view.js';
+import { Radar } from './radar.js';
 import { UI, $ } from './ui.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
@@ -19,6 +20,7 @@ try { view = new View($('#world')); } catch (e) {
   $('#title').innerHTML = '<h1><span>Cheeseville</span></h1><p>This browser could not start 3D graphics (WebGL 2).</p>'; throw e;
 }
 const audio = new Audio(), input = new Input($('#world'), $('#stick'));
+const radar = new Radar($('#radar'));
 let state = 'title', game = load() || P.newGame(), evening = null, undo = [], reply = null, sim = null, paused = false, acc = 0, last = 0, mapOpen = false, perf = new Perf(), perfText = '', now = 0, edited = false, hold = 0, timeScale = 1, lastResult = null;
 const stats = new Perf(1800), quality = new Quality(Math.min(devicePixelRatio || 1, 2), { hold: params.has('keep') });
 const isPlan = () => state === 'plan' || state === 'fix';
@@ -178,7 +180,7 @@ function layout() {
   el.style.width = w + 'px'; el.style.height = h + 'px'; el.style.transform = vv ? `translate(${vv.offsetLeft}px,${vv.offsetTop}px)` : '';
   const pad = getComputedStyle($('#safe')), px = k => parseFloat(pad['padding' + k]) || 0, safe = view.safe = { l: px('Left'), r: px('Right'), t: px('Top'), b: px('Bottom') };
   const i = view.inset = { l: 6 + safe.l, r: 6 + safe.r, t: 6 + safe.t, b: 6 + safe.b };
-  if (hudOn()) { const o = el.getBoundingClientRect(); view.hudBoxes = ['#sky', '#pad', '.corner', '.status'].map(q => { const r = $(q).getBoundingClientRect(); return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top }; }); }
+  if (hudOn()) { const o = el.getBoundingClientRect(); view.hudBoxes = ['#sky', '#pad', '#mini', '.corner > div', '.status', '#radar'].map(q => { const r = $(q).getBoundingClientRect(); return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top }; }); }
   if (isPlan()) { const b = $('#plan').getBoundingClientRect(); if (w > h) i.r = w - b.left + 4; else i.b = h - b.top + 4; } else if (state === 'reply') { if (h <= 480 && w > h) i.r = $('#reply').offsetWidth + 14; else i.b = Math.min(h * 0.45, $('#reply').offsetHeight + 18); }
   view.resize(w, h);
 }
@@ -214,6 +216,7 @@ function frame(t) {
   if (isPlan() || state === 'reply') ui.placeSpots();
   if (hudOn() && sim) { ui.hud(sim, now); ui.markers(sim); if (((t / 100) | 0) !== lastDebug) { lastDebug = (t / 100) | 0; ui.minimap(sim); } }
   audio.tick(sim ? Math.min(1, sim.cats.length / 28) : 0);
+  if (hudOn() && sim) radar.draw(sim, view, audio);
 }
 
 // ---------- test hooks ----------
@@ -246,6 +249,7 @@ Object.assign(window.__slice, {
   triggerTwoTaps() { if (state !== 'night' || paused || !sim.nowBella()) return false; if (mapOpen) toggleMap(); return true; },
   toggleSquad() { if (!hudOn()) return null; sim.toggleSquad(); return sim.squad.mode; },
   setTimeScale(x) { timeScale = Math.min(50, Math.max(0, Number(x) || 0)); return timeScale; },
+  radar: () => hudOn() ? radar.read(sim, view) : null,
   types: Object.keys(CARDS), spots: SPOTS.map(s => s.id),
 });
 setState('title'); $('#stats').hidden = !showStats; if (params.get('skipintro') === '1') start();
