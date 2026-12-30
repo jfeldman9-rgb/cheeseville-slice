@@ -84,7 +84,8 @@ const BODY = `
     vec3 v = normalize(cameraPosition - p); c = uWindow * max(alb - 1., 0.) * 1.9 * (.72 + .5 * texture2D(tGrain, p.xy * .2 + p.zz * .17).r) + mirror(reflect(-v, n), .1, 0.) * bend(vec3(.04), max(dot(n, v), 0.), 1.);
   } else {
     float sm = vLook.z, me = vLook.y, ao = vLook.w, glow = vLook.x > .13 ? vLook.x : 0.; surface(alb, n, sm, ao, p); bool leafy = abs(vLook.x * 255. - 24.) < .5 || abs(vLook.x * 255. - 34.) < .5;
-    float open = ao * opening(p, normalize(vWN)), key = moonlight() * (leafy ? 1. : smoothstep(-.02, .22, dot(normalize(vWN), uMoonDir))); c = lightUp(alb, n, p, sm, me, open, key, 0.) + alb * glow * 2.;
+    float open = ao * opening(p, normalize(vWN)), key = moonlight() * (leafy ? 1. : smoothstep(-.02, .22, dot(normalize(vWN), uMoonDir))); if (abs(vLook.x * 255. - 32.) < .5) key = mix(key, 1., smoothstep(0., 2.5, max(abs(p.x) - 19.5, max(p.z - 25.5, -p.z - 21.5))));      // past the edge of the shadow map there is only moonlight
+    c = lightUp(alb, n, p, sm, me, open, key, 0.) + alb * glow * 2.;
     float hot = max(c.r, max(c.g, c.b)); if (hot > 1.3) c *= (1.3 + (hot - 1.3) / (1. + (hot - 1.3) * .7)) / hot;         // gold glints, it does not glare
     if (leafy) {                              // light comes through a leaf, green and soft: moon from behind, and any lantern near by
       float sky; vec3 v = normalize(cameraPosition - p); vec4 lamp = lantern(p, n, sky); c += alb * vec3(1.05, 1.2, .5) * (uMoon * key * .34 * pow(max(dot(-v, uMoonDir) * .5 + .5, 0.), 1.5) + uLamp * min(lamp.w, 1.2) * .5 * (1. - .7 * morning(p))) * (.35 + .65 * ao); c = below(c);

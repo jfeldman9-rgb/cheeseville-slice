@@ -135,11 +135,16 @@ function rampart(k, x0, x1, h, { step = 1.3, brackets = 0.66, piers = [], slits 
   const f = 0.65, L = x1 - x0, xm = (x0 + x1) / 2, n = round(L / step); k.body(x0, x1, -f, f, 0, h, { lean: 0.16, foot: 0.45, head: 0.75, sides: 'lrf' }); k.of('flag', INK.stone).flat([x0, h, f], [x1, h, f], [x1, h, -f], [x0, h, -f], [0, 1, 0], 0.85); k.of('block');
   k.vary(INK.pale, 0.04).block(xm, h - 0.2, f + 0.07, L, 0.15, 0.26, { c: 0.04, faces: 'lrudf' }); k.vary(INK.stone, 0.04).block(xm, h - 0.03, f + 0.02, L, 0.2, 0.16, { c: 0.03, faces: 'lruf' }); k.fine(() => { for (let x = x0 + brackets / 2; x < x1; x += brackets) k.vary(INK.stone, 0.1).block(x, h - 0.38, f + 0.06, 0.2, 0.22, 0.2, { c: 0.04, faces: 'lrdf' }); });
   for (let i = 0; i < n; i++) { const x = x0 + (i + 0.5) * L / n, t = k.r(-0.03, 0.03); k.vary(INK.stone, 0.1).block(x, h + 0.25, f - 0.12, L / n * 0.58, 0.5, 0.4, { c: 0.04, faces: 'lrbf' }); k.vary(INK.pale, 0.08).block(x, h + 0.54, f - 0.12, L / n * 0.7, 0.13, 0.54, { c: 0.05, faces: 'lrudbf', rz: t }); }
-  for (const x of piers) { k.of('block'); k.vary(INK.stone, 0.06).at(x, 0, f, PI / 2, () => k.cut([[-0.62, 0], [0.05, 0], [0.05, h - 0.5], [-0.12, h - 0.5], [-0.3, h - 1.1], [-0.62, 0.5]], -0.36, 0.72, { c: 0.05, back: true })); }
+  for (const x of piers) { k.of('block'); k.of('wall', INK.stone).at(x, 0, f, PI / 2, () => k.cut([[-0.62, 0], [0.05, 0], [0.05, h - 0.5], [-0.12, h - 0.5], [-0.3, h - 1.1], [-0.62, 0.5]], -0.36, 0.72, { c: 0.05, back: true })); }
   k.fine(() => { for (const x of slits) { k.of('plain', 0x0b0614).block(x, h * 0.52, f + 0.02, 0.13, 0.9, 0.05, { c: 0, faces: 'f' }); k.of('block'); for (const s of [-1, 1]) for (const [y, l] of [[-0.3, 0.2], [0, 0.14], [0.3, 0.2]]) k.vary(INK.pale, 0.07).block(x + s * (0.065 + l / 2), h * 0.52 + y, f + 0.03, l, 0.29, 0.1, { c: 0.02, faces: 'lruf' }); k.vary(INK.pale, 0.05).block(x, h * 0.52 + 0.54, f + 0.04, 0.5, 0.17, 0.12, { c: 0.03, faces: 'lrudf' }); } });
 }
 
 // ---------- the gate ----------
+// A cat of pale stone, sitting up straight with its tail round its feet. Its eyes are lit.
+function watchcat(k) {
+  k.of('block', 0xc4b3d2).turn(0, 0, 0, [[0.25, 0], [0.28, 0.1], [0.22, 0.32], [0.14, 0.5], [0.12, 0.56]], 9, { hard: 0.2, foot: 0.7 }).turn(0, 0.5, 0.03, [[0, 0], [0.13, 0.03], [0.19, 0.13], [0.17, 0.24], [0.09, 0.31], [0, 0.33]], 9, { hard: 0.2 }); for (const e of [-1, 1]) k.pipe([[e * 0.1, 0, 0.24], [e * 0.08, 0.2, 0.19], [e * 0.06, 0.42, 0.08]], [0.07, 0.055, 0.05], 5).cut([[e * 0.18, 0.7], [e * 0.17, 1.0], [e * 0.03, 0.8]], -0.02, 0.07, { c: 0.015, back: true });
+  k.pipe([[0.2, 0.05, -0.12], [0.32, 0.05, 0.06], [0.24, 0.05, 0.25], [0.04, 0.05, 0.31]], [0.06, 0.055, 0.05, 0.03], 5); k.fine(() => { k.of('gold', INK.gold).turn(0, 0.49, 0.01, [[0.13, 0], [0.155, 0.03], [0.13, 0.06]], 9, { hard: 2 }); k.of('glass').c.setRGB(1.95, 1.8, 1.2); for (const e of [-1, 1]) k.block(e * 0.075, 0.66, 0.195, 0.05, 0.045, 0.02, { c: 0, faces: 'f', low: 1, high: 1 }); });
+}
 const glowing = (k, fn) => { const b = k.b; b.lit = true; b.of('glass'); fn(b); b.lit = false; b.of('plain'); };
 function gate(k) {
   for (const s of [-1, 1]) k.at(s * 4.7, 0, -18, 0, () => {
@@ -166,8 +171,8 @@ function gate(k) {
   k.at(0, T1 + 0.72, zf + 0.08, 0, () => {
     k.of('block', INK.pale).block(0, -0.5, -0.12, 2.1, 0.32, 0.5, { c: 0.06 }); k.at(0, 0.32, 0, 0, () => { k.of('gold', INK.gold).turn(0, -0.1, 0, [[0.86, 0], [0.94, 0.06], [0.94, 0.16], [0.86, 0.22], [0.78, 0.22]], 22, { hard: 0.5, low: 1 }); k.of('rind', 0xffb52e).turn(0, -0.1, 0, [[0.8, 0.2], [0, 0.25]], 22, { low: 1.1, high: 1.1 }); for (const [x, y, r] of [[-0.3, 0.2, 0.17], [0.32, 0.28, 0.13], [0.12, -0.28, 0.2], [-0.42, -0.24, 0.1], [0.5, -0.12, 0.1]]) { k.of('plain', 0x8a4310).turn(x, 0.15, -y, [[r, 0], [0, 0.002]], 11, { low: 1.25, high: 0.55 }); k.of('rind', 0xffc65c).turn(x, 0.14, -y, [[r * 1.22, 0], [r * 1.08, 0.028], [r * 0.96, 0.012]], 11, { hard: 0.2, low: 1, high: 1.1 }); } }, PI / 2);
     k.of('gold', INK.gold); for (const [x, h] of [[-0.42, 0.34], [-0.21, 0.46], [0, 0.6], [0.21, 0.46], [0.42, 0.34]]) { k.cut([[x - 0.12, 1.22], [x + 0.12, 1.22], [x, 1.22 + h]], 0, 0.1, { c: 0.02, back: true }); k.turn(x, 1.2 + h, 0.05, [[0, 0], [0.055, 0.05], [0, 0.11]], 6); } k.block(0, 1.2, 0.05, 1.1, 0.14, 0.16, { c: 0.03 }); k.of('wax', 0xe3173d).block(0, 1.2, 0.14, 0.12, 0.12, 0.06, { c: 0.02, rz: PI / 4 });
-    for (const s of [-1, 1]) k.of('block', INK.pale).pipe([[s * 1.2, -0.34, 0], [s * 1.28, 0.1, 0], [s * 1.12, 0.34, 0], [s * 0.98, 0.2, 0], [s * 1.08, 0.08, 0]], [0.15, 0.13, 0.11, 0.08, 0.05], 6);
   });
+  for (const s of [-1, 1]) k.at(s * 1.62, T1 + 0.77, zf - 0.1, s * -0.28, () => watchcat(k));
   // A portcullis, drawn up: only its teeth hang in the arch. Then the two doors, thrown open, and a lamp on a chain.
   k.of('iron', INK.iron); for (let i = 0; i < 9; i++) { const x = (i - 4) * 0.66, top = Y + B * Math.sqrt(max(0, 1 - (x / A) ** 2)); k.pipe([[x, top + 0.2, zf - 1.2], [x, top - 0.78, zf - 1.2], [x, top - 1.0, zf - 1.2]], [0.05, 0.05, 0.005], 4); if (i < 8) for (const d of [0.25, 0.6]) { const x1 = x + 0.66, t1 = Y + B * Math.sqrt(max(0, 1 - (x1 / A) ** 2)); k.pipe([[x, top - d, zf - 1.2], [x1, t1 - d, zf - 1.2]], 0.035, 4); } }
   for (const s of [-1, 1]) k.at(s * 2.98, 0, -17.05, s * -PI / 2 + s * 0.12, () => {

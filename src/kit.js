@@ -185,10 +185,10 @@ export class Kit {
     return this;
   }
   // A row of coping stones from (x0, z0) to (x1, z1), w wide and th thick, their undersides at y. No two are quite alike.
-  coping(x0, z0, x1, z1, y, { w = 0.46, th = 0.17, len = 0.64, c = 0.045, colors = [INK.pale, 0xa594b8, 0xab98a8] } = {}) {
+  coping(x0, z0, x1, z1, y, { w = 0.46, th = 0.17, len = 0.78, c = 0.05, colors = [INK.pale, 0xa594b8, 0xab98a8] } = {}) {
     const l = hypot(x1 - x0, z1 - z0), n = max(1, round(l / len)), a = Math.atan2(-(z1 - z0), x1 - x0); this.of('block'); if (!this.b.fine) return this.fine(() => this.coping(x0, z0, x1, z1, y, { w, th, len, c, colors }));
     const cuts = [0]; for (let i = 1; i < n; i++) cuts.push((i + this.r(-0.2, 0.2)) * l / n); cuts.push(l);
-    this.at(x0, y, z0, a, () => { for (let i = 0; i < n; i++) { const s = cuts[i + 1] - cuts[i]; this.vary(colors[(this.r() * colors.length) | 0], 0.1).block((cuts[i] + cuts[i + 1]) / 2, th / 2 + this.r(-0.014, 0.014), this.r(-0.018, 0.018), s - 0.022, th, w + this.r(-0.03, 0.02), { c, faces: abs(a) < 0.1 ? 'lruf' : 'lrubf', ry: this.r(-0.012, 0.012), rz: this.r(-0.012, 0.012), low: 0.72 }); } }); return this;
+    this.at(x0, y, z0, a, () => { for (let i = 0; i < n; i++) { const s = cuts[i + 1] - cuts[i]; this.vary(colors[(this.r() * colors.length) | 0], 0.1).block((cuts[i] + cuts[i + 1]) / 2, th / 2 + this.r(-0.014, 0.014), this.r(-0.018, 0.018), s - 0.022, th, w + this.r(-0.03, 0.02), { c, faces: 'lrubf', ry: this.r(-0.012, 0.012), rz: this.r(-0.012, 0.012), low: 0.72 }); } }); return this;
   }
   // The four faces of a stone wall, darker at the foot. pat: `wall` for laid stones.
   body(x0, x1, z0, z1, y0, y1, { skin = 'wall', color = INK.stone, foot = 0.55, head = 0.8, lean = 0, sides = 'lrbf' } = {}) {
@@ -198,8 +198,8 @@ export class Kit {
   }
   // A square pier with a foot, a moulded cap and something on top: 'ball' or 'cheese'.
   pier(x, z, w, h, top = 'ball') {
-    this.of('block'); this.vary(INK.stone, 0.06).block(x, 0.11, z, w + 0.16, 0.22, w + 0.16, { c: 0.045, faces: 'lruf', foot: 0.6 }); this.vary(INK.pale, 0.05).block(x, 0.22 + (h - 0.22) / 2, z, w, h - 0.22, w, { c: 0.04, faces: 'lrf' });
-    this.vary(INK.pale, 0.05).block(x, h + 0.05, z, w + 0.12, 0.1, w + 0.12, { c: 0.03, faces: 'lrdf' }); this.vary(INK.pale, 0.05).block(x, h + 0.16, z, w + 0.22, 0.13, w + 0.22, { c: 0.05, faces: 'lrubf' });
+    this.of('block'); this.vary(INK.stone, 0.06).block(x, 0.11, z, w + 0.16, 0.22, w + 0.16, { c: 0.045, faces: 'lrubf', foot: 0.6 }); this.vary(INK.pale, 0.05).block(x, 0.22 + (h - 0.22) / 2, z, w, h - 0.22, w, { c: 0.04, faces: 'lrbf' });
+    this.vary(INK.pale, 0.05).block(x, h + 0.05, z, w + 0.12, 0.1, w + 0.12, { c: 0.03, faces: 'lrdbf' }); this.vary(INK.pale, 0.05).block(x, h + 0.16, z, w + 0.22, 0.13, w + 0.22, { c: 0.05, faces: 'lrubf' });
     if (top === 'ball') { this.of('block', INK.pale).turn(x, h + 0.21, z, [[0.15, 0], [0.09, 0.05], [0.09, 0.08]], 8); this.of('brass', 0xe09a2c).turn(x, h + 0.27, z, [[0.07, 0], [0.145, 0.07], [0.165, 0.15], [0.13, 0.24], [0.04, 0.29], [0, 0.35]], 8, { hard: 0.4 }); }
     if (top === 'cheese') { this.of('rind', INK.gold).turn(x, h + 0.22, z, [[0.2, 0], [0.24, 0.05], [0.24, 0.2], [0.2, 0.25], [0, 0.26]], 10); this.of('wax', 0xb3202f).turn(x, h + 0.22, z, [[0.246, 0.08], [0.246, 0.17]], 10); }
     return this;
@@ -238,25 +238,25 @@ export class Kit {
         this.pipe([[0.04, y + 0.62, 0], [0.2, y + 0.68, 0], [0.38, y + 0.62, 0], [0.43, y + 0.53, 0], [0.36, y + 0.49, 0]], [0.028, 0.028, 0.024, 0.02, 0.014], 5); this.pipe([[0.04, y + 0.2, 0], [0.12, y + 0.32, 0], [0.24, y + 0.5, 0], [0.26, y + 0.64, 0]], 0.018, 4);
       });
     } else {
-      iron().turn(x, 0, z, [[0.24, 0], [0.24, 0.07], [0.19, 0.11], [0.17, 0.26], [0.11, 0.34], [0.12, 0.4], [0.065, 0.48]], 8, { flat: true, low: 0.9, foot: 0.6 }); iron().turn(x, 0, z, [[0.06, 0.48], [0.05, y - 0.62]], 6); this.fine(() => this.of('gold', INK.gold).turn(x, 0, z, [[0.055, 0.86], [0.1, 0.9], [0.1, 0.94], [0.055, 0.98]], 6, { hard: 2 }));
+      iron().turn(x, 0, z, [[0.24, 0], [0.24, 0.07], [0.18, 0.13], [0.16, 0.27], [0.1, 0.36], [0.065, 0.48]], 6, { flat: true, low: 0.9, foot: 0.6 }); iron().turn(x, 0, z, [[0.06, 0.48], [0.05, y - 0.62]], 6); this.fine(() => this.of('gold', INK.gold).turn(x, 0, z, [[0.055, 0.86], [0.1, 0.9], [0.1, 0.94], [0.055, 0.98]], 6, { hard: 2 }));
       // A collar under the lamp and four leaves that hold it.
-      this.fine(() => { this.turn(x, y - 0.62, z, [[0.05, 0], [0.095, 0.035], [0.05, 0.12]], 6); iron(); for (let i = 0; i < 4; i++) { const a = i * PI / 2 + PI / 4, s = sin(a), c = cos(a); this.pipe([[x + s * 0.04, y - 0.52, z + c * 0.04], [x + s * 0.17, y - 0.44, z + c * 0.17], [x + s * 0.2, y - 0.33, z + c * 0.2], [x + s * 0.13, y - 0.27, z + c * 0.13]], [0.024, 0.022, 0.018, 0.01], 3); } });
+      this.fine(() => { this.turn(x, y - 0.62, z, [[0.05, 0], [0.095, 0.035], [0.05, 0.12]], 6); iron(); for (let i = 0; i < 4; i++) { const a = i * PI / 2 + PI / 4, s = sin(a), c = cos(a); this.pipe([[x + s * 0.04, y - 0.52, z + c * 0.04], [x + s * 0.2, y - 0.4, z + c * 0.2], [x + s * 0.13, y - 0.27, z + c * 0.13]], [0.026, 0.022, 0.01], 3); } });
     }
     // The cage: a dish, six bars, a hipped lid in two steps and a gold finial.
     iron().turn(at, y, z, [[0.03, -0.36], [0.1, -0.3], [0.2, -0.24], [0.2, -0.2], [0.15, -0.2]], 6, { flat: true, low: 1, high: 1.2 }); this.fine(() => { for (let i = 0; i < 6; i++) { const a = i * PI / 3, s = sin(a), c = cos(a); this.pipe([[at + s * 0.165, y - 0.21, z + c * 0.165], [at + s * 0.222, y + 0.22, z + c * 0.222]], 0.017, 3); } });
-    this.turn(at, y, z, [[0.24, 0.2], [0.33, 0.215], [0.33, 0.25], [0.2, 0.37], [0.13, 0.42], [0.13, 0.46], [0.05, 0.54]], 6, { flat: true, low: 0.9, high: 1.25 }); 
-    this.fine(() => { this.of('gold', INK.gold).turn(at, y + 0.53, z, [[0.045, 0], [0.068, 0.05], [0.02, 0.11], [0, 0.2]], 6); for (let i = 0; i < 6; i++) { const a = i * PI / 3; this.of('gold', INK.gold).block(at + sin(a) * 0.325, y + 0.235, z + cos(a) * 0.325, 0.05, 0.05, 0.05, { c: 0, faces: 'lrubf', ry: a }); } });
+    this.turn(at, y, z, [[0.24, 0.2], [0.33, 0.215], [0.33, 0.25], [0.15, 0.41], [0.13, 0.46], [0.05, 0.54]], 6, { flat: true, low: 0.9, high: 1.25 }); 
+    this.fine(() => { this.of('gold', INK.gold).turn(at, y + 0.53, z, [[0.045, 0], [0.068, 0.05], [0.02, 0.11], [0, 0.2]], 6); for (let i = 0; i < 6; i++) { const a = i * PI / 3; this.of('gold', INK.gold).turn(at + sin(a) * 0.325, y + 0.19, z + cos(a) * 0.325, [[0, 0], [0.04, 0.045], [0, 0.11]], 3, { hard: 2 }); } });
     return this;
   }
 }
 // Leaves out the triangles of a Fixed that never reach the picture. No pixel changes.
-//   seen   Every camera in the game looks north from above, turned 30 degrees at most, so what faces north is never seen, nor what faces the ground at knee height.
+//   seen   not: what faces the ground lower than any camera, and the outside of the north wall, which only somebody out on the road could see.
 //   casts  The shadow map only takes what faces away from the moon, and the moon crosses from east to west, always high and a little to the south (setMoon in world.js).
 const MOONS = [0, 0.25, 0.5, 0.75, 1].map(f => new T.Vector3(20 - 38 * f, 34, 7 + 3 * sin(f * PI)).normalize());
-export const seen = (x, y, z, h) => !(z < -0.5 && abs(x) < -0.4 * z && y < 0.02) && !(y < -0.9 && h < 1.5), casts = (x, y, z) => MOONS.some(m => x * m.x + y * m.y + z * m.z < 0.02);
+export const seen = (x, y, z, h, at) => !(y < -0.9 && h < 1.5) && !(z < -0.5 && y < 0.3 && at < -17.2), casts = (x, y, z) => MOONS.some(m => x * m.x + y * m.y + z * m.z < 0.02);
 export function trim(fixed, { picture = true } = {}) {
   const p = fixed.mesh.geometry.attributes.position.array, Index = fixed.full.constructor, keep = (from, start, count, test, out) => {
-    for (let q = start; q < start + count; q += 3) { const i = from[q] * 3, j = from[q + 1] * 3, k = from[q + 2] * 3, ux = p[j] - p[i], uy = p[j + 1] - p[i + 1], uz = p[j + 2] - p[i + 2], vx = p[k] - p[i], vy = p[k + 1] - p[i + 1], vz = p[k + 2] - p[i + 2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = hypot(x, y, z) || 1; if (test(x / l, y / l, z / l, p[i + 1])) out.push(from[q], from[q + 1], from[q + 2]); } return out;
+    for (let q = start; q < start + count; q += 3) { const i = from[q] * 3, j = from[q + 1] * 3, k = from[q + 2] * 3, ux = p[j] - p[i], uy = p[j + 1] - p[i + 1], uz = p[j + 2] - p[i + 2], vx = p[k] - p[i], vy = p[k + 1] - p[i + 1], vz = p[k + 2] - p[i + 2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = hypot(x, y, z) || 1; if (test(x / l, y / l, z / l, p[i + 1], p[i + 2])) out.push(from[q], from[q + 1], from[q + 2]); } return out;
   };
   if (picture) { const all = []; fixed.ranges = fixed.ranges.map(({ start, count }) => { const from = all.length; keep(fixed.full, start, count, seen, all); return { start: from, count: all.length - from }; }); fixed.full = Index.from(all); fixed.mesh.geometry.setIndex(new T.BufferAttribute(fixed.full.slice(), 1)); }
   if (fixed.cast) { const g = fixed.cast.geometry, ix = g.index.array; g.setIndex(new T.BufferAttribute(Index.from(keep(ix, 0, ix.length, casts, [])), 1)); }

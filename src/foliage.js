@@ -85,9 +85,9 @@ export function tree(k, x, y, z, h, r, o = {}) {
 }
 // A fir under snow, out beyond the walls.
 export function fir(k, x, z, h, w) {
-  k.of('leaf'); k.smooth = 0; const a0 = x; for (let i = 0; i < 4; i++) { const f = i / 4, y = h * (0.12 + f * 0.72), r = w * (1 - f * 0.78), n = 7, top = h * (0.12 + f * 0.72) + h * 0.34, snow = 0.12 + f * 0.5, c = shade('teal', 0.16 + 0.1 * f), s = tone(0xb9c6ea);
+  k.of('leaf'); k.smooth = 0; const a0 = x; for (let i = 0; i < 4; i++) { const f = i / 4, y = h * (0.12 + f * 0.72), r = w * (1 - f * 0.78), n = 7, top = h * (0.12 + f * 0.72) + h * 0.34, snow = 0.04 + f * 0.26, c = shade('teal', 0.3 + 0.16 * f), s = tone(0xb9c6ea);
     const tip = (() => { k.c.setRGB(...c.map((v, j) => mix(v, s[j], snow))); return k.v(x, top, z, 0, 1, 0); })(); let last = null, first = null;
-    for (let j = 0; j <= n; j++) { const a = a0 + j / n * PI * 2 + i, out = j === n ? first : [1, 0.62].map((q, e) => { const b = a + e * PI / n, N = unit(sin(b), 0.6, cos(b)); k.c.setRGB(...c.map((v, m) => mix(v, s[m], e ? 0 : snow * 0.8))); return k.v(x + sin(b) * r * q, y - (e ? -0.06 : 0.12) * r, z + cos(b) * r * q, ...N, 1, 0.7); }); if (last) { k.t(tip, last[0], last[1]); k.t(tip, last[1], out[0]); } first ||= out; last = out; } }
+    for (let j = 0; j <= n; j++) { const a = a0 + j / n * PI * 2 + i, out = j === n ? first : [1, 0.8].map((q, e) => { const b = a + e * PI / n, N = unit(sin(b), 0.6, cos(b)); k.c.setRGB(...c.map((v, m) => mix(v * (e ? 0.6 : 1), s[m], e ? 0 : snow * 0.8))); return k.v(x + sin(b) * r * q, y - (e ? -0.06 : 0.12) * r, z + cos(b) * r * q, ...N, 1, 0.7); }); if (last) { k.t(tip, last[0], last[1]); k.t(tip, last[1], out[0]); } first ||= out; last = out; } }
 }
 
 // The free-standing plants: [what, x, height of the soil, z, size, options]. They all stand where nobody walks.
@@ -106,7 +106,7 @@ const GARDEN = [
   ['bush', 7.75, 0.74, 5.55, 0.48, { ramp: 'moss', flowers: 6, colors: WHITE }], ['bush', 10.6, 0.74, 5.65, 0.44, { flowers: 5, colors: ROSE }], ['bush', 13.6, 0.74, 5.6, 0.5, { ramp: 'teal', flowers: 5, colors: BLUE }], ['bush', 16.6, 0.74, 5.5, 0.5, { flowers: 5, colors: WHITE }],
   // outside the south wall, where a phone held upright sees a good way past it
   ['bush', -13.4, -0.05, 23.5, 0.95, { ...WILD, colors: WHITE }], ['bush', -11.7, -0.05, 24.3, 0.7, { ...WILD, ramp: 'moss' }], ['bush', -4.6, -0.05, 23.6, 0.9, { ...WILD, ramp: 'teal', colors: BLUE }], ['bush', 3.1, -0.05, 24, 0.75, { ...WILD, ramp: 'moss', colors: ROSE }], ['bush', 4.6, -0.05, 23.4, 1, { ...WILD, colors: WHITE }], ['bush', 11.4, -0.05, 23.8, 0.95, { ...WILD, ramp: 'teal', colors: ROSE }], ['bush', -8.2, -0.05, 30.6, 1, { ...WILD, ramp: 'plum' }], ['bush', 7.4, -0.05, 30.2, 0.9, { ...WILD }],
-  ...[[-9.3, 23.2], [-7.4, 23.9], [-2.3, 23.3], [-0.8, 24.4], [1.2, 23.2], [6.9, 23.6], [8.7, 24.3], [-12.6, 25.4], [-5.8, 25], [2, 25.1], [9.8, 26.4], [-1.6, 30.2], [3.4, 31], [-4.7, 31.2]].map(([x, z], i) => ['spray', x, -0.05, z, 0.6, 0.62 + (i % 3) * 0.1, { n: 11, ramp: i % 2 ? 'moss' : 'sage', tip: i % 3 ? null : 0xb48cff }]),
+  ...[[-9.3, 23.2], [-7.4, 23.9], [-2.3, 23.3], [-0.8, 24.4], [1.2, 23.2], [6.9, 23.6], [8.7, 24.3], [-12.6, 25.4], [-5.8, 25], [2, 25.1], [9.8, 26.4], [-1.6, 30.2], [3.4, 31], [-4.7, 31.2]].map(([x, z], i) => ['spray', x, -0.05, z, 0.6, 0.62 + (i % 3) * 0.1, { n: 9, ramp: i % 2 ? 'moss' : 'sage', tip: i % 3 ? null : 0xb48cff }]),
   ...[[-15.6, 25.6, 3.2], [-11.4, 31.4, 3.9], [-6.2, 33, 3.3], [0.6, 32.6, 3.6], [5.2, 33.4, 4], [10.6, 31.6, 3.5], [14.6, 24.8, 3.6], [15.6, 29.4, 4.1]].map(([x, z, h]) => ['fir', x, z, h, 1.4]),
 ];
 const GROW = { bush: (k, x, y, z, r, o) => bush(k, x, y, z, r, o), spray: (k, x, y, z, r, h) => spray(k, x, y, z, r, h), tree: (k, x, y, z, h, r, o) => tree(k, x, y, z, h, r, o), fir };
