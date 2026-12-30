@@ -93,7 +93,7 @@ export class Trails {
   constructor(view) {
     this.view = view; const n = this.n = RIBBONS + NETS * STRANDS, g = this.geo = new T.InstancedBufferGeometry(), p = [], ix = [];
     for (let i = 0; i <= SEGS; i++) p.push(i / SEGS, -1, 0, i / SEGS, 1, 0); for (let i = 0; i < SEGS; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setIndex(ix);
-    this.pool = new Pool(n, g, 4); this.pool.n = RIBBONS; g.instanceCount = RIBBONS;
+    this.pool = new Pool(n, g, 4, view.scene, 5, () => this.time); this.pool.n = RIBBONS;
     this.path = Array.from({ length: SEGS + 1 }, () => new T.Vector4()); this.laid = 0; this.u = { uTime: { value: 0 }, uLaid: { value: 1 }, uHero: { value: new T.Vector3() }, uPath: { value: this.path }, tGrain: LIGHT.tGrain, uFig: LIGHT.uFig, uFigMoon: LIGHT.uFigMoon, uLamp: LIGHT.uLamp, uLampK: LIGHT.uLampK };
     const m = this.mesh = new T.Mesh(g, new T.ShaderMaterial({ name: 'ribbons', vertexShader: VERT, fragmentShader: FRAG, uniforms: this.u, transparent: true, premultipliedAlpha: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true })); m.name = 'effect ribbons'; m.frustumCulled = false; m.visible = false; m.renderOrder = 5; view.scene.add(m);
     this.time = this.until = this.netUntil = this.net_ = 0; if (view.fx) view.fx.trails = this;
@@ -110,7 +110,7 @@ export class Trails {
   // Mozzarella. The far strings go first, so that the near ones lie over them.
   net(x, z) {
     const first = this.netUntil > this.time ? this.net_ : 0; this.net_ = (first + 1) % NETS; const l = Array.from({ length: STRANDS }, (_, k) => k / STRANDS * PI * 2 + between(-0.12, 0.12)).sort((a, b) => cos(a) - cos(b));
-    l.forEach((a, k) => this.pool.put(RIBBONS + first * STRANDS + k, x, 0.12, z, this.time, STRING, NET_LIFE, 0, 0, 1, 1, 1, 1, a, between(0.055, 0.1), 0, 0)); this.geo.instanceCount = max(this.netUntil > this.time ? this.geo.instanceCount : 0, RIBBONS + (first + 1) * STRANDS); this.netUntil = this.time + NET_LIFE;
+    l.forEach((a, k) => this.pool.put(RIBBONS + first * STRANDS + k, x, 0.12, z, this.time, STRING, NET_LIFE, 0, 0, 1, 1, 1, 1, a, between(0.055, 0.1), 0, 0)); this.netUntil = this.time + NET_LIFE;
   }
 
   react(e) {
@@ -147,7 +147,7 @@ export class Trails {
       const p = this.path, on = b.roll > 0 && b.curl <= 0; if (on) { const far = this.at ? hypot(m.x - this.at.x, m.z - this.at.z) : 9; if (far > 0.3) { const last = p.pop(); last.set(m.x, m.z, this.time, 1); p.unshift(last); this.at = { x: m.x, z: m.z }; this.laid++; } else p[0].set(m.x, m.z, this.time, 1); }
       this.u.uLaid.value = min(1, this.laid / SEGS); for (const q of p) q.w = q.z > 0 ? max(0, 1 - (this.time - q.z) / 0.5) : 0;
     }
-    const netted = this.netUntil > this.time; if (!netted) this.geo.instanceCount = RIBBONS; this.mesh.visible = netted || this.until > this.time; if (!this.mesh.visible && this.time > 600) this.newNight();
+    this.mesh.visible = max(this.netUntil, this.until) > this.time; if (!this.mesh.visible && this.time > 600) this.newNight();
   }
   quality() {}
   newNight() { this.pool.clear(); this.time = this.until = this.netUntil = this.net_ = 0; for (const p of this.path) p.set(0, 0, 0, 0); this.at = null; }

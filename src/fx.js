@@ -17,7 +17,7 @@ const quad = new T.PlaneGeometry(2, 2), C = new T.Color();
 const between = (a, b) => a + random() * (b - a);
 
 // Copies of one shape, drawn together. See Pool in sprites.js.
-function pool(n, base, fours) { const g = new T.InstancedBufferGeometry(); g.index = base.index; for (const k in base.attributes) g.setAttribute(k, base.attributes[k]); g.instanceCount = n; return new Pool(n, g, fours); }
+function pool(n, base, fours, ...live) { const g = new T.InstancedBufferGeometry(); g.index = base.index; for (const k in base.attributes) g.setAttribute(k, base.attributes[k]); g.instanceCount = n; return new Pool(n, g, fours, ...live); }
 
 // ring: spreads. warn: a blow is coming, it lands when the fill reaches the edge. bark: the cone it covers. hold: round Bella. dust: torn ring of dust.
 // target: brackets round whoever the bark picked. trap: how near a cat must come; it grows back while the trap does, and closes in when it goes off.
@@ -134,7 +134,7 @@ export class Effects {
     this.scene = scene; this.renderer = renderer; this.time = 0; this.u = { value: 0 }; this.lights = []; this.flashes = []; this.calm = 1; this.sprites = this.trails = null;       // those two sign in themselves
     const uniforms = { uTime: this.u, uBox: LIGHT.uBox, tGrain: LIGHT.tGrain };
     // a0: x y z born   a1: radius, -, -, life   a2: colour, strength   a3: kind, angle, and for a trap how far it has grown back and how far it has closed
-    this.marks = pool(MARKS, band(), 4); this.marks.n = MARKS - KEPT; this.kept = {}; this.places = new Map(); this.markUntil = 0;
+    this.marks = pool(MARKS, band(), 4, scene, 7, () => this.time); this.marks.n = MARKS - KEPT; this.kept = {}; this.places = new Map(); this.markUntil = 0;
     const mm = this.markMesh = new T.Mesh(this.marks.geo, new T.ShaderMaterial({ name: 'ground marks', vertexShader: MARK_V, fragmentShader: MARK_F, uniforms, transparent: true, premultipliedAlpha: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true })); mm.name = 'effect marks'; mm.frustumCulled = false; mm.renderOrder = 2; scene.add(mm);
     // The cheese map: how high the cheese lies on every spot in town, and how much of it is mozzarella.
     this.map = new T.WebGLRenderTarget(MAP_W, MAP_H, { format: T.RGFormat, type: T.UnsignedByteType, depthBuffer: false, generateMipmaps: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter }); LIGHT.tSplat.value = this.map.texture;

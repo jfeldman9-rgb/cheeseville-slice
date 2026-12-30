@@ -6,6 +6,7 @@
 //   quality(step) a step from tiers.js: counts only   newNight()   restore() the chip came back empty   bytes()
 import * as T from 'three';
 import { LIGHT } from './paint.js';
+import { Stage } from './batch.js';
 
 const { sin, cos, min, max, sign, PI, atan2, hypot, random, ceil, floor } = Math, between = (a, b) => a + random() * (b - a), C = new T.Color();
 // Where each flipbook starts on the sheet and how many frames it has. The same list as in tools/bake-flipbooks.mjs.
@@ -15,13 +16,28 @@ export const QUAY = 21.6;            // the street ends under the low wall here 
 const STARS = 48, EYES = 48;         // places kept for the stars round dizzy heads, and for the shine in cats' eyes, two to a cat
 // What the chip has to know about every copy of a shape, four numbers at a time (a0, a1, ...), all in one buffer. The fourth is always the time it starts.
 // Only what changed is sent, and it lies side by side, so a whole blow is one small parcel.
+// A place where nothing is costs triangles too, even if the chip then throws them away. So a pool that has joined a scene gathers what shows, in the same order, for every picture, and only
+// that is sent and drawn. lives: which number of a place says how long it lasts. Whoever wants to look a place up finds them all in geo.userData.places.
 export class Pool {
-  constructor(n, geo, fours) { const d = this.data = new T.InstancedInterleavedBuffer(new Float32Array(n * fours * 4).fill(1), fours * 4); d.setUsage(T.DynamicDrawUsage); for (let a = 0; a < fours; a++) geo.setAttribute('a' + a, new T.InterleavedBufferAttribute(d, 4, a * 4)); this.geo = geo; this.n = n; this.i = 0; this.clear(); }
+  constructor(n, geo, fours, scene = null, lives = 0, clock = null) {
+    const w = fours * 4, d = this.data = new T.InstancedInterleavedBuffer(new Float32Array(n * w).fill(1), w), hang = (d, to) => { d.setUsage(T.DynamicDrawUsage); for (let a = 0; a < fours; a++) to('a' + a, new T.InterleavedBufferAttribute(d, 4, a * 4)); }; this.geo = geo; this.n = n; this.i = 0;
+    const all = geo.userData.places = {}; hang(d, (k, a) => { all[k] = a; }); this.live = null;
+    if (scene) { this.live = new T.InstancedInterleavedBuffer(new Float32Array(n * w).fill(1), w); this.shown = new Int16Array(n).fill(-1); this.lives = lives; this.clock = clock; Stage.of(scene).players.push({ draw: () => this.gather() }); }
+    hang(this.live || d, (k, a) => geo.setAttribute(k, a)); this.clear();
+  }
   next() { const i = this.i; this.i = (i + 1) % this.n; return i; }
   put(i, ...v) { this.data.array.set(v, i * this.data.stride); this.send(i); }
   off(i) { this.data.array[i * this.data.stride + 3] = -1e7; this.send(i); }
-  send(i) { const d = this.data; d.addUpdateRange(i * d.stride, d.stride); d.needsUpdate = true; }
-  clear() { const d = this.data; for (let i = 3; i < d.array.length; i += d.stride) d.array[i] = -1e7; d.clearUpdateRanges(); d.needsUpdate = true; }
+  send(i) { if (this.live) { this.fresh = true; return; } const d = this.data; d.addUpdateRange(i * d.stride, d.stride); d.needsUpdate = true; }
+  clear() { const d = this.data; for (let i = 3; i < d.array.length; i += d.stride) d.array[i] = -1e7; this.fresh = true; d.clearUpdateRanges(); d.needsUpdate = true; }
+  // What shows at this moment, by the shaders' own rule: it has begun and is not over. With nothing new and nobody gone since the last picture, nothing is sent.
+  gather() {
+    const { data: { array: from, stride: w }, live, shown, lives } = this, now = Math.fround(this.clock()); let n = 0, same = !this.fresh;
+    for (let i = 0, o = 0; o < from.length; i++, o += w) { const t = now - from[o + 3]; if (t < 0 || t >= from[o + lives]) continue; if (shown[n] !== i) { shown[n] = i; same = false; } n++; }
+    if (same && this.many === n) return; const to = live.array; for (let k = 0, o = 0; k < n; k++) for (let a = shown[k] * w, end = a + w; a < end;) to[o++] = from[a++];
+    if (!n) to[3] = -1e7;          // one that is over: the chip has to have seen this paint at least once before the first blow
+    this.many = n; this.fresh = false; this.geo.instanceCount = max(1, n); live.clearUpdateRanges(); live.addUpdateRange(0, max(1, n) * w); live.needsUpdate = true;
+  }
 }
 // How a sprite lies: facing you, along the way it flies, flat on the ground, or tumbling until it lands. HOPS flies like ALONG, and skips once off the street.
 const FACE = 0, ALONG = 1, FLAT = 2, FALLS = 3, DRIP = 4, HOPS = 5;
@@ -97,7 +113,7 @@ const BLOW = { bella: ['gold', 1], roll: ['fire', 1.15], gun: ['fire', 1.35], in
 export class Sprites {
   constructor(view) {
     this.view = view; const n = this.n = max(256, view.tier.sprites), g = this.geo = new T.InstancedBufferGeometry(), c = Math.SQRT2 - 1; g.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7]); g.setAttribute('position', new T.Float32BufferAttribute([[1, c], [c, 1], [-c, 1], [-1, c], [-1, -c], [-c, -1], [c, -1], [1, -c]].flatMap(p => [...p, 0]), 3));
-    this.pool = new Pool(n, g, 6); g.instanceCount = n;
+    this.pool = new Pool(n, g, 6, view.scene, 7, () => this.time);
     // Paint first, light over it, and the stars last. Each part goes round in its own ring, so smoke never pushes out sparks.
     const open = n - STARS - EYES, half = floor(open * 0.42); this.rings = [{ from: 0, n: half, i: 0 }, { from: half, n: open - half, i: 0 }]; this.starAt = n - STARS; this.eyeAt = open; this.shining = 0; this.share = 1; this.rich = n > 512 ? 1.6 : 1; this.until = 0; this.time = 0;
     this.u = { uTime: { value: 0 }, tSheet: { value: dots() }, uReach: { value: new Float32Array(64).fill(1) }, uFig: LIGHT.uFig, uFigMoon: LIGHT.uFigMoon, uLamp: LIGHT.uLamp, uLampK: LIGHT.uLampK, uBox: LIGHT.uBox, tGlow: LIGHT.tGlow };

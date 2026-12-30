@@ -25,8 +25,8 @@ function stage({ sprites = 420 } = {}) {
 // react.js also asks for things that are view.js's own, such as a shaken house. Those do nothing here.
 const loose = fx => new Proxy(fx, { get: (t, k) => k in t ? typeof t[k] === 'function' ? t[k].bind(t) : t[k] : () => {} });
 const event = (type, more = {}) => ({ type, id: 1, x: 1, z: 8, dx: 0, dz: -1, r: 2, t: 0.8, n: 3, combo: 1, dmg: 1, by: 'bella', cat: 'grunt', face: Math.PI, ids: [], ...more });
-const alive = (mesh, time) => { const { a0, a1 } = mesh.geometry.attributes; let n = 0; for (let i = 0; i < a0.count; i++) if (time >= a0.getW(i) - 1e-6 && time < a0.getW(i) + a1.getW(i)) n++; return n; };
-const color = (mesh, i) => new T.Color(...[0, 1, 2].map(a => mesh.geometry.attributes.a2.getComponent(i, a))).getHex();
+const alive = (mesh, time) => { const { a0, a1 } = mesh.geometry.userData.places; let n = 0; for (let i = 0; i < a0.count; i++) if (time >= a0.getW(i) - 1e-6 && time < a0.getW(i) + a1.getW(i)) n++; return n; };
+const color = (mesh, i) => new T.Color(...[0, 1, 2].map(a => mesh.geometry.userData.places.a2.getComponent(i, a))).getHex();
 const sim = (more = {}) => ({ tick: 100, items: [], shots: [], bella: { roll: 0, curl: 0, vx: 0, vz: 9, rollX: 0, rollZ: -1 }, ...more });
 
 test('the game and the bakery agree on where every picture is', () => {
@@ -59,7 +59,7 @@ test('a quiet street draws nothing for them', () => {
 
 test('warnings are always magenta, ours never are', () => {
   const { fx, own } = stage(), marks = own().find(o => o.name === 'effect marks'); for (const c of [0xffffff, 0xff0000, 0xffc53d]) assert.equal(color(marks, fx.mark('warn', 0, 0, 2, c, 1)), TEAM.foe);
-  assert.equal(color(marks, fx.mark('bark', 0, 0, 7.2, 0xffffff, 0.5)), TEAM.teal); assert.equal(fx.mark('arc', 0, 0, 1.5, 0xffffff, 0.2), -1, 'a swipe is a ribbon'); assert.equal(own().find(o => o.name === 'effect ribbons').geometry.attributes.a1.getX(0), 1);
+  assert.equal(color(marks, fx.mark('bark', 0, 0, 7.2, 0xffffff, 0.5)), TEAM.teal); assert.equal(fx.mark('arc', 0, 0, 1.5, 0xffffff, 0.2), -1, 'a swipe is a ribbon'); assert.equal(own().find(o => o.name === 'effect ribbons').geometry.userData.places.a1.getX(0), 1);
 });
 
 test('nothing flickers: no mark on the ground has a beat faster than three a second', () => {
@@ -76,13 +76,13 @@ test('nothing lies on the water beyond the street', () => {
 });
 
 test('a busy fight never wipes out the marks that must stay, nor smoke the sparks', () => {
-  const { fx, view, own } = stage(), marks = own().find(o => o.name === 'effect marks').geometry.attributes; fx.keep('bella', true, 3, 4, 1.08, 0xffd95a); for (let i = 0; i < MARKS * 3; i++) fx.mark('ring', 0, 0, 1, 0xffffff, 1);
+  const { fx, view, own } = stage(), marks = own().find(o => o.name === 'effect marks').geometry.userData.places; fx.keep('bella', true, 3, 4, 1.08, 0xffd95a); for (let i = 0; i < MARKS * 3; i++) fx.mark('ring', 0, 0, 1, 0xffffff, 1);
   const at = fx.places.get('bella'); assert.deepEqual([marks.a0.getX(at), marks.a0.getZ(at), marks.a3.getX(at)], [3, 4, MARK.hold]); fx.keep('bella', false); assert.ok(marks.a0.getW(at) < -1e6);
-  view.sprites.add('burst', 7, 1, 7, 0, 0, 0, 5, 0xffffff, 1); for (let i = 0; i < 2000; i++) view.sprites.add('puff', 0, 0, 0, 0, 0, 0, 1, 0xffffff, 1); const a = view.sprites.mesh.geometry.attributes.a0; let found = 0; for (let i = 0; i < a.count; i++) if (a.getX(i) === 7) found++; assert.equal(found, 1);
+  view.sprites.add('burst', 7, 1, 7, 0, 0, 0, 5, 0xffffff, 1); for (let i = 0; i < 2000; i++) view.sprites.add('puff', 0, 0, 0, 0, 0, 0, 1, 0xffffff, 1); const a = view.sprites.mesh.geometry.userData.places.a0; let found = 0; for (let i = 0; i < a.count; i++) if (a.getX(i) === 7) found++; assert.equal(found, 1);
 });
 
 test('every trap shows its reach, grows it back while it rests, and closes it when it goes off', () => {
-  const { fx, frame, own } = stage(), marks = own().find(o => o.name === 'effect marks').geometry.attributes, net = { type: 'net', spot: 'gate', x: 2, z: 3, cool: 0, fuse: 0, age: 0 }, s = sim({ items: [net, { type: 'swiss', spot: 'lane', x: 5, z: 5 }, { type: 'wall', spot: 'w', x: 0, z: 0 }] }), of = n => fx.places.get('trap ' + n), at = (n, k) => marks.a3.getComponent(of(n), k);
+  const { fx, frame, own } = stage(), marks = own().find(o => o.name === 'effect marks').geometry.userData.places, net = { type: 'net', spot: 'gate', x: 2, z: 3, cool: 0, fuse: 0, age: 0 }, s = sim({ items: [net, { type: 'swiss', spot: 'lane', x: 5, z: 5 }, { type: 'wall', spot: 'w', x: 0, z: 0 }] }), of = n => fx.places.get('trap ' + n), at = (n, k) => marks.a3.getComponent(of(n), k);
   frame(1 / 60, s); assert.deepEqual([marks.a0.getX(of('gate')), at('gate', 0), at('gate', 2), at('gate', 3)], [2, MARK.trap, 1, 0]); assert.equal(of('w'), undefined, 'a wall has no reach');
   net.cool = 1; frame(1 / 60, s); assert.ok(at('gate', 2) < 1); net.cool = 0; let last = 0; for (let left = 24; left > 0; left -= 4) { net.fuse = s.tick + left; frame(1 / 60, s); assert.ok(at('gate', 3) > last || left === 24); last = at('gate', 3); } assert.ok(last > 0.8);
   net.fuse = 0; net.spent = true; frame(1 / 60, s); assert.ok(marks.a0.getW(of('gate')) < -1e6, 'gone once it is spent');
@@ -90,17 +90,17 @@ test('every trap shows its reach, grows it back while it rests, and closes it wh
 
 test('slower steps of quality thin the bits out but keep every flash and every mark', () => {
   const { view, fx, own } = stage(), marks = own().find(o => o.name === 'effect marks'), count = share => { view.sprites.newNight(); view.sprites.quality({ sprites: share }); view.sprites.react(event('strike', { third: true })); return alive(view.sprites.mesh, 0.07); }, full = count(1), least = count(0.35); assert.ok(least < full * 0.85 && least > 8, `${least} of ${full}`);
-  const book = view.sprites.mesh.geometry.attributes.a3; let bursts = 0; for (let i = 0; i < book.count; i++) if (book.getX(i) === BOOKS.hit[0]) bursts++; assert.ok(bursts >= 1); fx.clear(); fx.mark('warn', 0, 0, 2, 0, 1); assert.equal(alive(marks, 0.5), 1);
+  const book = view.sprites.mesh.geometry.userData.places.a3; let bursts = 0; for (let i = 0; i < book.count; i++) if (book.getX(i) === BOOKS.hit[0]) bursts++; assert.ok(bursts >= 1); fx.clear(); fx.mark('warn', 0, 0, 2, 0, 1); assert.equal(alive(marks, 0.5), 1);
 });
 
 test('a new night starts with a clean street', () => {
   const { view, fx, frame, own } = stage(); view.trails.net(0, 0); view.trails.react(event('bark')); view.sprites.react(event('shot')); fx.mark('ring', 0, 0, 2, 0xffffff, 9); fx.keep('bella', true, 0, 0, 1, 0xffffff); assert.equal(frame(), 3); for (const p of [view.sprites, view.trails]) p.newNight(); fx.wipe(); fx.clear(); assert.equal(frame(), 0);
-  for (const o of own()) assert.equal(alive(o, 0.02), 0, o.name); assert.equal(view.trails.geo.instanceCount, RIBBONS); view.trails.net(0, 0); assert.equal(view.trails.geo.instanceCount, RIBBONS + STRANDS); for (let i = 0; i < NETS * 2; i++) view.trails.net(i, 0); assert.ok(view.trails.geo.instanceCount <= view.trails.n);
+  for (const o of own()) assert.equal(alive(o, 0.02), 0, o.name); const { pool } = view.trails; pool.gather(); assert.equal(pool.many, 0); view.trails.net(0, 0); pool.gather(); assert.equal(pool.many, STRANDS); for (let i = 0; i < NETS * 2; i++) view.trails.net(i, 0); pool.gather(); assert.equal(pool.many, NETS * STRANDS);
 });
 
 // ---------- the third blow, the bark and the court ----------
 // Every ribbon that is under way: what it is, when it starts, which way it faces and its four measures.
-const ribbons = own => { const { a0, a1, a2, a3 } = own().find(o => o.name === 'effect ribbons').geometry.attributes, out = []; for (let i = 0; i < RIBBONS; i++) if (a0.getW(i) > -1e6) out.push({ kind: a1.getX(i), from: a0.getW(i), y: a0.getY(i), life: a1.getY(i), face: a1.getZ(i), glow: a2.getW(i) % 90, a: [0, 1, 2, 3].map(k => a3.getComponent(i, k)), color: color({ geometry: { attributes: { a2 } } }, i) }); return out; };
+const ribbons = own => { const { a0, a1, a2, a3 } = own().find(o => o.name === 'effect ribbons').geometry.userData.places, out = []; for (let i = 0; i < RIBBONS; i++) if (a0.getW(i) > -1e6) out.push({ kind: a1.getX(i), from: a0.getW(i), y: a0.getY(i), life: a1.getY(i), face: a1.getZ(i), glow: a2.getW(i) % 90, a: [0, 1, 2, 3].map(k => a3.getComponent(i, k)), color: color({ geometry: { userData: { places: { a2 } } } }, i) }); return out; };
 
 test('a bark is seen as hoops of air, one behind the other, that stand across the street and stop where it stops', () => {
   const { view, own, frame } = stage(); view.trails.react(event('bark')); const l = ribbons(own), hoops = l.filter(r => r.kind === 5).sort((a, b) => a.from - b.from); assert.equal(hoops.length, 4); assert.equal(l.filter(r => r.kind === 1).length, 3, 'and the front that sweeps the street is still there');
@@ -119,14 +119,14 @@ test('from behind her shoulder a swipe leans, so that its crescent shows', () =>
 });
 
 test('steam climbs out of the gap round the court and leaves the middle to the fighters', () => {
-  const { view, own } = stage({ sprites: 2048 }), a = own().find(o => o.name === 'effect sprites').geometry.attributes; view.sprites.react(event('turned')); let n = 0, late = 0;
+  const { view, own } = stage({ sprites: 2048 }), a = own().find(o => o.name === 'effect sprites').geometry.userData.places; view.sprites.react(event('turned')); let n = 0, late = 0;
   for (let i = 0; i < a.a0.count; i++) if (a.a0.getW(i) >= 0 && Math.abs(a.a4.getX(i) + 1.5) < 1e-6) { n++; const r = Math.hypot(a.a0.getX(i), a.a0.getZ(i)), out = (a.a0.getX(i) * a.a1.getX(i) + a.a0.getZ(i) * a.a1.getZ(i)) / r; assert.ok(r > 6.3 && r < 7.5, `it starts ${r} m from the middle`); assert.ok(a.a1.getY(i) > 1 && out > -1e-6, 'up and outward'); assert.ok(a.a4.getW(i) === 0, 'it is paint, and lit by the night'); if (a.a0.getW(i) > 0.8) late++; }
   assert.ok(n >= 30 && n < 90, `${n} wisps`); assert.ok(late > 5, 'the brass goes on steaming after it has locked');
 });
 
 // ---------- eyes in the dark ----------
 test("cats' eyes shine from far off, only when they look this way, and cost no draw of their own", () => {
-  const { view, own, frame } = stage(), a = own().find(o => o.name === 'effect sprites').geometry.attributes, at = view.sprites.eyeAt, lights = () => { let n = 0; for (let i = at; i < view.sprites.starAt; i++) if (a.a0.getW(i) > -1e6) n++; return n; };
+  const { view, own, frame } = stage(), a = own().find(o => o.name === 'effect sprites').geometry.userData.places, at = view.sprites.eyeAt, lights = () => { let n = 0; for (let i = at; i < view.sprites.starAt; i++) if (a.a0.getW(i) > -1e6) n++; return n; };
   // x, height, z between the eyes; the way to his left one; where he faces.
   const cat = (x, z, fz) => [x, 0.9, z, 0.15, 0, 0, 0, fz], herd = l => ({ grunt: { name: 'grunt', awake: l.length, eyes: Float32Array.from(l.flat()) }, bella: { name: 'bella', eyes: null, awake: 0 } }); view.camera = { position: new T.Vector3(0, 5, 16) };
   view.troupes = herd([]); assert.equal(frame(), 0, 'no cats, no light'); view.troupes = herd([cat(0, -14, 1), cat(2, -12, 1)]); assert.equal(frame(), 1); assert.equal(lights(), 4); assert.deepEqual([a.a0.getX(at), a.a0.getX(at + 1)].map(v => +v.toFixed(2)), [-0.15, 0.15]);
@@ -168,4 +168,18 @@ test('the two shadow maps are never redrawn for the same picture, once both are 
       wait = near ? 0 : wait + 1; longest = Math.max(longest, wait); s.moon.shadow.needsUpdate = s.near.shadow.needsUpdate = false; }          // as three.js does when it has drawn them
     assert.ok(towns > 8, `the town's is still redrawn, ${towns} times`); assert.equal(both, 0); assert.ok(longest <= every, `the fighters' is at most ${longest} pictures old`);
   }
+});
+
+test('only what shows is sent and drawn, in the order of its places, and nothing is sent twice', () => {
+  const { view, fx, own, frame } = stage(), scene = view.scene, c = new T.PerspectiveCamera(), take = () => scene.onBeforeRender(null, scene, c, null), meshes = own().filter(o => o.geometry.userData.places); assert.equal(meshes.length, 3);
+  take(); for (const { name, geometry: g } of meshes) { assert.equal(g.instanceCount, 1, `${name}: one that is over, so that the paint is ready`); assert.ok(g.attributes.a0.getW(0) < -1e6, name); }
+  fx.keep('bella', true, 1, 2, 1, 0xffffff); for (const [i, e] of ['strike', 'bark', 'net', 'turn'].entries()) { const what = event(e, { third: true }); view.sprites.react(what); view.trails.react(what); fx.mark('ring', i, 0, 2, 0xffffff, 0.3 + i * 0.2, { wait: 0 }); }
+  let least = 1; for (let k = 0; k < 90; k++) {
+    fx.keep('bella', true, k / 50, 2, 1, 0xffffff); frame(1 / 60, sim()); take();          // her ring goes with her, also when nothing else comes or goes
+    for (const { name, geometry: { userData: { places: p }, attributes: a, instanceCount } } of meshes) {
+      const now = Math.fround(name.includes('marks') ? fx.time : name.includes('ribbons') ? view.trails.time : view.sprites.time), all = p.a0.count, from = []; for (let i = 0; i < all; i++) { const t = now - p.a0.getW(i), life = name.includes('ribbons') ? p.a1.getY(i) : p.a1.getW(i); if (t >= 0 && t < life) from.push(i); }
+      assert.equal(instanceCount, Math.max(1, from.length), `${name}, picture ${k}`); least = Math.min(least, instanceCount / all); for (const q in p) from.forEach((i, at) => { for (let n = 0; n < 4; n++) if (a[q].getComponent(at, n) !== p[q].getComponent(i, n)) assert.fail(`${name}, picture ${k}: ${q} of place ${i}`); });
+    }
+  }
+  assert.ok(least < 0.1, 'empty places cost nothing'); const sent = meshes.map(m => m.geometry.attributes.a0.data.version); take(); assert.deepEqual(meshes.map(m => m.geometry.attributes.a0.data.version), sent, 'a picture of the same moment sends nothing');
 });
