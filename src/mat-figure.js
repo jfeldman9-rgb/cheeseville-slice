@@ -235,6 +235,11 @@ const BODY = `
   c *= mix(vec3(.55, .56, .62), vec3(1.), smoothstep(.02, .53, vWP.y));
   // Fur, cloth and bright edges stay under the glow, or they lay a haze over whoever wears them. Gold and steel may still glint.
   c = below(c + alb * emit * 1.4) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
+  // Only the glass itself crosses the bloom threshold. The cage stays dark.
+  if (abs(vLook.z * 255. - 214.) < .5 && vLook.x > .3) {
+    float flicker = 1. + .066 * sin(uTime * 6. + vWP.x * 1.7);
+    c += alb * (2.8 * vLook.x * flicker) * (1. - .48 * k);
+  }
   if (muzzle) c = smile((vLook.xw - .5) / .49, c);
   }
   c = mix(c, vec3(1.7), vHit * .92);`;
