@@ -197,8 +197,15 @@ test('traps are built once, change colour without building anything, and answer 
   W.setItem('street', def, { type: 'net', age: 1, spent: true }); W.setItem('street', def, { type: 'net', age: 0 }); const now = W.setItem('street', def, { type: 'net', age: 1 }); assert.equal(paint.used, used, 'nothing to build in the middle of a night');
   gun.turret.rotation.y = Math.PI / 2; now.web.visible = false; frame({}, eye(6, 13)); assert.ok(Math.max(...of(gun, 'turret').map(c => c.p[0])) > SPOT.gunEast.x + 1.25, 'the barrel points east'); frame({}, view); assert.ok(of(now, 'web').every(c => c.p.every(v => v === 0)), 'a hidden part has no size'); assert.ok(of(now, 'body').some(c => c.p[1] > 0.8));
   assert.equal(W.setItem('street', def, null), null); assert.equal(W.setItem('nowhere', def, null), null); const sketch = W.setItem('street', def, { type: 'gouda', age: 0, chalk: true }); frame({}, view); assert.ok(sketch.group.parent === scene && sketch.turret && chalk.mesh.visible); assert.equal(paint.used, used); W.setItem('street', def, null); frame({}, view); assert.ok(!chalk.mesh.visible && !sketch.group.parent);
-  // Every kind in every place and colour stays small: it is all kept in memory for good.
-  for (const s of SPOTS) for (const type of ['net', 'wall', 'swiss', 'gouda']) for (const age of [0, 1, 2]) for (const spent of [false, true]) W.setItem(s.id, s, { type, age, spent }); frame({}, view); assert.ok(W.stage.bytes() < 8 * 1048576, `${W.stage.bytes()} bytes`); assert.ok(W.stage.bytes() > paint.used * paint.step * 16);
+});
+
+test('every shape there can be fits in 8 MiB as the game ships, and the old ink lines cost extra only when asked for', () => {
+  const { W, frame } = street(), view = eye(0, 9), { stage } = W, { paint } = W.traps, MiB = 1048576, held = m => m.used * m.step * 16;
+  stage.ink = false;                    // as view.js leaves it, unless the address says ?ink=1
+  // Every kind in every place and colour: it is all kept in memory for good.
+  for (const s of SPOTS) for (const type of ['net', 'wall', 'swiss', 'gouda']) for (const age of [0, 1, 2]) for (const spent of [false, true]) W.setItem(s.id, s, { type, age, spent }); frame({}, view); const plain = stage.bytes();
+  assert.ok(plain < 8 * MiB, `${plain} bytes`); assert.ok(plain > held(paint)); assert.ok(['bella', 'indy', 'pom', 'cats'].reduce((n, k) => n + held(stage.paints[k]), held(stage.shadows.moving)) < 5 * MiB, 'the plan gives characters 5');
+  stage.ink = true; frame({}, view); assert.ok(stage.bytes() > plain && stage.bytes() < 8.5 * MiB, `${stage.bytes()} bytes with ink`); const all = stage.bytes(); frame({}, view); assert.equal(stage.bytes(), all, 'and they are made once');
 });
 
 test('what other files reach for in the world is where it always was', () => {
