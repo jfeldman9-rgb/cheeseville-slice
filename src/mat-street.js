@@ -76,10 +76,11 @@ vec2 ripple(vec2 p) { return (vec2(texture2D(tGrain, p * .21 + uTime * vec2(.009
 `;
 // ---------- the open street ----------
 const PAVED = `
-  vec2 px = dFdx(p.xz), py = dFdy(p.xz), uv = (p.xz - uBox.xy) * uBox.zw; float foot = max(length(px), length(py)), calm = 1. / (1. + foot * foot * 900.);
+  // The pictures end 26 m north of the court. The road runs on into the dark, so out there it goes back and forth over its last stretch.
+  vec2 px = dFdx(p.xz), py = dFdy(p.xz), here = vec2(p.x, max(p.z, -25.8) + 6.6 - abs(mod(max(0., -25.8 - p.z), 13.2) - 6.6)), uv = (here - uBox.xy) * uBox.zw; float foot = max(length(px), length(py)), calm = 1. / (1. + foot * foot * 900.);
   #define EDGE(q) (texture2D(tPlan, q).r * .25 - .03)
   // The joints are 3 cm deep, so what lies in them shifts against the stones as you move.
-  vec3 land = texture2D(tShade, uv).rgb; float d = EDGE(uv), t = clamp(d / .058, 0., 1.); vec2 at = p.xz - v.xz / max(v.y, .35) * .032 * (1. - t) * (1. - t); uv = (at - uBox.xy) * uBox.zw; d = EDGE(uv);
+  vec3 land = texture2D(tShade, uv).rgb; float d = EDGE(uv), t = clamp(d / .058, 0., 1.); vec2 at = here - v.xz / max(v.y, .35) * .032 * (1. - t) * (1. - t); uv = (at - uBox.xy) * uBox.zw; d = EDGE(uv);
   const float E = .023; vec2 down = vec2(d - EDGE(uv + vec2(E, 0.) * uBox.zw), d - EDGE(uv + vec2(0., E) * uBox.zw)) / E;
   float id = floor(texelFetch(tPlan, ivec2(uv * vec2(textureSize(tPlan, 0))), 0).g * 255. + .5), tone = floor(id / 16.) / 15., own = fract(id * .618034);
   vec3 f = faceOf(at, own, foot); vec4 slow = texture2D(tGrain, at * .047), g = texture2D(tGrain, at * .37);
@@ -118,7 +119,7 @@ const BOARDS = `
     float e = min(.193 - abs(y) * .386, long_ * .5 - abs(u)), gapAA = foot * .6 + .002, wood = smoothstep(.007 - gapAA, .007 + gapAA, e); vec4 a = texture2D(tGrain, vec2(p.x * .11 + own * 7., w * .62 + own * 3.)), b = texture2D(tGrain, vec2(p.x * .4 + own * 5., w * 2.3)); float grain_ = a.b * .65 + b.b * .35;
     float nail = 1. - smoothstep(.014, .014 + foot + .004, length(vec2(long_ * .5 - .07 - abs(u), abs(y * .386) - .11))), worn = 1. - smoothstep(.6, 2.6, abs(p.z));
     alb = mix(vec3(.105, .05, .03), vec3(.25, .13, .07), grain_) * (.66 + .62 * own) * (.86 + .3 * worn) * (1. + .5 * smoothstep(.008, .02, e) * (1. - smoothstep(.02, .045, e))); alb = mix(vec3(.012, .008, .01), alb, wood); alb = mix(alb, vec3(.05, .045, .055), nail); damp = smoothstep(.45, .75, slow.a) * wood; alb *= 1. - .35 * damp;
-    sm = mix(.26 + .12 * grain_, .6, damp); me = nail * .7; ao = land.r * mix(.35, 1., smoothstep(0., .03, e)); n = normalize(vec3((b.g - .5) * .16, 1., (grain_ - .5) * .7 + sign(y) * 1.1 * (1. - smoothstep(.0, .03, e)))); seam = 1. - wood; spill = exp(-max(e, 0.) * 26.) * .6;
+    sm = mix(.26 + .12 * grain_, .6, damp); me = nail * .7; ao = mix(.35, 1., smoothstep(0., .03, e)); n = normalize(vec3((b.g - .5) * .16, 1., (grain_ - .5) * .7 + sign(y) * 1.1 * (1. - smoothstep(.0, .03, e)))); seam = 1. - wood; spill = exp(-max(e, 0.) * 26.) * .6;
   }`;
 const body = kind => `
   #include <color_fragment>
