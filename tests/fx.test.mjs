@@ -144,3 +144,28 @@ test('the mirror is drawn as high up as water can be seen, and no higher', () =>
   for (const [h, down, fov] of [[5.2, 0.12, 46], [6.5, 0.22, 46], [8.8, 0.35, 40], [15, 0.8, 36], [30, 1.3, 30]]) { const c = look(h, down, fov), high = reach(c); let top = 0; for (let x = -16; x <= 16; x += 4) for (let z = 14; z >= -20; z -= 2) { P.set(x, 0, z).applyMatrix4(c.matrixWorldInverse); if (P.z > -0.5) continue; P.applyMatrix4(c.projectionMatrix); if (Math.abs(P.x) < 1 && P.y < 1) top = Math.max(top, P.y * 0.5 + 0.5); } assert.ok(top <= high, `from ${h} m: water up to ${top.toFixed(2)}, drawn to ${high.toFixed(2)}`); }
   assert.ok(reach(look(6.5, 0.22, 46)) < 0.82, 'behind her shoulder a good part of it is spared'); assert.equal(reach(look(15, 0.8, 36)), 1); assert.equal(reach(look(30, Math.PI / 2, 30)), 1);
 });
+
+// ---------- shadows of whoever is out of the picture ----------
+test('a shadow that cannot reach the picture is not drawn, and every one that can is', async () => {
+  const { Shadows, REACH_NEAR } = await import('../src/shadows.js'), { Troupe, poseOf } = await import('../src/actors.js'), { LIGHT } = await import('../src/light.js');
+  const scene = new T.Scene(), stage = Stage.of(scene), cats = new Troupe(scene, 'grunt'), moon = new T.DirectionalLight(); moon.position.set(14, 34, 9); scene.add(moon, moon.target); const s = new Shadows({ shadowMap: {} }, scene, moon, { town: 64, figures: 64 }), at = new T.Vector3(0, 0, 0), dark = stage.shadows.moving;
+  // An upright phone: a strip of street 9 m wide.
+  const c = new T.PerspectiveCamera(36, 390 / 844, 0.1, 200); c.position.set(0, 17, 13); c.lookAt(at); c.updateMatrixWorld(); s.frame(0, at, c.position, REACH_NEAR, '', 0, 1);
+  const drawn = (x, z, y = 0) => { cats.begin(); cats.push({ x, z, y, yaw: 0 }, poseOf('idle', 0)); cats.end(); scene.onBeforeRender(null, scene, c, null); return [cats.fill, dark].map((m, i) => m.n > 0 && [...Array(m.n).keys()].some(k => m.at[k * 2] === (i ? cats.shadow : cats.body).first * m.step)); };
+  assert.deepEqual(drawn(0, 0), [true, true]); assert.deepEqual(drawn(-11, 0), [false, false], 'round the corner'); assert.deepEqual(drawn(0, 24), [false, false], 'behind the camera');
+  // Point by point: wherever the moon throws any part of him into the picture, he is in the map.
+  const d = LIGHT.uMoonDir.value, P = new T.Vector3(); let saved = 0, kept = 0; for (let x = -14; x <= 14; x += 0.7) for (let z = -14; z <= 14; z += 1.4) for (const y of [0, 3, 7]) {          // thrown cats fly high, and their shadows land metres from under them
+    const [body, shade] = drawn(x, z, y); let falls = false; for (const h of [0.1, 0.6, 1.2, 1.7]) for (const side of [-0.35, 0.35]) { P.set(x + side - d.x / d.y * (y + h), 0, z - d.z / d.y * (y + h)).project(c); if (Math.abs(P.x) < 1 && Math.abs(P.y) < 1) falls = true; }
+    if (body || falls) { assert.ok(shade, `his shadow is missing from ${x}, ${y}, ${z}`); if (!body) kept++; } else if (!shade) saved++; }
+  assert.ok(kept > 20, `${kept} times only his shadow shows`); assert.ok(saved > 300, `${saved} times nothing of him does`);
+});
+
+test('the two shadow maps are never redrawn for the same picture, once both are there', async () => {
+  const { Shadows, REACH_NEAR } = await import('../src/shadows.js'), scene = new T.Scene(), moon = new T.DirectionalLight(); moon.position.set(20, 34, 7); scene.add(moon, moon.target); const s = new Shadows({ shadowMap: {} }, scene, moon, { town: 64, figures: 64 }), look = new T.Vector3(), eye = new T.Vector3(0, 9, 9);
+  for (const every of [1, 2]) {
+    s.restore(); let towns = 0, both = 0, wait = 0, longest = 0; for (let i = 0; i < 600; i++) {
+      moon.position.x -= 0.006; s.frame(1 / 60, look, eye, REACH_NEAR, i > 300 ? 'a trap went off' : '', i, every); const town = s.moon.shadow.needsUpdate, near = s.near.shadow.needsUpdate; if (i) { towns += town; both += town && near; } else assert.ok(town && near, 'the first picture has both');
+      wait = near ? 0 : wait + 1; longest = Math.max(longest, wait); s.moon.shadow.needsUpdate = s.near.shadow.needsUpdate = false; }          // as three.js does when it has drawn them
+    assert.ok(towns > 8, `the town's is still redrawn, ${towns} times`); assert.equal(both, 0); assert.ok(longest <= every, `the fighters' is at most ${longest} pictures old`);
+  }
+});

@@ -1,6 +1,6 @@
 // Moon shadows in two maps, and a soft dark patch under everyone's feet.
 //   town      everything that stands still. Redrawn at most twice a second, and only when the moon or a trap has moved.
-//   fighters  everyone and everything that moves, sharp, only around the action. Redrawn every frame (every second one on a low step).
+//   fighters  everyone and everything that moves, sharp, only around the action. Redrawn every frame (every second one on a low step) but those that redraw the town.
 // Both are slim: one byte of colour nobody reads and 16-bit depth, 3 MB each at 1024 instead of three.js's 8. They are never
 // switched off, because that would rebuild every shader in the middle of a fight.
 import * as T from 'three';
@@ -17,6 +17,7 @@ const POOL = {
 };
 // How dark a paw's own spot is, and how much of his pool everyone gives up to those he stands among: enough that a horde in the Gate stands on stone, not in ink.
 const FOOT = 0.8, SHARE = 0.72;
+const SUNK = 0.4, NEXT = 0.5;                                                                     // the lowest anything lies under the street that a shadow can fall on
 export const REACH_NEAR = 12, REACH_TOWN = 24;                                                    // metres from the middle to the edge of each map
 
 function slim(n) {
@@ -32,8 +33,14 @@ export class Shadows {
       const s = light.shadow; s.mapSize.set(size, size); s.map = slim(size); s.autoUpdate = false; s.needsUpdate = true; s.bias = bias; s.normalBias = normal; s.radius = 1.15; s.camera.layers.set(layer);
       Object.assign(s.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 90 }); s.camera.updateProjectionMatrix();
     }
-    this.sizes = sizes; this.pools = []; this.spare = []; this.reach = REACH_NEAR; this.was = new T.Vector3(1e3, 0, 0); this.sign = ''; this.age = 9; this.n = 0; this.movers = []; this.at = [new T.Vector3(), new T.Vector3(), new T.Vector3(), new T.Vector3()];
-    this.blobs(scene);
+    this.sizes = sizes; this.pools = []; this.spare = []; this.reach = REACH_NEAR; this.was = new T.Vector3(1e3, 0, 0); this.sign = ''; this.age = 9; this.late = false; this.n = 0; this.movers = []; this.at = [new T.Vector3(), new T.Vector3(), new T.Vector3(), new T.Vector3()];
+    this.blobs(scene); this.stage = Stage.of(scene); this.stage.falls = this.falls.bind(this);          // actors.js asks
+  }
+  // Whether the shadow of whoever is in this ball can be in the picture. It lies somewhere between him and where the moon throws it on the street, and only the fighters' map holds it, so
+  // a cat round the corner need not be drawn into that. NEXT, in metres: on a low step the map is used for one more picture, and the camera has moved on by then.
+  falls(x, y, z, r) {
+    const d = LIGHT.uMoonDir.value, c = this.near.target.position, k = max(0, y + SUNK) / max(0.3, d.y) / 2, ax = x - c.x, ay = y - c.y, az = z - c.z, t = ax * d.x + ay * d.y + az * d.z;
+    return hypot(ax - d.x * t, ay - d.y * t, az - d.z * t) < this.reach * Math.SQRT2 + r + NEXT && this.stage.sees(x - d.x * k, y - d.y * k, z - d.z * k, r + k + NEXT);
   }
   // Sort everything that casts a shadow into its map. movers: groups that move. Batches with instances always count as moving.
   adopt(root = this.scene) {
@@ -45,10 +52,13 @@ export class Shadows {
   // look: what the camera looks at. eye: where it is. reach: metres the fighters' map covers. sign: changes whenever something still has moved.
   frame(dt, look, eye, reach, sign, count, every) {
     const m = this.moon, near = this.near, [dir, x, y, c] = this.at; dir.copy(m.position).normalize(); LIGHT.uMoonDir.value.copy(dir); this.age += dt;
-    const far = this.was.distanceTo(m.position);
-    if (far > 3 || this.age > 0.5 && (far > 0.2 || sign !== this.sign)) { this.adopt(); this.was.copy(m.position); this.sign = sign; this.age = 0; m.shadow.needsUpdate = true; }
+    const far = this.was.distanceTo(m.position); let town = false;
+    if (far > 3 || this.age > 0.5 && (far > 0.2 || sign !== this.sign)) { this.adopt(); this.was.copy(m.position); this.sign = sign; this.age = 0; m.shadow.needsUpdate = town = true; }
     if (reach !== this.reach) { this.reach = reach; Object.assign(near.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach }); near.shadow.camera.updateProjectionMatrix(); }
-    if (count % every) return;
+    if (count % every && !this.late) return;
+    // Never both maps for one picture: with a horde about, either is as much work as all the cats. So when the town's is redrawn, the fighters' waits for the next one. Only if there is none
+    // yet does it not wait.
+    this.late = town && !near.shadow.needsUpdate; if (this.late) return;
     // Look a little past the middle of the picture, where the crowd is, and move in whole texels so that edges don't crawl.
     const fx = look.x - eye.x, fz = look.z - eye.z, l = hypot(fx, fz), k = l > 1 && reach < 20 ? 3 / l : 0, step = 2 * reach / this.sizes.figures; c.set(look.x + fx * k, 0, look.z + fz * k);
     x.crossVectors(UP, dir).normalize(); y.crossVectors(dir, x); const a = floor(c.dot(x) / step) * step, b = floor(c.dot(y) / step) * step, d = c.dot(dir); c.set(0, 0, 0).addScaledVector(x, a).addScaledVector(y, b).addScaledVector(dir, d);

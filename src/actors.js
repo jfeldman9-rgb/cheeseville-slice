@@ -150,11 +150,11 @@ export class Troupe {
     this.wear(tmp.multiplyMatrices(root, part.makeTranslation(0, -0.42, 0)), tone.set(0xffffff), this.hatReach * k);
   }
   end() { this.actor?.end(); }
-  // For the stage, once for every picture. Whoever is out of the picture is not drawn, but his shadow can still reach into it.
+  // For the stage, once for every picture. Whoever is out of the picture is not drawn, but his shadow can still reach into it: shadows.js knows whether it does.
   draw({ lines, shadows, ink }) {
     const { stage, fill, balls: b, hatBalls: h } = this; if (ink && !this.line) this.ink();
     for (let i = 0; i < this.n; i++) {
-      const joint = this.first + i * this.step, o = i * 4; shadows.moving.put(this.shadow, joint); if (!stage.sees(b[o], b[o + 1], b[o + 2], b[o + 3])) continue;
+      const joint = this.first + i * this.step, o = i * 4, seen = stage.sees(b[o], b[o + 1], b[o + 2], b[o + 3]); if (seen || !stage.falls || stage.falls(b[o], b[o + 1], b[o + 2], b[o + 3])) shadows.moving.put(this.shadow, joint); if (!seen) continue;
       fill.put(this.body, joint); if (ink && i < this.cut) lines.put(this.line, joint);
     }
     for (let i = 0; i < this.hats; i++) { const joint = this.hatFirst + i, o = i * 4; if (!stage.sees(h[o], h[o + 1], h[o + 2], h[o + 3])) continue; fill.put(this.hat, joint); if (ink && i < this.hatCut) lines.put(this.hatLine, joint); }
