@@ -130,10 +130,10 @@ export class UI {
     const bw = el.offsetWidth, bh = el.offsetHeight, w = bw / 2 + SPIKE + 2, h = bh / 2 + bw * 0.044 + SPIKE + 2; el.querySelector('path').setAttribute('d', burst(bw, bh));
     const feet = v.project(b.x, 0, b.z), head = v.project(b.x, 3.2, b.z), hit = v.project(b.x + sin(b.face) * 2, 0, b.z + cos(b.face) * 2), s = v.safe || { l: 0, r: 0, t: 0, b: 0 }, left = s.l + w, right = v.size.w - s.r - w, foot = v.size.h - s.b - h;
     const boxes = [...(v.hudBoxes || []), ...['#call', '#hint', '#haul', '#lesson', '#shout'].map(q => this.boxOf(q)), ...this.names.map(q => q.until > now && q.box)].filter(Boolean);
-    const wantX = max(left, min(right, feet.x)), wantY = hit.y < feet.y - 12 ? feet.y + h + 4 : head.y - h; let best = { x: wantX, y: max(s.t + h, min(foot, wantY)), cost: 1e9 };
+    const wantX = max(left, min(right, feet.x)), wantY = hit.y < feet.y - 12 ? feet.y + h + 4 : head.y - h; let best = { x: wantX, y: max(s.t + h, min(foot, wantY)), cost: Infinity };
     for (const x of [wantX, ...boxes.flatMap(r => [r.l - w, r.r + w])]) if (x >= left && x <= right) for (let y = s.t + h; y <= foot; y += 4) {
-      const hides = abs(x - feet.x) < w + 30 ? max(0, min(y + h, feet.y) - max(y - h, head.y)) : 0, cost = abs(x - wantX) + abs(y - wantY) + hides * 4;
-      if (cost < best.cost && !boxes.some(r => x + w > r.l && x - w < r.r && y + h > r.t && y - h < r.b)) best = { x, y, cost };
+      const hides = abs(x - feet.x) < w + 30 ? max(0, min(y + h, feet.y) - max(y - h, head.y)) : 0, covers = boxes.reduce((n, r) => n + max(0, min(x + w, r.r) - max(x - w, r.l)) * max(0, min(y + h, r.b) - max(y - h, r.t)), 0), cost = abs(x - wantX) + abs(y - wantY) + hides * 4 + covers * 1e4;       // a short screen may have no clear place at all, and then the clearest will do
+      if (cost < best.cost) best = { x, y, cost };
     }
     n.box = { l: best.x - w, r: best.x + w, t: best.y - h, b: best.y + h }; n.until = now + 1.4; el.style.left = best.x + 'px'; el.style.top = best.y + 'px'; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
   }
@@ -213,9 +213,9 @@ export class UI {
       if (out.length === 3) break;
       const q = v.project(m.x, 0.6, m.z); let dx = q.x - cx, dy = q.y - cy; if (!q.front) { dx = -dx; dy = Math.abs(dy) + h; }
       const k = Math.min(hx / Math.max(1, Math.abs(dx)), hy / Math.max(1, Math.abs(dy))), x = cx + dx * k; let y = cy + dy * k;
-      // Slide up or down to wherever touches the HUD least, and no further than that takes.
-      const by = boxes.filter(r => x > r.l - 30 && x < r.r + 30), cost = c => Math.abs(c - y) + 99 * by.reduce((n, r) => n + Math.max(0, 37 - Math.max(r.t - c, c - r.b)), 0);
-      y = [y, ...by.flatMap(r => [r.t - 39, r.b + 39])].filter(c => c > s.t + 30 && c < h - s.b - 30).sort((a, b) => cost(a) - cost(b))[0];
+      // Slide up or down to wherever touches the HUD least, and no further than that takes. With room to spare the arrow is clear of the cards too, and on a short screen at least the disc is.
+      const by = boxes.filter(r => x > r.l - 30 && x < r.r + 30), cost = c => Math.abs(c - y) + by.reduce((n, r) => { const gap = Math.max(r.t - c, c - r.b); return n + 999 * Math.max(0, 25 - gap) + 9 * Math.max(0, 37 - gap); }, 0);
+      y = [y, ...by.flatMap(r => [r.t - 39, r.b + 39, r.t - 26, r.b + 26])].filter(c => c > s.t + 30 && c < h - s.b - 30).sort((a, b) => cost(a) - cost(b))[0];
       if (out.some(o => Math.hypot(o.x - x, o.y - y) < 60)) continue; out.push({ x, y, k: m.k, a: Math.atan2(dy, dx) });
     }
     this.edges.forEach((el, i) => { const m = out[i]; show(el, !!m); if (!m) return; el.style.left = m.x + 'px'; el.style.top = m.y + 'px'; el.firstElementChild.style.transform = `rotate(${m.a}rad)`; if (el.dataset.k !== m.k) { el.dataset.k = m.k; el.lastElementChild.innerHTML = MARK[m.k]; } });
