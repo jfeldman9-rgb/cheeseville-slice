@@ -1,0 +1,363 @@
+{
+ "generated": "2026-12-29 via ElevenLabs MCP: speech eleven_v4, sfx eleven_text_to_sound_v3, one take each",
+ "format": "mp3 mono 44.1 kHz, voices 64 kbps, sfx 80 kbps, loudness normalized to -16 LUFS",
+ "clips": [
+  {
+   "file": "voice_bella_attack1.mp3",
+   "kind": "voice",
+   "speaker": "bella",
+   "voice": "Laura",
+   "text": "Paw swipe!",
+   "seconds": 1.04,
+   "flow_id": "HysvLDMFfCTtmJisFOKn"
+  },
+  {
+   "file": "voice_bella_attack2.mp3",
+   "kind": "voice",
+   "speaker": "bella",
+   "voice": "Laura",
+   "text": "Take that!",
+   "seconds": 0.89,
+   "flow_id": "41ZHMwn5iMxhOklVCt8u"
+  },
+  {
+   "file": "voice_bella_attack3.mp3",
+   "kind": "voice",
+   "speaker": "bella",
+   "voice": "Laura",
+   "text": "Crown headbutt!",
+   "seconds": 1.36,
+   "flow_id": "Cs2pqR41XFNBL723ScAT"
+  },
+  {
+   "file": "voice_bella_attack4.mp3",
+   "kind": "voice",
+   "speaker": "bella",
+   "voice": "Laura",
+   "text": "Not my cheese!",
+   "seconds": 1.49,
+   "flow_id": "y0mkWdgYcdVVbobvQCOV"
+  },
+  {
+   "file": "voice_bella_bark.mp3",
+   "kind": "voice",
+   "speaker": "bella",
+   "voice": "Laura",
+   "text": "Back off, kitty!",
+   "seconds": 1.1,
+   "flow_id": "a5mjHkytKOWfNfIapXma"
+  },
+  {
+   "file": "voice_bella_roll.mp3",
+   "kind": "voice",
+   "speaker": "bella",
+   "voice": "Laura",
+   "text": "Cheese ball, coming through!",
+   "seconds": 1.88,
+   "flow_id": "dSZGsH5IPbUdjkxsDfAz"
+  },
+  {
+   "file": "voice_bella_victory1.mp3",
+   "kind": "voice",
+   "speaker": "bella",
+   "voice": "Laura",
+   "text": "Cheeseville is safe!",
+   "seconds": 1.59,
+   "flow_id": "MUcGHYgmCMStvlS4YrQy"
+  },
+  {
+   "file": "voice_bella_victory2.mp3",
+   "kind": "voice",
+   "speaker": "bella",
+   "voice": "Laura",
+   "text": "We did it, Poms!",
+   "seconds": 1.59,
+   "flow_id": "Wg8XVcCTWhI19vMDI2G3"
+  },
+  {
+   "file": "voice_indy_now.mp3",
+   "kind": "voice",
+   "speaker": "indy",
+   "voice": "Charlie",
+   "text": "Now, Bella!",
+   "seconds": 1.1,
+   "flow_id": "H8s5Z0KSPYBdtT5TtYha"
+  },
+  {
+   "file": "voice_indy_line2.mp3",
+   "kind": "voice",
+   "speaker": "indy",
+   "voice": "Charlie",
+   "text": "Nice swipe, Bella!",
+   "seconds": 1.54,
+   "flow_id": "7BDyafUGnhnt9WzxbAkI"
+  },
+  {
+   "file": "voice_indy_line3.mp3",
+   "kind": "voice",
+   "speaker": "indy",
+   "voice": "Charlie",
+   "text": "They're after the Great Wheel!",
+   "seconds": 1.46,
+   "flow_id": "gDj3JaLPyK9kIIGp9naW"
+  },
+  {
+   "file": "voice_indy_line4.mp3",
+   "kind": "voice",
+   "speaker": "indy",
+   "voice": "Charlie",
+   "text": "Leave this one to me!",
+   "seconds": 1.23,
+   "flow_id": "zoLTeSWo2RxmsYqgEVw1"
+  },
+  {
+   "file": "voice_indy_line5.mp3",
+   "kind": "voice",
+   "speaker": "indy",
+   "voice": "Charlie",
+   "text": "The court's ready to turn!",
+   "seconds": 1.49,
+   "flow_id": "2hfnu9O2U7uyf7cT4Vbz"
+  },
+  {
+   "file": "voice_tommy_gate.mp3",
+   "kind": "voice",
+   "speaker": "tommy",
+   "voice": "Roger (Sir Tommy)",
+   "text": "Cats at the Gate!",
+   "seconds": 1.04,
+   "flow_id": "aS7g3RWj5K0sWlDpk5x3"
+  },
+  {
+   "file": "voice_tommy_main.mp3",
+   "kind": "voice",
+   "speaker": "tommy",
+   "voice": "Roger (Sir Tommy)",
+   "text": "Main Street, Bella!",
+   "seconds": 1.41,
+   "flow_id": "TijRFX55RZOkVpVr1eUi"
+  },
+  {
+   "file": "voice_tommy_alley.mp3",
+   "kind": "voice",
+   "speaker": "tommy",
+   "voice": "Roger (Sir Tommy)",
+   "text": "Cats in the side alley!",
+   "seconds": 1.41,
+   "flow_id": "9z5c6kc8aELHHveLaP0V"
+  },
+  {
+   "file": "voice_tommy_court.mp3",
+   "kind": "voice",
+   "speaker": "tommy",
+   "voice": "Roger (Sir Tommy)",
+   "text": "Two at the court, Bella!",
+   "seconds": 1.31,
+   "flow_id": "v9crGF2dfJiLf2OJBOEw"
+  },
+  {
+   "file": "voice_tommy_cellar.mp3",
+   "kind": "voice",
+   "speaker": "tommy",
+   "voice": "Roger (Sir Tommy)",
+   "text": "Cats at the cellar!",
+   "seconds": 1.2,
+   "flow_id": "ZoGJKJM5ti6qfY88IgW7"
+  },
+  {
+   "file": "voice_tommy_wheel.mp3",
+   "kind": "voice",
+   "speaker": "tommy",
+   "voice": "Roger (Sir Tommy)",
+   "text": "They have the Great Wheel, Bella!",
+   "seconds": 1.78,
+   "flow_id": "7zESgLEh25hdbKftqFjH"
+  },
+  {
+   "file": "voice_tommy_chonk.mp3",
+   "kind": "voice",
+   "speaker": "tommy",
+   "voice": "Roger (Sir Tommy)",
+   "text": "Big one coming through the gate!",
+   "seconds": 1.59,
+   "flow_id": "uwVk67Jsk2UT0gkmdoqD"
+  },
+  {
+   "file": "voice_bama_rescue1.mp3",
+   "kind": "voice",
+   "speaker": "bama",
+   "voice": "Sarah",
+   "text": "I've got you, little ones!",
+   "seconds": 1.72,
+   "flow_id": "DbtN6hBRL4yra1Zt4D1v"
+  },
+  {
+   "file": "voice_bama_rescue2.mp3",
+   "kind": "voice",
+   "speaker": "bama",
+   "voice": "Sarah",
+   "text": "Hold on, I'm coming!",
+   "seconds": 1.85,
+   "flow_id": "4JFgO4CvispEh0ZAhcUH"
+  },
+  {
+   "file": "voice_bama_rescue3.mp3",
+   "kind": "voice",
+   "speaker": "bama",
+   "voice": "Sarah",
+   "text": "Everyone's safe with me.",
+   "seconds": 1.67,
+   "flow_id": "B9B198MUC4XaXLlJp9hY"
+  },
+  {
+   "file": "voice_daisy_taunt1.mp3",
+   "kind": "voice",
+   "speaker": "daisy",
+   "voice": "Alexis (Queen Daisy)",
+   "text": "My cats will have your cheese by dawn!",
+   "seconds": 2.98,
+   "flow_id": "RmNt2kp62r2t0crqxE7m"
+  },
+  {
+   "file": "voice_daisy_taunt2.mp3",
+   "kind": "voice",
+   "speaker": "daisy",
+   "voice": "Alexis (Queen Daisy)",
+   "text": "Oh, Bella, you can't guard every street.",
+   "seconds": 3.29,
+   "flow_id": "7QCZno5wszreVTY8PgtU"
+  },
+  {
+   "file": "voice_daisy_reply1.mp3",
+   "kind": "voice",
+   "speaker": "daisy",
+   "voice": "Alexis (Queen Daisy)",
+   "text": "My scout has been round your little town.",
+   "seconds": 2.8,
+   "flow_id": "6u93oI7VyzbNMhANNWbg"
+  },
+  {
+   "file": "voice_daisy_reply2.mp3",
+   "kind": "voice",
+   "speaker": "daisy",
+   "voice": "Alexis (Queen Daisy)",
+   "text": "You think your nets can stop my army?",
+   "seconds": 2.64,
+   "flow_id": "X3waOohAY9BvGLZF9Gej"
+  },
+  {
+   "file": "voice_narrator_intro1.mp3",
+   "kind": "voice",
+   "speaker": "narrator",
+   "voice": "George",
+   "text": "Night falls on Cheeseville, and Queen Daisy's cats are coming for the cheese.",
+   "seconds": 4.88,
+   "flow_id": "GVVN6VJDhizlGXjKSvoZ"
+  },
+  {
+   "file": "voice_narrator_intro2.mp3",
+   "kind": "voice",
+   "speaker": "narrator",
+   "voice": "George",
+   "text": "The second night. Daisy remembers what you did.",
+   "seconds": 3.16,
+   "flow_id": "jmwAaiDhgXUAqZ16sdPk"
+  },
+  {
+   "file": "voice_narrator_dawn1.mp3",
+   "kind": "voice",
+   "speaker": "narrator",
+   "voice": "George",
+   "text": "Dawn comes to Cheeseville, and the Great Wheel is safe.",
+   "seconds": 3.87,
+   "flow_id": "IsMuj0rIHfoLRwhN1bRP"
+  },
+  {
+   "file": "voice_narrator_dawn2.mp3",
+   "kind": "voice",
+   "speaker": "narrator",
+   "voice": "George",
+   "text": "The Great Wheel was taken, but Bella is already planning how to win it back.",
+   "seconds": 4.65,
+   "flow_id": "6T933gKiB8t5daLh3kZU"
+  },
+  {
+   "file": "sfx_paw_whoosh.mp3",
+   "kind": "sfx",
+   "seconds": 0.39,
+   "flow_id": "PTinkIYe0rDRTtPhBYlk"
+  },
+  {
+   "file": "sfx_crown_clang.mp3",
+   "kind": "sfx",
+   "seconds": 0.73,
+   "flow_id": "PES1I0NmWRKWFkBAeRBf"
+  },
+  {
+   "file": "sfx_bark_boom.mp3",
+   "kind": "sfx",
+   "seconds": 0.63,
+   "flow_id": "OrZ2syP0g5z6lfOOWBWR"
+  },
+  {
+   "file": "sfx_net_snap.mp3",
+   "kind": "sfx",
+   "seconds": 0.55,
+   "flow_id": "GZz8DwmawS6yVBlywCLA"
+  },
+  {
+   "file": "sfx_cheese_splat.mp3",
+   "kind": "sfx",
+   "seconds": 0.37,
+   "flow_id": "HUtiExrW31YFmyY917fP"
+  },
+  {
+   "file": "sfx_gouda_boom.mp3",
+   "kind": "sfx",
+   "seconds": 0.91,
+   "flow_id": "bo64F55fmxc04TP2qKLo"
+  },
+  {
+   "file": "sfx_court_gears.mp3",
+   "kind": "sfx",
+   "seconds": 2.48,
+   "flow_id": "OPmIMIl0vTXtcYks2IWV"
+  },
+  {
+   "file": "sfx_cat_hiss.mp3",
+   "kind": "sfx",
+   "seconds": 0.65,
+   "flow_id": "HXuqJoQpSOuAd00ew1Lb"
+  },
+  {
+   "file": "sfx_cat_yowl.mp3",
+   "kind": "sfx",
+   "seconds": 0.89,
+   "flow_id": "IE7ZuxpeaMSR52gHHU8Y"
+  },
+  {
+   "file": "sfx_cat_caught.mp3",
+   "kind": "sfx",
+   "seconds": 0.81,
+   "flow_id": "3bfSGx5v9cGzu9icVkCn"
+  },
+  {
+   "file": "sfx_radar_ping.mp3",
+   "kind": "sfx",
+   "seconds": 0.39,
+   "flow_id": "ooo5b7akGlLygvBRzZfW"
+  },
+  {
+   "file": "sfx_pom_yips.mp3",
+   "kind": "sfx",
+   "seconds": 0.84,
+   "flow_id": "90y9Dbo5LX0YU690ngNJ"
+  },
+  {
+   "file": "sfx_dawn_bell.mp3",
+   "kind": "sfx",
+   "seconds": 3.03,
+   "flow_id": "7wwy0mCrV0ZOYZLTGcr8"
+  }
+ ]
+}
