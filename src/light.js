@@ -144,8 +144,8 @@ vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, 
   float nv = max(dot(n, v), .02), rough = max(.12, 1. - sm), warm = smoothstep(.12, .5, alb.r - alb.b);         // cheese stays warm when the stones go blue
   sky = mix(sky, 1., k * .6); airCloud = cloud(p.xz); key *= mix(.42 + .58 * airCloud, 1., max(k, .7 * airPool(p.xz) * step(.001, uStage.z))) * sky; ao *= sky;      // clouds cross the moon, but hardly over the fight
   vec3 cheese = mix(uCheese, uCheese2, k), dim = mix(uShade, uShade2, k), moon = mix(uMoon, uMoon2, k), cool = vec3(lum(moon)) * vec3(.9, 1., 1.15);
-  // Whole roofs are made of cheese. At night they keep their colour but step back a little, or they would be the brightest thing in the picture.
-  dim = mix(dim, mix(cheese * .2, dim, .2), warm); moon = mix(moon, mix(cheese * .56, cool, .24 * (1. - k)), warm);
+  // Whole roofs are made of cheese. At night they keep their colour but step back a little, or they would be the brightest thing in the picture. In the morning they may shine.
+  float roof = smoothstep(1.6, 3., p.y) * (1. - k); dim = mix(dim, mix(cheese * mix(.2, .26, k), dim, .2 * (1. - k)), warm); moon = mix(moon, mix(cheese * mix(mix(.6, .8, k), .48, roof), cool, .1 * (1. - k) + .14 * roof), warm);
   // Brown wood under a blue moon would go black. The eye knows it is wood, so it stays a little browner and lighter than it really would.
   float wood = smoothstep(.02, .1, alb.r - alb.b) * (1. - warm) * (1. - me) * (1. - k) * .75; dim = mix(dim, lum(dim) * vec3(2.4, 1.5, 1.), wood); moon = mix(moon, lum(moon) * vec3(2.05, 1.35, .92), wood);
   float nl = clamp((dot(n, l) + .25) / 1.1, 0., 1.), lit = lamp.w / (1. + .3 * lamp.w) * (1. - .8 * k), nk = max(dot(n, lamp.xyz) * .9 + .1, 0.);

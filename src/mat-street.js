@@ -34,7 +34,7 @@ vec4 cheeseAt(vec2 p, vec3 under, out vec3 n, out float edge, out float thin) {
   float a = textureLod(tGrain, p * .43, 0.).r, b = textureLod(tGrain, p.yx * .43 + .31, 0.).r, soft = textureLod(tGrain, p * .16 + .7, 0.).r; vec2 lump = vec2(a, b) - .5;
   vec2 cell = floor(p * 5.2), q = fract(p * 5.2) - .5; float own = fract(sin(dot(cell, vec2(12.99, 78.23))) * 4375.85), R = .1 + .2 * fract(own * 7.7), hole = step(.62, own) * smoothstep(.45, .8, up); q -= (vec2(fract(own * 31.7), fract(own * 57.3)) - .5) * .36; float l = length(q), in_ = hole * (1. - smoothstep(R * .72, R, l));
   thin = 1. - smoothstep(.05, .75, up); n = normalize(vec3(fall * (9.5 * (1. - up) * (1. - up) + 1.4) + lump * 1.5 * (.35 + .65 * up) + under.xz * mix(.6, .16, up) - q / max(R, .05) * in_ * .75, 1.).xzy);
-  vec3 c = mix(vec3(.29, .135, .034), vec3(.58, .355, .1), smoothstep(0., .6, up)) * (.84 + .32 * soft), m = mix(vec3(.3, .25, .19), vec3(.54, .49, .41), smoothstep(0., .6, up)) * (.88 + .22 * soft); float mozz = smoothstep(.3, .7, h.g / max(h.r, .01));
+  vec3 c = mix(vec3(.32, .18, .024), vec3(.64, .445, .07), smoothstep(0., .6, up)) * (.84 + .32 * soft), m = mix(vec3(.3, .25, .19), vec3(.54, .49, .41), smoothstep(0., .6, up)) * (.88 + .22 * soft); float mozz = smoothstep(.3, .7, h.g / max(h.r, .01));
   return vec4(mix(c, m, mozz) * (1. - .42 * in_ * (1. - .5 * mozz)), smoothstep(line - .025, line + .025, h.r));
 }
 `;
@@ -57,13 +57,13 @@ vec3 pathCellar(vec2 p) {
 }
 float stream(vec3 s, float wide) {
   float side = exp(-s.x * s.x / wide), run = fract((s.y + abs(s.x) * .85 - sFlow) / 4.2);
-  return side * s.z * (.3 + 1.5 * pow(run, 2.4) * (1. - smoothstep(.93, 1., run)));
+  return side * s.z * (mix(.12, .3, sMap) + mix(1.15, 1.5, sMap) * pow(run, 2.4) * (1. - smoothstep(.93, 1., run)));          // between two pulses the path is only a hint, except on the planning map
 }
 // core: 1 at the bottom of a joint. spill: how much of the light above it lands here, on the rims of the stones.
 vec3 seamLight(float core, float spill) {
   vec2 p = vWP.xz; float r = length(p), wide = mix(3.4, 1.5, sMap);
   float f = mix(stream(pathMain(p), wide), stream(pathCellar(p), wide), sWay);
-  float ring = sBlaze * (1. - smoothstep(6.3, 6.9, r)) * (.7 + .5 * sin(r * 3.2 - sFlow * 5.)), k = f * sGlow * mix(1.45, 1., sMap) + ring * 1.1;
+  float ring = sBlaze * (1. - smoothstep(6.3, 6.9, r)) * (.7 + .5 * sin(r * 3.2 - sFlow * 5.)), k = f * sGlow * mix(1.05, 1., sMap) + ring * 1.1;
   // Each time the court locks, a wave of gold runs outward through the joints.
   if (sForge.w > .003) { float d = r - sForge.z; k += sForge.w * (exp(-d * d * 1.7) * 2.6 + step(d, 0.) * exp(d * .75) * .8); }
   return (mix(vec3(1., .5, .085), vec3(1.25, .74, .2), core * min(1., k * .7)) * max(core, sMap * .85) + vec3(.62, .29, .06) * (spill * mix(.55, .8, sMap) + mix(.015, .05, sMap))) * k;
@@ -153,10 +153,10 @@ const CUT = court => `
   ${court ? 'seam = 1. - smoothstep(.02, .042, vLP.y); spill = (1. - smoothstep(.02, .075, vLP.y)) * .9;' : 'seam = 1. - smoothstep(.02, .055, lum(alb)); spill = 0.;'}
   if (me > .5) {                              // brass: drawn along its length, dark and green where nobody can polish it
     vec2 q = ${court ? 'vec2(atan(lp.x, lp.y) * max(length(lp), .3) * .5, length(lp) * 9.)' : 'lp * vec2(1.1, 7.)'}; float brush = texture2D(tGrain, q).b - .5, rub = smoothstep(.2, .62, g.r * .62 + slow.r * .5 - low * 1.1); lean = vec2(brush * .1 + (g.r - .5) * .22, (g.g - .5) * .1);
-    alb = mix(alb, vec3(lum(alb)) * vec3(1.46, 1.02, .5), .62) * mix(vec3(.42, .42, .4), vec3(.86), rub) * (1. + .35 * smoothstep(.05, .5, low) * (1. - smoothstep(.55, .8, low))) * (1. + .08 * brush); sm = mix(.4, sm - .06, rub) - .05 * brush; me *= mix(.6, 1., rub); ao *= 1. - .5 * low;
+    alb = mix(alb, vec3(lum(alb)) * vec3(1.6, .98, .32), .74) * mix(vec3(.42, .42, .4), vec3(.86), rub) * (1. + .35 * smoothstep(.05, .5, low) * (1. - smoothstep(.55, .8, low))) * (1. + .08 * brush); sm = mix(.4, sm - .06, rub) - .05 * brush; me *= mix(.6, 1., rub); ao *= 1. - .5 * low;
   } else if (seam < .5 && alb.r < alb.b) {     // stone
     vec3 f = faceOf(lp, own, foot); lean = f.xy * .2 + (vec2(own, fract(own * 5.3)) - .5) * .08; alb = mix(vec3(.168, .151, .238), alb, .3) * (.74 + .22 * f.z + .5 * slow.r) * mix(vec3(1.04, .985, .97), vec3(.96, 1.01, 1.03), fract(own * 9.13)) * (1. + .1 * smoothstep(.02, .3, low) * (1. - smoothstep(.35, .75, low)));
-    ao *= 1. - .34 * low; float soil = smoothstep(.05, .5, low * .8 + ${court ? '0.' : 'land.g * .75'} + (g.r - .5) * .5 - f.z * .5) * ${court ? '.45' : '.8'}; alb = mix(alb, JOINT, soil * .7); damp = smoothstep(.36, .76, slow.a * .8 + slow.r * .3) * (1. - soil); sm = mix(.3 + .06 * f.z, .54, damp); alb *= 1. - .24 * damp;
+    ao *= 1. - .26 * low; float soil = smoothstep(.05, .5, low * .8 + ${court ? '0.' : 'land.g * .75'} + (g.r - .5) * .5 - f.z * .5) * ${court ? '.45' : '.8'}; alb = mix(alb, JOINT, soil * .7); damp = smoothstep(.36, .76, slow.a * .8 + slow.r * .3) * (1. - soil); sm = mix(.3 + .06 * f.z, .54, damp); alb *= 1. - .24 * damp;
   }${court ? ' else if (me < .5 && lum(alb) < .06) alb = mix(alb, JOINT * (.8 + .4 * g.r), .8);' : ''}
   // The rims of the stones are modelled round, and lit as steeply as that they would draw a bright and a dark line round each of them. So stone is lit as if it were flatter.
   n = me > .5 || vWN.y < .35 ? vWN : normalize(mix(vWN, vec3(0., 1., 0.), .55)); ${court ? 'if (vWN.y > .35) { float c0 = cos(uTurn), s0 = sin(uTurn); lean = vec2(lean.x * c0 + lean.y * s0, -lean.x * s0 + lean.y * c0); } else lean *= .3;' : ''} n = normalize(n + vec3(lean.x, 0., lean.y) * calm);`;

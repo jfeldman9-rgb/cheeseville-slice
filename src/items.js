@@ -12,7 +12,7 @@ const { PI, sin, cos, min, max, round } = Math, W = 0xffffff, BLACK = 0x1d0c28, 
 const of = (...l) => l.map(c => new T.Color(c)), AGES = of(0xffc02e, 0xf78f1c, 0xd8600f), TINTS = { own: of(W, W), cheese: of(W, 0x6f6788), pale: of(0xefa52c, 0x7d7596), hole: of(0xa84c0c, 0x4f4766), cord: of(W, 0x77748a) };      // ready, gone off
 // A net is paler and quieter than any other trap: fresh mozzarella, then straw, then smoked. It is only bright for the moment between a cat stepping on it and the net going off.
 // The first is nearly grey, because light.js takes anything browner for wood and keeps it brown under the moon.
-const CORDS = of(0x858079, 0x857a68, 0x7f6b50), LIVE = new T.Color(1.5, 1.3, 0.95), SLACK = CORDS.map(c => c.clone().multiplyScalar(0.7)), NET = 1.6, MESH = NET / 3;
+const CORDS = of(0x7c776d, 0x7e735f, 0x776448), LIVE = new T.Color(0.62, 0.56, 0.44), SLACK = CORDS.map(c => c.clone().multiplyScalar(0.7)), NET = 1.6, MESH = NET / 3;
 
 // Builds one kind of trap, w metres wide. to(part, tint) is the Builder to use: tint is one of TINTS, and `own` keeps the colours it is given.
 // A shape whose paint is not shaded (low and high at 1) has its tint exactly as it is written above.
@@ -30,7 +30,8 @@ function build(type, w, to) {
   if (type === 'net') {                // a net of mozzarella cord, slung just over the cobbles between four slim poles
     // Whoever fights here stands right on it, so it is thin and quiet and lets the street show through. It is its own part: it whips away when the net goes off, then grows back
     // until the net is ready again. Seven cords each way, flat in the middle and rising to the poles: fx.js (`wet`) lets light slide along them and counts on them lying just so.
-    const web = kit('web', 'cord').of('plain', W), n = Kit.rich ? 22 : 13, lie = (x, z) => [x, 0.09 + 0.42 * (Math.abs(x * z) / (NET * NET)) ** 3, z];
+    // That light is nearly white and lies 14 cm up, a thumb's width to one side, so the cords lie right over it and cover most of it. What is left is a gleam along their sides, not a glowing grid.
+    const web = kit('web', 'cord').of('plain', W), n = Kit.rich ? 22 : 13, lie = (x, z) => [x + 0.014, 0.15 + 0.42 * (Math.abs(x * z) / (NET * NET)) ** 3, z - 0.018];
     for (let i = -3; i <= 3; i++) for (const turned of [0, 1]) cord(web, Array.from({ length: n + 1 }, (_, j) => { const u = -NET + 2 * NET * j / n; return turned ? lie(u, i * MESH) : lie(i * MESH, u); }), Math.abs(i) === 3 ? 0.03 : 0.022, i + turned * 7);
     for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const [x, y, z] = lie(i * MESH, j * MESH); web.turn(x, y - 0.012, z, [[0.05, 0], [0, 0.044]], 5, { low: 0.92, high: 1.2, hard: -1, from: i + j }); }
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {

@@ -1,7 +1,7 @@
 // People and cats: fur, cloth, gold, eyes and helmets, shaped by the moon on one side and lanterns on the other.
 // They are lit apart from the town, a little kinder, so they always read against the street. Three things do that, for dark and for light fighters alike:
 //   value   the street keeps to the middle of the scale. Bella and Indy stay well below it, Poms and cats well above, and lanterns tint them but never burn them out
-//   edge    a hard cold line from the moon along whatever faces up or back, and a dark one along whatever faces down, so that every outline is closed
+//   edge    whatever the ground under him is not. On moonlit stone a dark line closes the outline, in the shade a cold bright one does. A pale rim on pale stone would be neither
 //   ground  everybody gets darker toward the feet, where the shade of shadows.js takes over
 //
 // One shader for the sculpted characters and for finished models. A sculpted one says what each corner is made of in `look`; a model brings maps
@@ -77,10 +77,14 @@ const BODY = `
   float away = 1. - nv; c += soft_ * away * away * away * (alb * 1.5 + .02) * (sky * up + moon * sh) * shut;
   vec3 glint = f0 * uShine * shine(max(dot(n, h), 0.), max(dot(l, h), 0.), rough) * max(nl, 0.) * sh * 1.5 + f0 * lampc * shine(max(dot(n, hl), 0.), max(dot(lamp.xyz, hl), 0.), rough) * max(nk, 0.) * lit * 2.8;
   if (sm > .5) glint += mirror(reflect(-v, n), rough, .35 + .65 * min(1., lit)) * bend(f0, nv, sm) * mix(.3, 1., shut) * 1.35 * (1. - soft_);
-  // The edge decides whether somebody reads. Dark heroes get a bright, hard line from the moon all the way round, strongest on top, and go darker just inside it. Light fighters get the
-  // same line on top, thinner, and a dark one underneath, so that a Pom ends clearly in front of a lit wall and a cat in front of another cat.
-  float edge = smoothstep(mix(.6, .52, uHero), mix(.74, .67, uHero), away) * (.4 + .6 * open_) * mix(.3, 1., ao), side = smoothstep(-.15, .5, dot(n, normalize(vec3(l.x * .9, .55, -.6)))) * smoothstep(-.6, .1, n.y), flame = smoothstep(.05, .7, nk) * lit, pale = 1. - smoothstep(.12, .6, uHero), rim_ = edge * mix(side, 1., .3 * uHero);
-  c *= 1. - mix(.7, .62, 1. - pale) * smoothstep(mix(.42, .5, pale), mix(.8, .86, pale), away) * (1. - side) * (1. - .5 * min(1., flame)) * mix(soft_, 1., pale);
+  // The edge decides whether somebody reads, and what he stands on decides which edge that is. on_: 1 on bright stone, 0 in the shade. On bright stone everybody is closed by a dark line, and the moon
+  // only touches what faces it. In the shade the line turns bright, for dark heroes all the way round, and their black fur holds a little more of the sky, so that they are lighter than the ground there.
+  float on_ = smoothstep(.55, 1.1, lum(uShade + uMoon * townShadow()) * open_ * stage(vWP.xz) + 1.6 * lit) * (1. - k);
+  float edge = smoothstep(mix(.6, .52, uHero), mix(.74, .67, uHero), away) * mix(.4 + .6 * open_, 1., (1. - on_) * uHero) * mix(.3, 1., ao), side = smoothstep(-.15, .5, dot(n, normalize(vec3(l.x * .9, .55, -.6)))) * smoothstep(-.6, .1, n.y), flame = smoothstep(.05, .7, nk) * lit, pale = 1. - smoothstep(.12, .6, uHero), rim_ = mix(edge * mix(side, 1., .85 * uHero), side * mix(.5 * smoothstep(.3, .46, away) * (1. - smoothstep(.5, .64, away)), edge, pale), on_);
+  c += sky * vec3(.98, .84, 1.08) * (.11 * uHero * fur * (1. - on_) * (1. - pale) * mix(.6, 1., up) * mix(.6, 1., ao));
+  c *= 1. - mix(mix(.4, .86, on_), mix(.3, .84, on_), pale) * smoothstep(mix(.42, .5, pale), mix(.8, .86, pale), away) * (1. - side * (1. - .75 * on_)) * (1. - .5 * min(1., flame)) * mix(soft_, 1., pale);
+  // Black fur in full moonlight comes out the very colour of moonlit stone, feather by feather. So on bright ground it keeps less of the moon.
+  c *= 1. - vec3(.5, .47, .42) * (fur * (1. - pale) * on_);
   c += (alb * .8 + .05) * pale * soft_ * smoothstep(.4, .78, away) * (sky * .75 + moon * .55) * mix(.45, 1., ao) * side;
   c += mix(uRim, vec3(.7, .86, 1.), .62) * rim_ * uRimK * mix(1.5, 3.6, uHero) * mix(.7, 1., both) * (1. - .6 * k);
   c += lampc * edge * flame * mix(.5, .9, uHero);
