@@ -61,8 +61,9 @@ export class World {
       const goal = block ? f.least || 0.16 : 1;
       if (f.o === goal) continue;
       f.o += (goal - f.o) * min(1, dt * 9); if (Math.abs(f.o - goal) < 0.02) f.o = goal;
-      for (const m of f.mats) { const t = f.o < 1; if (m.transparent !== t) { m.transparent = t; m.depthWrite = !t; m.needsUpdate = true; } m.opacity = f.o; }
-      // While it is see-through it is drawn on its own, and left out of the draw it shares with others.
+      // While it is see-through it is drawn on its own, and left out of the draw it shares with others. Its own material is used for nothing else, so it
+      // stays see-through from the first time on, and three.js never has to look for another shader.
+      for (const m of f.mats) { if (!m.transparent) { m.transparent = true; m.depthWrite = false; m.needsUpdate = true; } m.opacity = f.o; }
       if (f.ghost.visible !== f.o < 1) { f.ghost.visible = f.o < 1; if (f.piece !== undefined) this.town.still.show(f.piece, f.o === 1); }
       if (f.edges) f.edges.visible = f.o < 0.7;
     }

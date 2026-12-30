@@ -186,7 +186,8 @@ test('a house in front of Bella turns see-through on its own and comes back', ()
   for (let i = 0; i < 60; i++) W.fadeFor(cam, 9, 5, 1 / 60, true);
   assert.equal(W.fade.filter(f => f.ghost.visible).length, W.fade.filter(f => f.o < 1).length); assert.equal(house.o, 0.16); assert.ok(house.ghost.visible && house.mats[0] === house.ghost.material && house.mats[0].transparent && !house.mats[0].depthWrite && house.mats[0].opacity === 0.16); assert.ok(house.edges.visible); assert.notDeepEqual([...ix.array], whole);
   for (let i = 0; i < 90; i++) W.fadeFor(cam, 9, 5, 1 / 60, false);
-  assert.ok(W.fade.every(f => f.o === 1 && !f.ghost.visible && !f.edges?.visible && !f.mats[0].transparent)); assert.deepEqual([...ix.array], whole);
+  assert.ok(W.fade.every(f => f.o === 1 && !f.ghost.visible && !f.edges?.visible)); assert.deepEqual([...ix.array], whole);
+  const was = house.mats[0].version; for (let i = 0; i < 60; i++) W.fadeFor(cam, 9, 5, 1 / 60, true); assert.ok(house.ghost.visible); assert.equal(house.mats[0].version, was, 'no other shader is needed the second time');
 });
 
 test('sky and mountains are only drawn when the camera looks up at them', () => {
