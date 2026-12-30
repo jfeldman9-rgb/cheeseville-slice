@@ -96,13 +96,15 @@ function mane(b, rows, o) {
 function eye(b, s, { iris, r = 0.1, gap = 0.155, y = 0.255, z = 0.302, white = 0xfff4e6, crowd = false, made = 'eye', turn = 20, squint = 0 }) {
   const a = s * turn * DEG, out = [sin(a), 0.04, cos(a)], side = [cos(a), 0, -sin(a)], up = [0, 1, 0], mid = [s * gap, y, z], glow = lin(iris), deep = mix3(glow, lin(0x7a2c06), 0.45), light = mix3(glow, [1, 0.93, 0.62], 0.4), ink = lin(0x120b1c), pale = lin(white);
   const at = (q, w, h) => { const k = r * q * 1.05; let v = h * k * 1.12; if (squint && v > 0) v *= 1 - squint * (0.55 - 0.45 * s * w * -1); return add(add(add(mid, side, w * k), up, v), out, r * 0.62 * Math.sqrt(max(0, 1 - q * q * 0.94))); };
-  const rows = crowd ? [0, 0.46, 0.54, 0.84, 0.9, 1.12] : [0, 0.44, 0.49, 0.78, 0.84, 1, 1.13]; b.fine = true;
-  b.join(skin(crowd ? 9 : 14, rows, (u, v) => at(min(1, v), sin(u * TAU), cos(u * TAU)).map((c, k) => v > 1 ? c - out[k] * r * 0.32 + (k === 1 ? 0.004 : 0) + (add(at(1, sin(u * TAU), cos(u * TAU)), mid, -1)[k]) * 0.12 : c), (p, n, u, v) => {
-    const h = cos(u * TAU); if (v < 0.47) return [ink, 1, made === 'ember' ? 'eye' : made]; if (v < 0.81) return [mix3(h > 0 ? glow : light, deep, clamp(h * 0.8) + (v > 0.6 ? 0 : 0.25)), 1, made]; if (v < 0.87) return [ink, 1, 'eye']; return v > 1 ? [ink, 0.6, 'hide'] : [pale, h > 0.5 ? 0.62 : 1, 'eye'];
+  // A wide dark pupil, the iris glowing below it, white only in the corners, and a dark lid all round that is heaviest on top.
+  const rows = crowd ? [0, 0.56, 0.62, 0.9, 1.1] : [0, 0.55, 0.6, 0.76, 0.9, 1, 1.12]; b.fine = true;
+  b.join(skin(crowd ? 10 : 16, rows, (u, v) => at(min(1, v), sin(u * TAU), cos(u * TAU)).map((c, k) => v > 1 ? c - out[k] * r * 0.3 + (add(at(1, sin(u * TAU), cos(u * TAU)), mid, -1)[k]) * 0.1 : c), (p, n, u, v) => {
+    const h = cos(u * TAU), w = abs(sin(u * TAU)); if (v < 0.58) return [ink, 1, made === 'ember' ? 'eye' : made]; if (v > 1) return [ink, 0.55, 'hide']; if (v > 0.95) return [ink, 0.8, 'eye'];
+    const g = mix3(light, deep, clamp(0.45 + h * 0.75)); return v < 0.8 ? [mix3(g, ink, v < 0.61 ? 0.3 : 0), 1, made] : [mix3(mix3(g, ink, 0.25), pale, soft(0.72, 0.9, w) * soft(0.75, 0.2, h)), h > 0.3 ? 0.6 : 1, 'eye'];
   }, { flip: true }));
   // The light in her eye. Two for heroes.
   const spark = (w, h, k) => b.join(skin(5, 1, (u, v) => add(add(add(mid, side, w * r + sin(u * TAU) * k * r * v), up, h * r + cos(u * TAU) * k * r * v), out, r * 0.69), plain(0xffffff), { made: 'glint', flip: true }));
-  spark(0.24, 0.42, 0.27); if (!crowd) spark(-0.22, -0.2, 0.13); b.fine = false;
+  spark(-s * 0.2, 0.36, 0.25); if (!crowd) spark(s * 0.2, -0.16, 0.12); b.fine = false;
 }
 // A pointed ear: a shell of fur with a hollow of paler skin in front.
 function ear(b, s, { x, y = 0.45, wide, tall, tilt, inner, fur, tip, edge = null, steps = 7, rows = 4, z = -0.03, cup = 0.5 }) {
