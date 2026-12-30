@@ -329,16 +329,44 @@ function collar(b, { color, wide = 1, y = 0.6, clasp = true, crowd, trim = GOLD,
   if (!crowd) b.join(turned(n, [[0.19, y - 0.008], [0.199, y - 0.018], [0.182, y - 0.032]].map(([r, h]) => [r * wide, h]), plain(trim), { made: 'gold', deep: 0.94 }));
   if (clasp) { const z = 0.186 * wide; b.join(egg(12, 4, [0, y - 0.045, z + 0.012], [0.062, 0.062, 0.022], plain(trim), { made: 'gold' })); b.join(skin(8, 1, (u, v) => { const k = round(u * 8) % 2 ? 0.013 : 0.045; return [sin(u * TAU) * k * v, y - 0.045 + cos(u * TAU) * k * v, z + 0.037 - v * 0.004]; }, plain(0xfff6d8), { made: 'glint', flip: true })); } b.fine = false;
 }
-// A tail that follows a path. A fluffy one is fat in the middle, with locks lying along it that stand out toward its tip.
-function tail(b, { path, wide, fur, tip, steps = 7, rows = 8, bands = null, fluff = 0, long = 0.15, shine = 0 }) {
-  const done = loosen(b), p = along(path), F = lin(fur), K = lin(tip), B = bands && lin(bands), fat = t => wide * (fluff ? 0.42 + 0.72 * sin(PI * t ** 0.85) : 1 - 0.18 * t) * Math.sqrt(clamp(1 - t ** 6)) + 0.002;
-  b.join(tube(steps, rows, p, fat, (q, n, u, t) => [B && round(t * rows) % 2 ? B : mix3(F, K, soft(0.6, 1, t)), mix(0.5, 1, soft(0, 0.35, t))]));
-  for (let i = 0; i < fluff; i++) {
-    const t = 0.18 + 0.74 * i / (fluff - 1), c = p(t), d = unit(add(p(min(1, t + 0.05)), p(max(0, t - 0.05)), -1)), a = i * 2.4 + 0.6, s = unit(cross([0, 0, 1], d)), m = cross(d, s), out = add(s.map(v => v * cos(a)), m, sin(a));
-    b.join(lock(add(c, out, fat(t) * 0.8), add(d, out, 0.28 + 0.2 * t), out, long * (0.85 + 0.4 * dice(i + 7)), wide * 1.15, { root: mix3(F, K, t * 0.35), tip: K, curl: 0.22, late: 1.3, crest: shine ? 0.6 : 0.3, shine }));
+// The brush, including its tip, is one continuous skin on three links.
+// Broad curls follow the spine on both sides. Each turns out at the end.
+function tail(b, { path, wide, fur, tip, steps = 7, rows = 8, bands = null, curls = 0, shine = 0, brush = false }) {
+  const done = loosen(b), p = along(path), F = lin(fur), K = lin(tip), B = bands && lin(bands);
+  function fat(v) {
+    const r = brush ? 0.61 + 0.51 * soft(0.46, 0.81, v) : curls ? 0.37 + 0.72 * sin(PI * v ** 0.98) : 1 - 0.17 * v;
+    return wide * r * Math.sqrt(clamp(1 - v ** (curls ? 5 : 10)));
   }
-  const near = (...c) => { let best = 0, d = 1e9; for (let i = 0; i <= 24; i++) { const l = hypot(...add(c, p(i / 24), -1)); if (l < d) { d = l; best = i / 24; } } return best; };
-  done({ kind: 'tail', own: true, at: [0, 0.34, 0.68, 1].map(p).map((q, i) => i ? q : [0, 0, 0]) }, (...c) => { const t = near(...c); return t > 0.72 ? 2 : t > 0.38 ? 1 : 0; });
+  b.join(tube(steps, rows, p, fat, (q, n, u, t) => {
+    const crest = 0.5 + 0.5 * sin(TAU * u), pale = soft(B ? 0.73 : 0.43, 1, t);
+    const c = B && round(t * rows) % 2 ? B : mix3(F, K, pale * (0.64 + 0.36 * crest));
+    return [c, mix(0.48, 1, soft(0, 0.34, t)), 'fur', shine * pale * 0.46, crest];
+  }));
+  for (let i = 0; i < curls; i++) {
+    const t = 0.16 + 0.5 * i / (curls - 1), a = 2.4 * i + 0.3;
+    b.join(skin(5, [0, 0.44, 0.74, 1], (u, v) => {
+      const k = t + 0.286 * v, d = unit(add(p(k + 0.01), p(k - 0.01), -1));
+      const s = unit(cross([0, 0, 1], d)), m = cross(d, s), angle = a + 0.5 * v;
+      const out = add(s.map(r => r * cos(angle)), m, sin(angle));
+      const w = wide * (1 - v ** 2) * (0.37 + 0.22 * sin(v * PI));
+      const height = fat(k) * 0.7 + wide * (0.74 * v ** 2 + 0.21 * sin(v * PI));
+      return add(add(p(k), out, height + w * cos(u * TAU)), cross(d, out), w * sin(u * TAU) * 1.36);
+    }, (q, n, u, v) => {
+      const ridge = 0.5 + 0.5 * cos(u * TAU);
+      return [mix3(F, K, (0.16 * t + 0.83 * v * v) * (0.5 + 0.5 * ridge)), 0.61 + 0.39 * v,
+        'fur', shine * v * v * ridge, ridge];
+    }));
+  }
+  // Pick the closest sample of the axis, including around the bend.
+  const line = Array.from({ length: 25 }, (_, i) => p(i / 24));
+  done({ kind: 'tail', own: true, at: [[0, 0, 0], p(0.34), p(0.68), p(1)] }, (x, y, z) => {
+    let best = 0, closest = Infinity;
+    for (let i = 0; i < line.length; i++) {
+      const q = line[i], d = (x - q[0]) ** 2 + (y - q[1]) ** 2 + (z - q[2]) ** 2;
+      if (d < closest) { closest = d; best = i; }
+    }
+    return best > 17 ? 2 : best > 9 ? 1 : 0;
+  });
 }
 
 // ---------- what they wear ----------
@@ -454,7 +482,8 @@ function bella() {
   bow(h, [-0.275, 0.53, 0.09], 0xf01f49, 1.05);
   plaster(h);
   for (const [k, s] of [['armL', 1], ['armR', -1]]) limb(p[k], { fur: FUR, paw: GREY, s }); for (const k of ['legL', 'legR']) leg(p[k], { fur: FUR, paw: GREY });
-  tail(p.tail, { path: [[-0.02, -0.03, -0.02], [-0.19, -0.02, -0.15], [-0.34, 0.1, -0.17], [-0.37, 0.29, -0.11], [-0.27, 0.43, -0.05]], wide: 0.125, fur: FUR, tip: 0x8c80ba, fluff: 13, long: 0.2, steps: 8, rows: 8, shine: 0.7 });
+  tail(p.tail, { path: [[-0.02, -0.03, -0.02], [-0.204, -0.04, -0.185], [-0.387, 0.055, -0.209],
+    [-0.439, 0.265, -0.153], [-0.287, 0.422, -0.097]], wide: 0.116, fur: FUR, tip: 0x8c80ba, curls: 7, steps: 8, rows: 10, shine: 0.64 });
   cape(p.cape, { color: RED, lining: 0x5a0a1e, wide: 0.49, long: 0.53, steps: 28, rows: 5, deep: 0.042, velvet: 1, stitch: { v: 0.8, rise: 0.024 }, sign: { shape: CROWN, k: 0.108, v: 0.535, side: 13 } }); return p;
 }
 function indy() {
@@ -475,7 +504,9 @@ function indy() {
   muzzle(h, { fur: 0x76698a });
   for (const [k, s] of [['armL', 1], ['armR', -1]]) limb(p[k], { fur: FUR, paw: GREY, s, trim: GOLD }); for (const k of ['legL', 'legR']) leg(p[k], { fur: FUR, paw: GREY });
   pauldron(p.armL, 1, { shell: 0x19b9b4, k: 1.06, crowd: false }); pauldron(p.armR, -1, { shell: 0x19b9b4, k: 0.86, crowd: false });
-  tail(p.tail, { path: [[0, -0.04, 0], [0.18, -0.07, -0.14], [0.36, 0.03, -0.18], [0.42, 0.22, -0.13], [0.36, 0.42, -0.08]], wide: 0.055, fur: FUR, tip: TIP, rows: 8, steps: 6 }); p.tail.join(tuft([0.365, 0.4, -0.08], [-0.35, 1, 0.1], [-1, 0, 0], 0.17, 0.15, { root: 0x4a4362, tip: TIP, steps: 6, rows: 4, shine: 0.45 }));
+  tail(p.tail, { path: [[0, -0.04, 0], [0.192, -0.074, -0.154], [0.38, 0.025, -0.185],
+    [0.446, 0.213, -0.165], [0.399, 0.387, -0.133], [0.259, 0.544, -0.108]],
+    wide: 0.079, fur: FUR, tip: 0x9681b8, brush: true, shine: 0.72, rows: 12, steps: 6 });
   cape(p.cape, { color: TEAL, lining: 0x06343d, wide: 0.46, long: 0.53, steps: 28, deep: 0.042, velvet: 0.8, stitch: { v: 0.81, rise: 0.022 }, sign: { shape: WEDGE, k: 0.105, v: 0.55, side: -5 } });
   // Extra Sharp, the cheddar sword: a broad tapering blade with a bevel down the middle and holes in it, a gold guard and a ruby in the pommel. It turns in her paw.
   const a = p.armR, done = loosen(a), Y = lin(0xff9f1a), Z = lin(0xffe27a), X = -0.012, H = -0.238;
@@ -501,7 +532,8 @@ function pom() {
   muzzle(h, { fur: CREAM, crowd: true }); helmet(h, { shell: 0x7fd6ee, band: 0x2b2356, gem: 0x7a3cff, plume: 0xff3a35, crowd: true });
   for (const [k, s] of [['armL', 1], ['armR', -1]]) { limb(p[k], { fur: FUR, paw: 0xffcf8a, sleeve: TEAL, s, crowd: true, big: 1.08 }); pauldron(p[k], s, { shell: 0x7fd6ee, k: 1.05 }); } for (const k of ['legL', 'legR']) leg(p[k], { fur: FUR, paw: 0xffcf8a, crowd: true });
   // A great plume of a tail that curls up over his back.
-  tail(p.tail, { path: [[0, -0.02, 0], [0.2, 0.0, -0.17], [0.36, 0.17, -0.2], [0.36, 0.42, -0.12], [0.2, 0.52, -0.06]], wide: 0.17, fur: 0xf7a548, tip: CREAM, fluff: 11, long: 0.25, steps: 6, rows: 7 });
+  tail(p.tail, { path: [[0, -0.02, 0], [0.231, -0.032, -0.195], [0.42, 0.122, -0.247],
+    [0.401, 0.358, -0.182], [0.213, 0.491, -0.147]], wide: 0.147, fur: 0xf7a548, tip: CREAM, curls: 6, steps: 6, rows: 9 });
   cape(p.cape, { color: 0x44bce6, lining: 0x0f4a60, wide: 0.46, long: 0.49, steps: 18, rows: 3, folds: 6, velvet: 0.5, stitch: { v: 0.82, gems: false }, sign: { shape: STAR, k: 0.12, v: 0.58, side: -14, color: 0xfff1c4 } });
   // His lantern, on a short pole. It swings in his paw.
   const a = p.armL, done = loosen(a), x = 0.012, y = -0.25, z = 0.08; a.join(tube(5, 1, t => [x, y - 0.02 + t * 0.02, z - 0.1 + t * 0.4], () => 0.018, plain(0x7a4a26), { made: 'hide' })); a.fine = true; const L = z + 0.3;

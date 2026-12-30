@@ -52,6 +52,19 @@ test('the nose stands clear of the smile and the whisker pads meet under it', ()
   }
 });
 
+test('the tip of every wagging tail follows its last joint', () => {
+  for (const name of cast) {
+    const { tail } = createCharacter(name), p = tail.attributes.position;
+    const { of, joints } = tail.userData.loose;
+    let top = -Infinity;
+    for (let i = 0; i < p.count; i++) top = Math.max(top, p.getY(i));
+    assert.equal(of.length, p.count, name);
+    for (let i = 0; i < p.count; i++) {
+      if (p.getY(i) > top - 0.09) assert.equal(of[i], joints, name);
+    }
+  }
+});
+
 test('expressions follow the pose and the game clock, preserving tint and hit flashes', async () => {
   const { Troupe, poseOf } = await import('../src/actors.js'), { LIGHT } = await import('../src/light.js');
   const bella = new Troupe(new T.Scene(), 'bella'), was = LIGHT.uTime.value;
