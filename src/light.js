@@ -21,6 +21,7 @@ export const LIGHT = {
   uShade: col(0), uMoon: col(0), uCheese: col(0), uFig: col(0), uFigMoon: col(0),              // tonight
   uShade2: col(0), uMoon2: col(0), uCheese2: col(0), uFig2: col(0), uFigMoon2: col(0),         // the morning, which arrives from the north
   uLamp: col(0), uWindow: col(0), uLampK: num(0), uRimK: num(0), uFront: num(-99), uDay: num(0), uTime: num(0),
+  uImpact: { value: new T.Vector4(0, 0, 0, 0) }, uImpactColor: col(0),                         // strongest recent contact, in world space
   tSplat: { value: null }, uLick: num(0),
   uStage: { value: new T.Vector3() },                                                         // the bright spot round Bella: x, z, how much brighter than the rest of the town
   uMoonDir: { value: new T.Vector3(0.4, 0.85, 0.2) }, uShine: col(0), uSkyUp: col(0),           // where the moon stands, the colour of its highlights, and of the sky in a mirror
@@ -29,7 +30,27 @@ export const LIGHT = {
   uHaze: col(0), uMist: col(0), uThick: num(0),                                                 // the air: what far things fade into, what lies low by moonlight, and how much of it. backdrop.js sets them
 };
 for (const [a, k] of [['uShade2', 'shade'], ['uMoon2', 'moon'], ['uCheese2', 'cheese'], ['uFig2', 'fig'], ['uFigMoon2', 'figMoon']]) LIGHT[a].value.setRGB(...LIGHTS.dawn[k]);
-export function refreshGlow(levels, moving) { glowMap.fill(levels, moving); glowTex.needsUpdate = true; }
+// The guard troupe supplies its lamp positions as it poses the paws, before
+// props.js asks for the next light map. The little pools use the same cells
+// as the street lanterns and leave the caller's combat light list alone.
+const wicks = [], sources = [];
+let burning = 0;
+export function beginLanterns() { burning = 0; }
+export function carryLantern(p, size) {
+  if (size < 0.1 || p.y > 2.4) return;
+  const light = wicks[burning++] ||= {};
+  const high = Math.min(1, Math.max(0, p.y / 2.4));
+  light.x = p.x; light.z = p.z;
+  light.r = size * (1.23 + 0.44 * high);
+  light.k = Math.min(1, size) * 0.54 * (1 - high * high);
+}
+export function refreshGlow(levels, moving) {
+  sources.length = 0;
+  for (const flash of moving) sources.push(flash);
+  if (LIGHT.uStage.value.z > 0) for (let i = 0; i < burning; i++) sources.push(wicks[i]);
+  glowMap.fill(levels, sources);
+  glowTex.needsUpdate = true;
+}
 
 // ---------- shader core ----------
 const VERTEX = (pars, tint) => `
@@ -71,6 +92,7 @@ varying vec3 vWP, vWN, vLP; varying vec4 vLook;
 #include <color_pars_fragment>
 #include <fog_pars_fragment>
 uniform sampler2D tGlow, tGrain, tStone, tOpen, tMirror; uniform vec4 uBox; uniform float uLampK, uRimK, uFront, uDay, uTime, uWet; uniform vec3 uStage;
+uniform vec4 uImpact; uniform vec3 uImpactColor;
 uniform vec3 uShade, uMoon, uCheese, uFig, uFigMoon, uShade2, uMoon2, uCheese2, uFig2, uFigMoon2, uLamp, uWindow, uMoonDir, uShine, uSkyUp, uHaze, uMist; uniform float uThick;
 float lum(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
 // Morning comes over the mountains: rooftops first, then down the street from the gate, while the whole town slowly pales.
@@ -92,11 +114,12 @@ float cloud(vec2 p) { vec2 q = p * .13 + vec2(uTime * .031, uTime * .017); retur
     return .25 * (texture(map, p + vec3(vec2(-.8, -.35) * e, 0.)) + texture(map, p + vec3(vec2(.35, -.8) * e, 0.)) + texture(map, p + vec3(vec2(.8, .35) * e, 0.)) + texture(map, p + vec3(vec2(-.35, .8) * e, 0.)));
   }
   float townShadow() { return tent(directionalShadowMap[0], vDirectionalShadowCoord[0], directionalLightShadows[0]); }
-  float moonlight() { return min(townShadow(), tent(directionalShadowMap[1], vDirectionalShadowCoord[1], directionalLightShadows[1])); }
+  float castShadow() { return tent(directionalShadowMap[1], vDirectionalShadowCoord[1], directionalLightShadows[1]); }
 #else
   float townShadow() { return 1.; }
-  float moonlight() { return 1.; }
+  float castShadow() { return 1.; }
 #endif
+float moonlight() { return min(townShadow(), castShadow()); }
 
 // Lantern light at a spot. xyz: the way to the flame. w: how strong. It falls off fast, so that each lantern is an island of gold with moonlight between them. The map knows the direction on the ground and the strength,
 // and the strength says how far off the flame is, so the height of the flame does the rest.
@@ -104,7 +127,9 @@ float airLamp = 0., airCloud = .5;            // how strongly lanterns light the
 vec4 lantern(vec3 p, vec3 n, out float sky) {
   vec4 g = texture2D(tGlow, (p.xz + n.xz * .5 - uBox.xy) * uBox.zw); vec2 d = g.rg * 2. - 1.0039; float k = g.b * ${MOST.toFixed(2)}, l = length(d); sky = g.a;
   float off = ${REACH.toFixed(2)} * sqrt(max(0., 1. - sqrt(min(k * .8, 1.)))) * min(1., 1.25 * l / max(k, .04));
-  return vec4(normalize(vec3(d / max(l, .02) * off, max(-1.2, ${LAMP_Y.toFixed(2)} - p.y)).xzy), airLamp = pow(k, 2.3) * .82 * uLampK * (1. - smoothstep(3.2, 6.5, p.y)));
+  vec3 ray = vec3(d / max(l, .02) * off, max(-1.2, ${LAMP_Y.toFixed(2)} - p.y)).xzy;
+  airLamp = pow(k, 2.3) * .82 * uLampK * (1. - smoothstep(3.2, 6.5, p.y));
+  return vec4(ray * inversesqrt(max(.0001, dot(ray, ray))), airLamp);
 }
 // How open a spot is to the sky, baked from above at load. r: at street level, g: on top of whatever stands there.
 float opening(vec3 p, vec3 n) {
@@ -136,6 +161,22 @@ vec3 airOver(vec3 c, vec3 p) {
 
 // Plain light stays under the 1.3 where post.js starts to glow. Only flames, windows, glints and effects glow: a street or a cat that does lays a haze over everyone near it.
 vec3 below(vec3 c) { return c / (1. + .8 * max(0., max(c.r, max(c.g, c.b)) - .75)); }
+// The glow map spreads warm light over the street. The closest few metres
+// also catch a coloured, directional reflection from the point of contact.
+// One shared light even on a crowded beat. w is inverse radius squared.
+vec3 impactLight(vec3 p, vec3 n, vec3 v, vec3 alb, float sm) {
+  if (uImpact.w == 0.) return vec3(0.);
+  vec3 d = uImpact.xyz - p;
+  float dist2 = dot(d, d), fall = 1. - dist2 * uImpact.w;
+  if (fall <= 0.) return vec3(0.);
+  d *= inversesqrt(.032 + dist2);
+  float lit = max(0., dot(d, n) * .86 + .14);
+  float shine_ = max(0., dot(d, reflect(-v, n)));
+  shine_ *= shine_; shine_ *= shine_; shine_ *= shine_;
+  vec3 diffuse_ = alb * (.83 / (1. + lum(alb))) + .215;
+  return uImpactColor * (fall * fall / (1. + .48 * dist2)) * lit
+    * (diffuse_ + (.17 + 1.2 * sm * sm) * shine_);
+}
 const float LAMP = 4.2;
 // Light on anything that stands still. alb: its paint, as seen in full moonlight in Deep Night. sm: smoothness. me: metal. ao: how open it is.
 // key: how much moon gets there. wet: 1 lets lanterns draw long streaks.
@@ -159,7 +200,7 @@ vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, 
   // Light things under a lantern would burn out, so the brighter the paint, the less it takes. The strength has a soft ceiling too, for a flash on top of a lantern.
   c += body * lampc * lit * nk * LAMP / (1. + 2.4 * lum(alb)) * (.35 + .65 * ao);
   // Light that has bounced off the lit street comes back on everything near it.
-  c = below(c + body * lampc * lit * .1 * ao);
+  c = below(c + body * lampc * lit * .1 * ao + impactLight(p, n, v, alb, sm) * ao);
   vec3 f0 = mix(vec3(.045), alb, me), h = normalize(l + v), hl = normalize(lamp.xyz + v);
   c += f0 * uShine * (shine(max(dot(n, h), 0.), max(dot(l, h), 0.), rough) * nl * key * ao);
   // A wet street stretches a lantern toward you: the highlight is read off a normal pressed flat along the line of sight.

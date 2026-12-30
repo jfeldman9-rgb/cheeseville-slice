@@ -27,7 +27,7 @@ export const PIVOT = {
 // ---------- sculpting ----------
 // What surfaces are made of. Smoothness doubles as a name for mat-figure.js: up to 0.2 is fur, about 0.44 is cloth, and exactly 0.51 is cloth
 // that hangs loose and stirs in the wind. Gold and steel are only partly metal here: a pure mirror goes brown when all it can see is night.
-const MADE = { ...STUFF, gold: [0, 0.55, 0.74], steel: [0, 0.72, 0.66], fur: [0, 0, 0.12], cloth: [0, 0, 0.44], loose: [0, 0, 0.51], hem: [0, 1, 0.51], hide: [0, 0, 0.36], glint: [0.3, 0, 0.92], iris: [0.16, 0, 0.36], ember: [0.62, 0, 0.36] };
+const MADE = { ...STUFF, gold: [0, 0.55, 0.74], steel: [0, 0.72, 0.66], fur: [0, 0, 0.12], cloth: [0, 0, 0.44], loose: [0, 0, 0.51], hem: [0, 1, 0.51], hide: [0, 0, 0.36], glint: [0.3, 0, 0.92], lamp: [0, 0, 0.84], cornea: [0, 0, 1], muzzle: [0, 0, 0.975] };
 const C = new T.Color(), lin = hex => Array.isArray(hex) ? hex : (C.set(hex), [C.r, C.g, C.b]);
 const mix = (a, b, k) => a + (b - a) * k, mix3 = (a, b, k) => [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)], clamp = v => min(1, max(0, v)), soft = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = a => { const l = hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
@@ -39,9 +39,10 @@ function shape(pos, nor, col, look, idx) {
 }
 const lookOf = (made, open) => [...MADE[made], open].map(v => round(clamp(v) * 255));
 // A surface stretched over a grid. `round` steps go round it and join up; rows run along it, either a number of even ones or a list from 0 to 1.
-//   at(u, v) -> [x, y, z]      paint(p, n, u, v) -> [colour, openness, what it is made of, light of its own]
+//   at(u, v) -> [x, y, z]      paint(p, n, u, v) -> [colour, openness, material, glow, position across a lock of fur]
+// On combed fur, smoothness codes 3..25 carry distance across the lock instead. See mat-figure.js.
 const SPECK = 0.0025;                // metres
-function skin(steps, rows, at, paint, { made = 'fur', closed = true, flip = null } = {}) {
+function skin(steps, rows, at, paint, { made = 'fur', closed = true, flip = null, groom = false } = {}) {
   const vs = Array.isArray(rows) ? rows : Array.from({ length: rows + 1 }, (_, j) => j / rows), cols = closed ? steps : steps + 1, P = [], UV = [], mid = [0, 0, 0], faces = [], sum = new Map(); let out = 0;
   // A ring too small to see is a point: otherwise every step round it costs a triangle that never shows.
   for (const v of vs) {
@@ -55,7 +56,19 @@ function skin(steps, rows, at, paint, { made = 'fur', closed = true, flip = null
   for (let j = 0; j < vs.length - 1; j++) for (let i = 0; i < steps; i++) { const a = j * cols + i, b = j * cols + (closed ? (i + 1) % cols : i + 1); tri(a, a + cols, b); tri(b, a + cols, b + cols); }
   const over = flip ?? out < 0, idx = [];
   for (const [a, b, c, n] of faces) { for (const s of new Set([N[a], N[b], N[c]])) for (const k of [0, 1, 2]) s[k] += over ? -n[k] : n[k]; idx.push(a, ...(over ? [c, b] : [b, c])); }
-  const col = [], look = [], nor = N.map(unit); P.forEach((p, i) => { const [c, open = 1, m = made, own = 0] = paint(p, nor[i], ...UV[i]), l = lookOf(m, open); if (own) l[0] = round(255 * own); col.push(c); look.push(l); }); return shape(P, nor, col, look, idx);
+  const col = [], look = [], nor = N.map(unit);
+  P.forEach((p, i) => {
+    // At the roots let the head turn in the light as a single volume.
+    if (groom) {
+      const head = unit(add(p, HEAD.at, -1)), k = 0.96 * (1 - soft(0.3, 0.88, UV[i][1]));
+      nor[i] = unit(mix3(nor[i], head, k));
+    }
+    const [c, open = 1, m = made, own = 0, fiber] = paint(p, nor[i], ...UV[i]), l = lookOf(m, open);
+    if (own) l[0] = round(255 * own);
+    if (fiber !== undefined) l[2] = 3 + round(clamp(fiber) * 22);
+    col.push(c); look.push(l);
+  });
+  return shape(P, nor, col, look, idx);
 }
 // An egg. squash(p, d) may push its corners about; d is the direction from the middle.
 const egg = (steps, rows, [x, y, z], [rx, ry, rz], paint, { squash = null, ...o } = {}) => skin(steps, rows, (u, v) => { const el = PI / 2 - v * PI, d = [cos(el) * sin(u * TAU), sin(el), cos(el) * cos(u * TAU)], p = [x + rx * d[0], y + ry * d[1], z + rz * d[2]]; return squash ? squash(p, d) : p; }, paint, o);
@@ -122,53 +135,203 @@ const cheeks = (p, d) => [p[0] * (1 + 0.09 * soft(0.35, -0.35, d[1]) * soft(-1, 
 function spot(az, el, h = HEAD) {
   const a = az * DEG, e = el * DEG, d = [cos(e) * sin(a), sin(e), cos(e) * cos(a)], at = cheeks([0, 1, 2].map(k => h.at[k] + h.r[k] * d[k]), d), out = unit([0, 1, 2].map(k => d[k] / h.r[k])), down = unit([sin(e) * sin(a) * h.r[0], -cos(e) * h.r[1], sin(e) * cos(a) * h.r[2]]); return { at, out, down };
 }
-// Rows of fur. Each: el, the range of az it covers, how many, how long and wide, and how far (degrees) it stands off the head.
-function mane(b, rows, o) {
-  let id = 1; for (const { el, from, to, n, long, wide, off = 24, curl = 0.25, steps = 3, tips = o.tips, ...paint } of rows) for (let i = 0; i < n; i++) {
-    const j = dice(id++), k = dice(id++ + 40), az = mix(from, to, n > 1 ? i / (n - 1) : 0.5) + (j - 0.5) * 9, { at, out, down } = spot(az, el + (k - 0.5) * 8), side = unit(cross(out, down)), a = off * DEG * (0.8 + 0.5 * k), swirl = (j - 0.5) * 0.35 + (paint.sweep || 0) * (az > 180 ? 1 : -1);
-    b.join(lock(add(at, out, -0.02), add(add(down.map(v => v * cos(a)), out, sin(a)), side, swirl), out, long * (0.82 + 0.36 * j), wide * (0.86 + 0.3 * k), { curl, steps, ...o, ...paint, root: mix3(lin(paint.root ?? o.root), lin(BLACK), 0.34 * dice(id + 90)), tip: tips ? tips[floor(j * tips.length)] : paint.tip ?? o.tip }));
+// Long locks on the back of a head. Each row starts just under the skull,
+// swells out over the row below and turns up at the tips. A slight parting
+// sends the two sides in opposite directions. The ridges have their own grain.
+function nape(b, rows, { root, tips, shine = 0, softCoat = false }) {
+  let seed = 13;
+  for (const { count, arc, from, to, reach, roll, sweep = 12, fine = false, cuts = 4 } of rows) {
+    b.fine = fine;
+    const step = 2 * arc / (count - 1);
+    for (let i = 0; i < count; i++) {
+      const j = dice(seed++), k = dice(seed++), offset = i * step - arc + (j - 0.5) * step * 0.3;
+      const start = from - j * 0.036, end = to + (k - 0.5) * 0.078 + 0.028 * (offset / arc) ** 2;
+      const base = HEAD.r[0] * Math.sqrt(1 - ((start - HEAD.at[1]) / HEAD.r[1]) ** 2) - 0.024;
+      const A = lin(root), B = lin(tips[floor(j * tips.length)]);
+      b.join(skin(cuts, [0, 0.34, 0.64, 0.84, 1], (u, v) => {
+        const side = 2 * u - 1, fan = (1 - v ** 2.6) * (0.76 + 0.38 * sin(PI * v));
+        const bend = (offset < -4 ? -1 : 1) * (sweep + 7 * j) * v * (1.6 * v - 0.6);
+        const a = (180 + offset + bend + side * step * fan * 0.81) * DEG;
+        const r = mix(base, reach + (j - 0.5) * 0.04, v * (2 - v)) + roll * sin(v * PI)
+          - 0.068 * side * side * fan;
+        return [r * sin(a), mix(start, end, v) + 0.038 * v * side * side * fan, r * cos(a) * 0.91];
+      }, (p, n, u, v) => {
+        const ridge = 1 - abs(2 * u - 1), feather = v ** (softCoat ? 0.83 : 1.77);
+        const part = soft(0.34, 0.65, v);
+        const c = mix3(A, B, mix(softCoat ? 0.35 : 0.025, feather * (0.12 + 0.64 * ridge + 0.24 * v), part));
+        const open = mix(1, 0.51 + 0.49 * (0.73 * ridge + 0.27 * v), part);
+        return [c, open, 'fur', shine * v * v * (0.5 + 0.5 * ridge), mix(u, 0.5, v ** 2)];
+      }, { closed: false, flip: false, groom: true }));
+    }
+  }
+  b.fine = false;
+}
+
+// Broad cheek tufts. Each root is buried in its neighbour and its tip
+// curls back up, giving a soft stepped outline when seen from either side.
+function fluff(b, layers, { root, tip, shine = 0, steps = 6, short = false }) {
+  const A = lin(root), B = lin(tip);
+  for (const s of [-1, 1]) for (const [at, end, lift, wide, depth] of layers) {
+    b.join(skin(steps, short ? [0, 0.44, 0.76, 1] : [0, 0.33, 0.63, 0.86, 1], (u, v) => {
+      const a = TAU * u, t = sin(a), w = wide * (1 - v ** 2) * (0.85 + 0.21 * sin(v * PI));
+      const h = mix(at, lift, v) - (short ? 0.028 : 0.064) * sin(v * PI);
+      return [s * mix(0.233, end, v), h + t * w, 0.018 + v * (0.062 - depth) + cos(a) * w * 1.18];
+    }, (p, n, u, v) => {
+      const crest = 0.5 + 0.5 * sin(u * TAU);
+      return [mix3(A, B, v ** 1.36 * (0.4 + crest * 0.6)), 0.71 + 0.29 * crest,
+        'fur', shine * v ** 2 * crest, crest];
+    }, { groom: true }));
   }
 }
-// One round eye with everything painted on, after the turnarounds: a wide black pupil, the iris glowing under it, a little white in the corners
-// only, and a dark lid all round. It lies nearly flat in the face, or it turns into a pair of goggles.
-function eye(b, s, { iris, r = 0.1, gap = 0.155, y = 0.255, z = 0.302, white = 0xfff4e6, crowd = false, made = 'iris', turn = 20, squint = 0 }) {
-  const a = s * turn * DEG, out = [sin(a), 0.04, cos(a)], side = [cos(a), 0, -sin(a)], up = [0, 1, 0], mid = add([s * gap, y, z], out, -0.054), glow = lin(iris), deep = mix3(glow, lin(0x7a2c06), 0.6), light = mix3(glow, [1, 0.9, 0.5], 0.22), ink = lin(0x0e0816), pale = lin(white);
-  const at = (q, w, h) => { const k = r * q * 1.08; let v = h * k * 1.12; if (squint && v > 0) v *= 1 - squint * (0.55 - 0.45 * s * w * -1); return add(add(add(mid, side, w * k), up, v), out, r * 0.44 * Math.sqrt(max(0, 1 - q * q * 0.9))); };
-  const rows = crowd ? [0, 0.58, 0.64, 0.86, 0.9, 1.1] : [0, 0.56, 0.61, 0.74, 0.86, 0.9, 1, 1.1]; b.fine = true;
-  b.join(skin(crowd ? 9 : 14, rows, (u, v) => add(at(min(1, v), sin(u * TAU), cos(u * TAU)), up, r * 0.13 * max(0, 1 - v / 0.86)).map((c, k) => v > 1 ? c - out[k] * r * 0.4 + (add(at(1, sin(u * TAU), cos(u * TAU)), mid, -1)[k]) * 0.06 : c), (p, n, u, v) => {
-    const h = cos(u * TAU), w = abs(sin(u * TAU)); if (v < 0.6) return [ink, 1, 'eye']; if (v > 0.88) return [ink, 0.5, 'fur'];
-    const g = mix3(light, deep, soft(-0.7, 0.75, h)); return v < 0.63 ? [mix3(g, ink, 0.4), 1, made] : v < 0.7 ? [g, 1, made] : v < 0.8 ? [mix3(g, pale, soft(0.8, 0.95, w) * 0.8), 1, made] : [mix3(mix3(g, deep, 0.35), pale, soft(0.62, 0.86, w) * soft(0.75, 0.2, h)), h > 0.4 ? 0.5 : 1, 'hide'];
-  }, { flip: true }));
-  // The light in her eye. Two for heroes.
-  const spark = (w, h, k) => b.join(skin(crowd ? 5 : 9, 1, (u, v) => add(add(add(mid, side, w * r + sin(u * TAU) * k * r * v), up, h * r + cos(u * TAU) * k * r * v), out, r * 0.5), plain(0xffffff), { made: 'glint', flip: true }));
-  spark(-s * 0.2, 0.36, 0.25); if (!crowd) spark(s * 0.2, -0.16, 0.12); b.fine = false;
+
+// The cats' cheeks sweep out sideways, with three tapered whiskers in
+// front of each cheek. Keep them below the eyes, clear of a loose helmet.
+function tabby(b, c, distant) {
+  const spread = c.cheeks;
+  fluff(b, [[0.31, 0.31 + spread, 0.346, 0.124, 0.107],
+    [0.217, 0.35 + spread, 0.212, 0.132, 0.09],
+    [0.127, 0.284 + spread, 0.064, 0.107, 0.072]],
+    { root: c.fur, tip: c.tip, steps: distant ? 3 : 5, short: true });
+  if (distant) return;
+  b.fine = true;
+  const base = lin(c.kind ? 0x96558c : 0x553a70), ends = lin(0xfff4df);
+  for (const s of [-1, 1]) for (const i of [-1, 0, 1]) {
+    b.join(skin(1, [0, 0.4, 0.76, 1], (u, v) => {
+      const x = 0.086 + (0.306 - abs(i) * 0.03) * v;
+      const y = 0.129 + (0.018 + v * 0.069) * i - 0.021 * sin(PI * v);
+      return [s * x, y + (u - 0.5) * 0.01 * (1 - v * v), 0.358 - (0.068 + 0.091 * v) * v];
+    }, (p, n, u, v) => [mix3(base, ends, soft(0.14, 0.93, v)), 1, 'hide', v * 0.36],
+    { closed: false, flip: s < 0 }));
+  }
+  // Taper the stripes down the forehead and back of the skull.
+  for (const back of [false, true]) for (const i of [-1, 0, 1]) {
+    b.join(skin(1, [0, 0.29, 0.66, 1], (u, v) => {
+      const width = (back ? 19 : 12) * (1 - v ** 2);
+      const az = (back ? 180 : 0) + i * (back ? 33 : 15) + (u - 0.5) * width;
+      const el = back ? mix(32, -15 + abs(i) * 9, v) : mix(64, 23 + abs(i) * 4, v);
+      const { at, out } = spot(az, el);
+      return add(at, out, 0.003);
+    }, (p, n, u, v) => [mix3(lin(c.dark), lin(c.fur), 0.14 + 0.48 * (1 - v) ** 3), 1],
+    { closed: false, flip: false }));
+  }
+  nape(b, [{ count: 4, arc: 58, from: 0.287, to: -0.032, reach: 0.268, roll: 0.097, cuts: 2, fine: true }],
+    { root: c.fur, tips: [c.tip], softCoat: true });
 }
-// A pointed ear: a shell of fur with a hollow of paler skin in front.
-function ear(b, s, { x, y = 0.45, wide, tall, tilt, inner, fur, tip, edge = null, steps = 7, rows = 4, z = -0.03, cup = 0.5, flops = 0 }) {
-  const done = flops && loosen(b);
-  // A shell with a hollow front. across: -1 to 1, up: 0 to 1. The skin inside follows the hollow, a finger's width in front of it.
-  const a = -s * tilt, base = [s * x, y, z], turn = ([X, Y, Z]) => add(base, [X * cos(a) - Y * sin(a), X * sin(a) + Y * cos(a), Z]), w = t => wide * (0.78 + 0.75 * t * (1 - t)) * (1 - t ** 2.4), F = lin(fur), E = lin(tip);
-  const lean = v => -0.05 * sin(v * PI) - v * v * 0.03, hollow = (across, v) => -Math.sqrt(max(0, 1 - across * across)) * cup * 0.42 * w(v) + lean(v);
-  b.join(skin(steps, rows, (u, v) => { const k = u * TAU, c = cos(k); return turn([sin(k) * w(v), tall * v, c > 0 ? hollow(sin(k), v) : c * 0.55 * w(v) + lean(v)]); }, (p, n, u, v) => [mix3(F, E, v * 0.7), 0.6 + 0.4 * v]));
-  const I = lin(inner), D = mix3(I, lin(0x3a1030), 0.5), lip = edge && lin(edge); b.fine = true;
-  b.join(skin(4, rows, (u, v) => { const X = (u * 2 - 1) * 0.82, t = 0.04 + v * 0.88; return turn([X * w(t), tall * t, hollow(X, t) + 0.014]); }, (p, n, u, v) => { const m = abs(u * 2 - 1); return [lip && m > 0.9 ? lip : mix3(D, I, 0.25 + 0.75 * max(m * 0.8, v)), 0.6 + 0.4 * max(m, v), 'hide']; }, { closed: false, flip: true })); b.fine = false;
+
+// A shallow dome, rolled under at the edge to meet the face. Only the cornea has
+// smoothness 1. Its spare glow and openness bytes hold the two coordinates of a
+// point on the lens, so mat-figure can paint round pupils even on the smallest cat.
+function eye(b, s, { iris, r = 0.1, gap = 0.155, y = 0.255, z = 0.313, crowd = false, turn = 22, squint = 0, distant = false }) {
+  const a = s * turn * DEG, out = [sin(a), 0, cos(a)], side = [cos(a), 0, -sin(a)], mid = [s * gap, y, z], color = lin(iris);
+  const disc = (u, v) => [sin(u * TAU) * v, cos(u * TAU) * v];
+  b.fine = true;
+  const rings = distant ? [0, 1.07, 1.15] : crowd ? [0, 0.72, 1.07, 1.15] : [0, 0.6, 0.94, 1.08, 1.15];
+  b.join(skin(distant ? 8 : crowd ? 12 : 16, rings, (u, v) => {
+    const [x, y] = disc(u, v), d = 0.29 * v * v + (v > 1.1 ? 0.39 : 0);
+    const p = add(add(mid, side, x * r * 0.945), out, -r * d);
+    p[1] += r * (y * (1 - squint * max(0, y) * 0.37) + squint * s * x * 0.18);
+    return p;
+  }, (p, n, u, v) => {
+    const [x, y] = disc(u, v);
+    return [color, 0.5 + y / 2.4, 'cornea', 0.5 + x / 2.4];
+  }, { flip: true }));
+  b.fine = false;
+}
+// One closed ear with a cupped front and a rolled rim. Both colours and the
+// rim share the same corners as the shell, even where the top joint folds.
+function ear(b, s, { x, y = 0.45, wide, tall, tilt, inner, fur, tip, edge = null, rows = 4, z = -0.03, cup = 0.5, flops = 0 }) {
+  const done = flops && loosen(b), a = -s * tilt, base = [s * x, y, z];
+  const turn = ([X, Y, Z]) => add(base, [X * cos(a) - Y * sin(a), X * sin(a) + Y * cos(a), Z]);
+  const lean = v => -0.036 * sin(v * PI) - 0.052 * v * v;
+  // Half a section, from the hollow, over the lip and round to the back.
+  const profile = [[0, -cup * 0.35], [0.51, -cup * 0.07]];
+  if (rows > 4) profile.push([0.66, 0.052]);
+  profile.push([0.788, 0.173]);
+  if (edge) profile.push([0.89, 0.158]);
+  profile.push([1, 0.025], [0.784, -0.404]);
+  if (rows > 4) profile.push([0.43, -0.573]);
+  profile.push([0, -0.636]);
+  const count = 2 * (profile.length - 1), section = u => profile[round(min(u, 1 - u) * count)];
+  const F = lin(fur), E = lin(tip), I = lin(inner), D = mix3(I, lin(0x420d2e), 0.77);
+  const rim = edge ? lin(edge) : mix3(F, E, 0.46);
+  b.join(skin(count, rows, (u, v) => {
+    const [k, deep] = section(u), side = u <= 0.5 ? 1 : -1;
+    const width = wide * (v ? 0.78 + 0.77 * v * (1 - v) : 0) * (1 - v ** 2.55);
+    return turn([side * k * width + s * wide * 0.073 * sin(v * PI), tall * v, deep * width + lean(v)]);
+  }, (p, n, u, v) => {
+    const [k, deep] = section(u);
+    if (v === 1 || !v) return [v ? E : F, v ? 1 : 0.64];
+    if (u < 0.25 || u > 0.75) {
+      if (k < 0.73) return [mix3(D, I, 0.27 + 0.68 * soft(0.85, 0.17, v) - 0.17 * k), 1 - 0.38 * k, 'hide'];
+      if (deep > 0.1) return [rim, 1, edge ? 'hide' : 'fur', edge ? 0.16 : 0];
+    }
+    const sheen = soft(0.2, 0.96, v + 0.1 * abs(k));
+    return [mix3(F, E, sheen), 0.74 + 0.26 * sheen, 'fur', 0.38 * sheen, 0.5 + (u > 0.5 ? -0.5 : 0.5) * k];
+  }, { flip: true }));
   // Big ears bend: once where they grow out of the head, and again half way up.
   if (flops) done({ kind: 'ear', side: -s, at: [0, ...(flops > 1 ? [0.45] : []), 1].map(v => turn([0, tall * v, lean(v)])) }, (px, py) => (px - base[0]) * -sin(a) + (py - base[1]) * cos(a) > tall * 0.5 ? 1 : 0);
 }
-function muzzle(b, { fur, nose = BLACK, crowd, z = 0.29, wide = 0.115, line = true }) {
-  const F = lin(fur), D = mix3(F, lin(BLACK), 0.4); b.fine = true;
-  b.join(egg(crowd ? 8 : 12, crowd ? 4 : 6, [0, 0.135, z - 0.02], [wide, 0.078, 0.1], (p, n) => [mix3(D, F, soft(-0.7, 0.2, n[1])), mix(0.55, 1, soft(-0.8, 0.1, n[1]))]));
-  b.join(egg(crowd ? 6 : 9, crowd ? 3 : 5, [0, 0.183, z + 0.077], [0.042, 0.029, 0.026], plain(nose), { made: 'eye' }));
-  if (line) for (const s of [-1, 1]) b.join(tube(4, 3, along([[0, 0.152, z + 0.083], [0, 0.125, z + 0.081], [s * 0.022, 0.108, z + 0.073], [s * 0.05, 0.118, z + 0.052]]), () => 0.0055, plain(0x120b1c, 0.7)));
+// Two whisker pads flow into a single chin, with a cleft below the nose.
+// The lips and whisker dots are inked on the pads in the figure shader.
+function muzzle(b, { fur, nose = BLACK, crowd, wide = 0.143, distant = false }) {
+  const F = lin(fur), D = mix3(F, lin(BLACK), 0.44), H = lin(nose);
+  b.fine = true;
+  const pad = (u, v) => [sin(TAU * u) * v, cos(TAU * u) * v];
+  const steps = distant ? 8 : crowd ? (wide > 0.15 ? 12 : 10) : 16;
+  b.join(skin(steps, distant ? [0, 0.72, 1] : crowd ? [0, 0.68, 0.94, 1] : [0, 0.34, 0.65, 0.87, 1], (u, v) => {
+    const [x, y] = pad(u, v), split = 1 - soft(0, 0.46, abs(x));
+    return [x * wide, 0.134 + y * 0.097, 0.387 - 0.016 * split - 0.145 * v ** 3.15];
+  }, (p, n, u, v) => {
+    const [x, y] = pad(u, v), boundary = wide > 0.15 ? 0.48 : 1;
+    return [mix3(D, F, 1 - boundary * soft(0.36, 1.03, v)), 0.5 + y * 0.49, 'muzzle', 0.5 + x * 0.49];
+  }, { flip: true }));
+
+  // A rounded wedge with a wet upper lip. The broad end catches the skylight.
+  b.join(skin(distant ? 5 : crowd ? 8 : 12, crowd ? [0, 0.81, 1] : [0, 0.55, 0.92, 1], (u, v) => {
+    const [x, y] = pad(u, v);
+    return [x * (0.045 + 0.016 * y), 0.178 + y * 0.034, 0.407 - 0.058 * v ** 3];
+  }, (p, n, u, v) => [mix3(H, lin(0xffe9ed), soft(0.22, 0.86, n[1]) * 0.1), 1, 'eye'], { flip: true }));
   b.fine = false;
 }
-const brow = (b, s, color, { y = 0.385, x = 0.1, long = 0.12, wide = 0.05, rise = 0.12, z = 0.268 }) => { b.fine = true; b.join(lock([s * x, y, z], [s, rise, -0.38], [0, 0.35, 1], long, wide, { root: color, tip: color, steps: 2, deep: 0.3, curl: -0.12, shut: 0.9 })); b.fine = false; };
+// Arched brows follow the cheek surface from the inner corner outwards.
+function brow(b, s, color, { y = 0.385, x = 0.1, long = 0.12, wide = 0.05, rise = 0.12 }) {
+  const C = lin(color), D = mix3(C, lin(BLACK), 0.65);
+  b.fine = true;
+  b.join(skin(2, 5, (u, v) => {
+    const X = s * (x + long * v), arch = 4 * v * (1 - v);
+    const Y = y + rise * long * (v - 0.5) + arch * 0.026 + (u - 0.5) * wide * (0.16 + arch * 0.66);
+    const d = Math.sqrt(max(0, 1 - (X / HEAD.r[0]) ** 2 - ((Y - HEAD.at[1]) / HEAD.r[1]) ** 2));
+    return [X, Y, HEAD.r[2] * d - 0.035 * d * d + 0.009 + (u === 0.5 ? 0.013 : 0)];
+  }, (p, n, u) => [mix3(D, C, u === 0.5 ? 1 : 0.42), 1, 'fur', 0.23], { closed: false, flip: s < 0 }));
+  b.fine = false;
+}
+
+// Bella's plaster wraps round her cheek. A raised pad, a rolled edge and
+// a little stamped wheel keep it legible even in the shadow under her bow.
+function plaster(b) {
+  const at = (x, y, h) => {
+    const { at, out } = spot(-43 + (0.8 * x - 0.6 * y) * 185, -26 + (0.6 * x + 0.8 * y) * 172);
+    return add(at, out, h);
+  };
+  b.fine = true;
+  b.join(skin(12, [0, 0.74, 0.79, 1], (u, v) => {
+    const a = (u + 1 / 24) * TAU, x = sin(a) * 0.043 + Math.sign(sin(a)) * 0.044;
+    return at(x * v, cos(a) * 0.043 * v, mix(0.016, 0.007, v ** 3));
+  }, (p, n, u, v) => [lin(v < 0.77 ? 0xffdaaf : v < 0.9 ? 0xb05736 : 0xe7a264), 1, 'hide', 0.29], { flip: true }));
+  b.join(skin(9, [0, 0.64, 1], (u, v) => at(sin(u * TAU) * v * 0.025, cos(u * TAU) * v * 0.025, 0.021),
+    (p, n, u, v) => [lin(v > 0.7 ? 0x8a4626 : 0xffa243), 1, 'hide', 0.22], { flip: true }));
+  b.fine = false;
+}
 
 // ---------- bodies ----------
 const TORSO = [[0.001, 0.09], [0.15, 0.105], [0.235, 0.19], [0.262, 0.31], [0.235, 0.43], [0.18, 0.53], [0.13, 0.61]];
 function torso(b, { fur, belly, wide = 1, crowd }) {
   const F = lin(fur), B = lin(belly), D = mix3(F, lin(BLACK), 0.35); solid(b, inLathe(TORSO.slice(1).map(([r, y]) => [r * wide, y]), { deep: 0.9 }));
-  b.join(turned(crowd ? 10 : 14, TORSO.map(([r, y]) => [r * wide, y]), (p, n) => { const k = soft(0.25, 0.75, n[2]) * soft(0.52, 0.4, p[1]) * soft(0.1, 0.2, p[1]); return [mix3(mix3(D, F, soft(0.08, 0.3, p[1])), B, k), mix(0.4, 1, soft(0.05, 0.3, p[1])) * mix(1, 0.45, soft(0.42, 0.6, p[1]))]; }, { deep: 0.9 }));
+  b.join(turned(crowd ? 10 : 14, TORSO.map(([r, y]) => [r * wide, y]), (p, n) => {
+    const chest = soft(0.42, 0.95, n[2]) * soft(0.11, 0.39, p[1]);
+    const c = mix3(mix3(D, F, soft(0.08, 0.31, p[1])), B, chest);
+    return [c, mix(0.38, 1, soft(0.06, 0.34, p[1])) * mix(1, 0.56, soft(0.43, 0.6, p[1])), 'fur', chest * 0.16];
+  }, { deep: 0.9 }));
 }
 // A short tunic with a flared skirt, a belt and whatever is sewn on its front.
 function tunic(b, { color, trim = GOLD, belt = 0x2a1f3d, stripe = null, wide = 1, crowd, sign = null }) {
@@ -181,104 +344,379 @@ function tunic(b, { color, trim = GOLD, belt = 0x2a1f3d, stripe = null, wide = 1
 }
 // A cat's face in gold thread.
 const catSign = (b, r) => b.join(skin(8, 1, (u, v) => { const a = u * TAU, k = [0.62, 1.12, 1.02, 1, 0.92, 1, 1.02, 1.12][round(u * 8) % 8], up = round(u * 8) % 8 === 1 || round(u * 8) % 8 === 7 ? 1.75 : 1; return [sin(a) * 0.058 * k * v, 0.415 + cos(a) * 0.05 * k * up * v, r * 0.92 + 0.012 - 0.01 * abs(sin(a)) * v - 0.03 * max(0, cos(a)) * v]; }, plain(GOLD), { made: 'gold', flip: true }));
-function limb(b, { fur, paw, sleeve = null, trim = null, crowd, s = 1, out = 0, big = 1, bands = null }) {        // an arm, hanging from the shoulder. out: how much further from the middle, for round bellies
-  const F = lin(fur), W = lin(paw), K = sleeve && lin(sleeve), B = bands && lin(bands), rows = K && B ? [0, 0.16, 0.42, 0.425, 0.52, 0.53, 0.62, 0.63, 0.82, 0.94, 1] : K ? [0, 0.16, 0.55, 0.555, 0.8, 0.94, 1] : [0, 0.12, 0.36, 0.62, 0.82, 0.95, 1], n = crowd ? 6 : 9, end = B ? 0.423 : 0.553;
-  b.join(tube(n, rows, along([[s * (out * 0.35 - 0.085), 0.035, -0.012], [s * (out + 0.012), -0.03, 0], [s * (out + 0.028), -0.13, 0.025], [s * (out + 0.012), -0.245, 0.06]]), t => { const e = Math.sqrt(clamp(1 - ((t - 0.5) / 0.5) ** 6)); return (K && t < end ? 0.08 + t * 0.045 : mix(0.06, 0.092, soft(0.4, 0.85, t))) * max(e, 0.02) * big; }, (p, m, u, t) => K && t < end ? [mix3(mix3(K, lin(0x0d0820), 0.35), K, soft(-0.4, 0.5, m[1] + m[0] * s * 0.5)), mix(0.6, 1, soft(0, 0.2, t)), 'cloth'] : B && t > 0.525 && t < 0.625 ? [B, 0.8] : [mix3(F, W, soft(0.6, 0.85, t)), mix(0.62, 1, soft(0.5, 0.7, t))]));
-  if (!crowd) { b.fine = true; for (const i of [-1, 0, 1]) b.join(egg(5, 3, [s * 0.012 + i * 0.037, -0.258, 0.086 - abs(i) * 0.014], [0.028, 0.034, 0.03], (p, m) => [W, mix(0.5, 1, soft(-0.2, 0.7, m[2]))])); if (trim) b.join(tube(n, 2, t => [s * 0.026, -0.125 - t * 0.03, 0.02 + t * 0.008], () => 0.097, plain(trim), { made: 'gold' })); b.fine = false; }
+// Rounded fingers overlap the end of the paw. The soft pads face down at
+// rest and come towards the camera on a swing.
+function fingers(b, x, size, paw, pads) {
+  const rose = lin(0xd5788c), dark = mix3(paw, lin(BLACK), 0.58);
+  for (const i of [-1, 0, 1]) {
+    const dx = i * 0.06 * size, z = (0.127 - abs(i) * 0.021) * size;
+    const y = -0.253 + abs(i) * 0.005;
+    b.join(egg(pads ? 8 : 6, 3, [x + dx, y, z], [0.045 * size, 0.053 * size, 0.047 * size],
+      (p, n) => [mix3(dark, paw, soft(-0.48, 0.26, n[2])), 0.85 + 0.15 * n[2]]));
+    if (pads) b.join(skin(7, 1, (u, v) => [
+      x + dx + 0.024 * sin(u * TAU) * v, y - 0.056 + 0.014 * v,
+      z + 0.004 + 0.023 * cos(u * TAU) * v,
+    ], (p, n, u, v) => [mix3(rose, lin(0x712f54), v * 0.54), 1, 'hide', 0.26], { flip: true }));
+  }
+  if (!pads) return;
+  // A heart-shaped palm pad, proud of the fur at its centre.
+  b.join(skin(12, [0, 0.75, 1], (u, v) => {
+    const a = u * TAU, k = 0.94 + 0.12 * cos(3 * a);
+    return [x + 0.059 * sin(a) * v * k, -0.314 + 0.042 * v ** 4, 0.043 + 0.045 * cos(a) * v * k];
+  }, (p, n, u, v) => [mix3(rose, lin(0x642141), v ** 3 * 0.66), 1, 'hide', 0.23], { flip: true }));
 }
+
+// An arm, from shoulder to palm. The cats wear a dark stripe below the sleeve.
+function limb(b, { fur, paw, sleeve, trim, crowd, s, out = 0, big = 1, bands }) {
+  const F = lin(fur), W = lin(paw), K = sleeve && lin(sleeve), B = bands && lin(bands);
+  const A = K || F;
+  // Each section is y, x, z, radius and colour. The hand widens below the wrist.
+  const rings = [[0.052, -0.074, -0.012, 0, A], [-0.017, 0, -0.004, 0.078, A]];
+  if (K) {
+    const y = bands ? -0.103 : -0.146;
+    rings.push([y, 0.022, 0.022, 0.096, K], [y - 0.006, 0.022, 0.022, 0.074, F]);
+    if (B) rings.push([-0.133, 0.022, 0.028, 0.074, F], [-0.14, 0.022, 0.031, 0.077, B],
+      [-0.164, 0.019, 0.041, 0.081, B], [-0.17, 0.019, 0.043, 0.081, F]);
+  } else rings.push([-0.088, 0.024, 0.011, 0.083, F], [-0.152, 0.022, 0.028, 0.076, F]);
+  rings.push([-0.214, 0.015, 0.056, 0.103, W], [-0.267, 0.012, 0.059, 0.083, W], [-0.298, 0.012, 0.052, 0, W]);
+  const n = crowd ? 6 : 9;
+  b.join(skin(n, rings.length - 1, (u, v) => {
+    const [y, x, z, r] = rings[round(v * (rings.length - 1))];
+    return [s * (x + out * soft(0.07, -0.045, y)) + big * r * sin(u * TAU), y, z + big * r * cos(u * TAU)];
+  }, (p, m, u, v) => {
+    const c = rings[round(v * (rings.length - 1))][4], lit = soft(-0.43, 0.53, m[1] + m[0] * s * 0.5);
+    return [mix3(c, lin(BLACK), (1 - lit) * 0.34), mix(0.57, 1, soft(0.035, -0.17, p[1])), c === K ? 'cloth' : 'fur'];
+  }));
+  b.fine = true;
+  if (!crowd) fingers(b, s * (0.012 + out), big, W, !K);
+  else if (!bands) for (const i of [-1, 0, 1]) b.join(egg(5, 2,
+    [s * 0.012 + i * 0.054, -0.256, 0.131 - abs(i) * 0.017], [0.045, 0.052, 0.052], plain(W)));
+  if (trim) b.join(tube(n, 2, t => [s * 0.023, -0.118 - t * 0.034, 0.02 + t * 0.008],
+    t => 0.088 + 0.007 * sin(t * PI), (p, m, u, v) => [lin(v === 0.5 ? 0xffe583 : trim), 1], { made: 'gold' }));
+  b.fine = false;
+}
+
 function leg(b, { fur, paw, crowd }) {
-  const F = lin(fur), W = lin(paw), D = mix3(F, lin(BLACK), 0.4); solid(b, inEgg([0, -0.135, 0.04], [0.1, 0.075, 0.135], crowd ? 0.8 : 0.86));
-  b.join(tube(crowd ? 6 : 9, 2, t => [0, 0.05 - t * 0.17, -0.005 + t * 0.012], t => 0.092 - 0.01 * t, (p, m, u, t) => [mix3(F, W, soft(0.4, 1, t)), mix(0.45, 0.9, t)]));
-  b.join(egg(crowd ? 7 : 10, 4, [0, -0.135, 0.04], [0.1, 0.075, 0.135], (p, m) => [mix3(D, W, soft(-0.75, 0.1, m[1])), mix(0.4, 1, soft(-0.7, 0.2, m[1]))], { squash: p => [p[0], max(p[1], -0.193), p[2]] }));
-  if (!crowd) { b.fine = true; for (const i of [-1, 0, 1]) b.join(egg(5, 3, [i * 0.054, -0.15, 0.142 - abs(i) * 0.022], [0.03, 0.038, 0.036], (p, m) => [W, mix(0.5, 1, soft(-0.3, 0.6, m[1]))])); b.fine = false; }
-}
-const LOZENGE = [[0, 1], [-1, 0], [0, -1], [1, 0]];
-// A cape in deep folds that opens like a bell, with a lining and a gold hem. It hangs from the neck, which is `front` ahead of its joint.
-function cape(b, { color, lining, hem = GOLD, long = 0.55, neck = 0.17, wide = 0.43, folds = 7, steps = 21, rows = 5, open = 100, front = 0.12, deep = 0.035, band = 0.09, tight = 0.9, split = 0, sign = null, stitch = null, velvet = 0 }) {
-  const done = loosen(b), K = lin(color), L = mix3(K, [1, 0.75, 0.7], 0.16 + 0.1 * velvet), D = mix3(K, lin(0x12041c), 0.62 + 0.12 * velvet), I = lin(lining ?? 0x2a0716);
-  const at = (u, v, off = 0, flat = null) => { const p = u * 2 - 1, a = p * open * DEG * mix(1, 0.93, v), fold = flat ?? cos(p * PI * folds), r = mix(neck, wide, v ** 0.82) + deep * fold * soft(0.02, 0.9, v) + off, y = 0.005 - long * v * (1 - 0.06 * abs(p) - split * cos(p * PI / 2) ** 6 * v) + 0.016 * fold * v * v; return [sin(a) * r, y, front - cos(a) * r * tight - 0.05 * v * v]; };
-  b.join(skin(steps, rows, (u, v) => at(u, v), (p, n, u, v) => { const f = 0.5 + 0.5 * cos((u * 2 - 1) * PI * folds), s = soft(0.05, 0.6, v); return [mix3(mix3(D, K, 1 - s + s * f ** 0.8), L, s * f * f * 0.8), mix(0.62, 1, soft(0, 0.3, v)) * mix(1, 0.6 + 0.4 * f, s)]; }, { made: 'loose', closed: false, flip: true }));
-  b.join(skin(steps, Array.from({ length: rows + 1 }, (_, i) => i / rows).filter(v => v > 0.32), (u, v) => at(u, v, -0.016), (p, n, u, v) => [I, mix(0.35, 0.7, v)], { made: 'loose', closed: false, flip: false }));          // nobody can look further up than this
-  const H = [[1 - band, 0.007], [1 - band * 0.35, 0.014], [1.012, 0.002]];
-  b.fine = true; b.join(skin(steps, H.length - 1, (u, v) => at(u, ...H[round(v * (H.length - 1))]), plain(hem), { made: 'hem', closed: false, flip: true })); b.fine = false;
-  // Embroidery above the hem: a gold cord that rises to a point on every fold, like the edge of a crown, and a lozenge under each point. It lies on the folds and moves with them.
-  //   stitch: { v: how far down the cord runs, rise: how high its points stand, in metres, gems: whether there are lozenges }. velvet: how much deeper than plain cloth the folds are, 0 to 1.
-  if (stitch) {
-    const { v: V = 0.79, rise = 0, gems = true, color: thread = GOLD } = stitch, crest = u => max(0, cos((u * 2 - 1) * PI * folds)) ** 3 * soft(0.95, 0.6, abs(u * 2 - 1)); b.fine = true;          // and it runs out flat toward the two edges, which are seen from the side
-    b.join(skin(steps, 1, (u, v) => at(u, v < 0.5 ? V - rise / long * crest(u) : V + 0.026, 0.009), plain(thread), { made: 'hem', closed: false, flip: true }));
-    if (gems) for (let j = -(folds >> 1); j <= folds >> 1; j++) { const u0 = 0.5 + j / folds, mid = (V + 0.026 + 1 - band) / 2; if (u0 > 0.04 && u0 < 0.96) b.join(skin(4, 1, (u, v) => { const [px, py] = LOZENGE[round(u * 4) % 4]; return at(u0 + px * v * 0.016 / (wide * 2 * open * DEG), mid - py * v * 0.015 / long, 0.012, 0.95); }, plain(thread), { made: 'hem', flip: true })); }
+  const F = lin(fur), W = lin(paw), D = mix3(F, lin(BLACK), 0.4);
+  const center = [0, -0.131, 0.039], radius = [0.111, 0.079, 0.133];
+  solid(b, inEgg(center, radius, crowd ? 0.79 : 0.85));
+  b.join(tube(crowd ? 6 : 8, 2, t => [0, 0.05 - t * 0.17, -0.005 + t * 0.012],
+    t => 0.092 - 0.01 * t, (p, m, u, t) => [mix3(F, W, soft(0.4, 1, t)), mix(0.45, 0.9, t)]));
+  const flat = p => [p[0], max(p[1], -0.193), p[2]];
+  b.join(egg(crowd ? 7 : 9, 4, center, radius,
+    (p, m) => [mix3(D, W, soft(-0.73, 0.27, m[1])), mix(0.4, 1, soft(-0.7, 0.2, m[1]))], { squash: flat }));
+  if (!crowd) {
+    b.fine = true;
+    for (const i of [-1, 0, 1]) b.join(egg(5, 3, [i * 0.064, -0.148, 0.166 - abs(i) * 0.023], [0.045, 0.05, 0.048],
+      (p, m) => [mix3(W, lin(0x9483a7), 0.24 * max(0, m[1])), mix(0.58, 1, soft(-0.4, 0.44, m[1]))], { squash: flat }));
     b.fine = false;
   }
-  // A sign in gold thread, smooth over the folds. sign: { shape: points [across, up] round its middle, from -1 to 1, k: half its height in metres, v: how far down, side: degrees round from the middle of his back, clear of his tail }.
-  if (sign) {
-    b.fine = true; const { shape: pts, k = 0.1, v: mid = 0.6, side = 0, color = GOLD, made = 'gold' } = sign, n = pts.length, r = mix(neck, wide, mid ** 0.82) + deep, thread = lin(color), rim = mix3(thread, [1, 0.95, 0.72], 0.45), heart = mix3(thread, lin(0x8a4308), 0.5), onto = (px, py) => at(0.5 + (side + px * k / r / DEG) / (2 * open), clamp(mid - py * k / long), 0.012, 0.95);
-    b.join(skin(n, [0, 0.55, 1], (u, v) => { const [px, py] = pts[round(u * n) % n]; return onto(px * v, py * v); }, (p, m, u, v) => [v > 0.9 ? rim : v > 0.3 ? thread : heart, 1], { made, flip: true })); b.fine = false;          // stitched from the middle out: deep in its heart, bright along the rim
-  }
-  // Three links, one below the other down the middle of his back. Its corners go by height, so every row of them turns as one.
-  done({ kind: 'cape', own: true, at: [0, 1 / 3, 2 / 3, 1].map(v => [0, -long * v, front - (mix(neck, wide, v ** 0.82) * tight + 0.05 * v * v)]).map((q, i) => i ? q : [0, 0, 0]) }, (x, y) => -y / long > 0.76 ? 2 : -y / long > 0.42 ? 1 : 0);
 }
-// A rolled collar and a round clasp with a star.
-function collar(b, { color, wide = 1, y = 0.6, clasp = true, crowd, trim = GOLD, made = 'cloth', hidden = false }) {          // hidden: under a mane, where only its gold edge shows
-  b.fine = true; const n = crowd ? 9 : 14; if (!hidden) b.join(turned(n, [[0.172, y + 0.02], [0.192, y - 0.004], [0.172, y - 0.03]].map(([r, h]) => [r * wide, h]), plain(color, 0.85), { made, deep: 0.94 }));
-  if (!crowd) b.join(turned(n, [[0.19, y - 0.008], [0.199, y - 0.018], [0.182, y - 0.032]].map(([r, h]) => [r * wide, h]), plain(trim), { made: 'gold', deep: 0.94 }));
-  if (clasp) { const z = 0.186 * wide; b.join(egg(12, 4, [0, y - 0.045, z + 0.012], [0.062, 0.062, 0.022], plain(trim), { made: 'gold' })); b.join(skin(8, 1, (u, v) => { const k = round(u * 8) % 2 ? 0.013 : 0.045; return [sin(u * TAU) * k * v, y - 0.045 + cos(u * TAU) * k * v, z + 0.037 - v * 0.004]; }, plain(0xfff6d8), { made: 'glint', flip: true })); } b.fine = false;
-}
-// A tail that follows a path. A fluffy one is fat in the middle, with locks lying along it that stand out toward its tip.
-function tail(b, { path, wide, fur, tip, steps = 7, rows = 8, bands = null, fluff = 0, long = 0.15, shine = 0 }) {
-  const done = loosen(b), p = along(path), F = lin(fur), K = lin(tip), B = bands && lin(bands), fat = t => wide * (fluff ? 0.42 + 0.72 * sin(PI * t ** 0.85) : 1 - 0.18 * t) * Math.sqrt(clamp(1 - t ** 6)) + 0.002;
-  b.join(tube(steps, rows, p, fat, (q, n, u, t) => [B && round(t * rows) % 2 ? B : mix3(F, K, soft(0.6, 1, t)), mix(0.5, 1, soft(0, 0.35, t))]));
-  for (let i = 0; i < fluff; i++) {
-    const t = 0.18 + 0.74 * i / (fluff - 1), c = p(t), d = unit(add(p(min(1, t + 0.05)), p(max(0, t - 0.05)), -1)), a = i * 2.4 + 0.6, s = unit(cross([0, 0, 1], d)), m = cross(d, s), out = add(s.map(v => v * cos(a)), m, sin(a));
-    b.join(lock(add(c, out, fat(t) * 0.8), add(d, out, 0.28 + 0.2 * t), out, long * (0.85 + 0.4 * dice(i + 7)), wide * 1.15, { root: mix3(F, K, t * 0.35), tip: K, curl: 0.22, late: 1.3, crest: shine ? 0.6 : 0.3, shine }));
+// Use the middle panel of the actual cloth for the embroidery. Its two free
+// bytes become coordinates from 0 to 1. Split the corners at the boundary
+// so the surrounding velvet keeps its own material and the shared normals.
+const PANEL = 147, BORDER = 0.25;
+function embroider(g, steps, levels) {
+  const cloth = g.toNonIndexed(), look = cloth.attributes.look.array, cols = steps + 1;
+  const top = levels[1], foot = levels.at(-2);
+  const inside = i => {
+    const j = g.index.getX(i), v = levels[floor(j / cols)];
+    return abs((j % cols) / steps * 2 - 1) <= BORDER && v >= top && v <= foot;
+  };
+  for (let i = 0; i < g.index.count; i += 3) {
+    if (!inside(i) || !inside(i + 1) || !inside(i + 2)) continue;
+    for (let c = i; c < i + 3; c++) {
+      const j = g.index.getX(c), u = (j % cols) / steps, v = levels[floor(j / cols)];
+      look.set([round(255 * (0.5 + (u - 0.5) / BORDER)), PANEL, 189, round(255 * (foot - v) / (foot - top))], c * 4);
+    }
   }
-  const near = (...c) => { let best = 0, d = 1e9; for (let i = 0; i <= 24; i++) { const l = hypot(...add(c, p(i / 24), -1)); if (l < d) { d = l; best = i / 24; } } return best; };
-  done({ kind: 'tail', own: true, at: [0, 0.34, 0.68, 1].map(p).map((q, i) => i ? q : [0, 0, 0]) }, (...c) => { const t = near(...c); return t > 0.72 ? 2 : t > 0.38 ? 1 : 0; });
+  return cloth;
+}
+
+// A velvet cape, flared from the shoulders and lined inside. Broad folds
+// open up into a smooth panel on the side opposite the wagging tail.
+function cape(b, { color, lining, hem = GOLD, long = 0.55, neck = 0.17, wide = 0.43, folds = 5,
+  steps = 24, open = 100, front = 0.12, deep = 0.035, band = 0.078, tight = 0.9, split = 0,
+  sign = null, stitch = null, velvet = 0 }) {
+  const done = loosen(b), K = lin(color), I = lin(lining), trim = lin(hem);
+  const L = mix3(K, lin(0xffc599), 0.07 + 0.055 * velvet), D = mix3(K, lin(0x160621), 0.7 + 0.1 * velvet);
+  const levels = sign ? (steps > 16 ? [0, 0.285, 0.433, 0.612, 0.772, 1] : [0, 0.31, 0.55, 0.772, 1]) : [0, 0.34, 0.68, 1];
+  const wave = (u, v) => {
+    const p = 2 * u - 1, bend = sign ? 0.4 * sin(PI * v) * sin(PI * p) : 0;
+    const ripple = cos(p * PI * folds + bend);
+    return sign ? mix(0.98 - 0.51 * (p / BORDER) ** 2, ripple, soft(0.12, 0.32, abs(p))) : ripple;
+  };
+  function at(u, v, off = 0) {
+    const p = u * 2 - 1, base = mix(neck, wide, v ** 0.86), spread = open * DEG * mix(1, 0.945, v);
+    let a = p * spread;
+    if (sign) {
+      const mid = sign.side * DEG * soft(0, 0.4, v), arc = min(0.55, sign.k / (base + 0.012));
+      const side = Math.sign(p), t = (abs(p) - BORDER) / (1 - BORDER);
+      a = t < 0 ? mid + arc * p / BORDER : mix(mid + side * arc, side * spread, t);
+    }
+    const fold = wave(u, v), r = base + off + deep * fold * soft(0.02, 0.88, v);
+    const y = 0.003 - long * v * (1 - 0.08 * p * p - split * cos(p * PI / 2) ** 6 * v)
+      - (0.012 * fold + 0.004 * sin(2 * PI * p)) * v * v;
+    return [sin(a) * r, y, front - cos(a) * r * tight - 0.054 * v * v];
+  }
+  const cloth = skin(steps, levels, (u, v) => at(u, v), (p, n, u, v) => {
+    const f = 0.5 + 0.5 * wave(u, v), s = soft(0.05, 0.57, v), outside = soft(0.25, 0.48, abs(u * 2 - 1));
+    const c = mix3(mix3(D, K, 0.13 + 0.87 * f), L, f ** 3 * (0.35 + 0.65 * s) * outside);
+    const hidden = mix(0.45, 1, soft(0, 0.28, v));
+    return [c, hidden * mix(1, 0.58 + 0.42 * f, outside * s)];
+  }, { made: 'loose', closed: false, flip: true });
+  b.join(sign ? embroider(cloth, steps, levels) : cloth);
+  b.join(skin(steps, levels.filter(v => v > 0.46), (u, v) => at(u, v, -0.013),
+    (p, n, u, v) => [I, mix(0.43, 0.77, v)], { made: 'loose', closed: false, flip: false }));
+  b.fine = true;
+  const H = [[1 - band, 0.009], [1 - band * 0.42, 0.016], [1.006, 0.001]];
+  const shades = [mix3(trim, lin(0x733208), 0.73), mix3(trim, lin(0xfff5c2), 0.46), trim];
+  b.join(skin(steps, 2, (u, v) => at(u, ...H[round(v * 2)]), (p, n, u, v) => [shades[round(v * 2)], 1],
+    { made: 'hem', closed: false, flip: true }));
+  if (stitch) {
+    const { v: V, rise = 0, gems = true } = stitch;
+    const cord = u => V - rise / long * max(0, wave(u, V)) ** 2;
+    b.join(skin(steps, 1, (u, v) => at(u, cord(u) + v * 0.024, 0.013), plain(trim), { made: 'hem', closed: false, flip: true }));
+    if (gems) for (let j = -4; j <= 4; j++) {
+      const u0 = 0.5 + j * 0.108, mid = (cord(u0) + 0.024 + 1 - band) / 2;
+      b.join(skin(4, 1, (u, v) => at(u0 + sin(u * TAU) * v * 0.013, mid - cos(u * TAU) * v * 0.036, 0.023),
+        plain(0xffea98), { made: 'hem', flip: false }));
+    }
+  }
+  b.fine = false;
+  // Three links down the back. All trim and embroidery use these same joints.
+  const joints = [0, 1 / 3, 2 / 3, 1].map(v => [0, -long * v, front - (mix(neck, wide, v ** 0.86) * tight + 0.054 * v * v)]);
+  joints[0] = [0, 0, 0];
+  done({ kind: 'cape', own: true, at: joints }, (x, y) => -y / long > 0.76 ? 2 : -y / long > 0.42 ? 1 : 0);
+}
+// Turn the ends of the cloak over the shoulders. The clasp sits below the
+// chin, on the high point of the roll. Shadow gathers in the fold above it.
+function collar(b, { color, stone, crowd = false }) {
+  const K = lin(color), shade = mix3(K, lin(0x190920), 0.67);
+  b.fine = true;
+  b.join(skin(crowd ? 8 : 10, [0, 0.46, 0.84, 1], (u, v) => {
+    const a = (u * 2 - 1) * 1.96, front = max(0, cos(a)), wave = sin(v * PI);
+    const x = (0.19 + 0.054 * v + 0.013 * wave) * sin(a);
+    const z = (0.206 + 0.032 * v + 0.025 * wave) * cos(a);
+    return [x, 0.595 - 0.065 * front ** 2 - (0.038 + 0.04 * front) * v, z];
+  }, (p, n, u, v) => [v === 1 ? lin(GOLD) : v === 0 ? shade : K,
+    0.69 + 0.31 * v, 'cloth', v === 1 ? 0.23 : 0.07], { closed: false, flip: false }));
+  jewel(b, [0, 0.497, 0.249], 0, crowd ? 0.056 : 0.068, stone, { sides: crowd ? 6 : 8, tall: 1 });
+  b.fine = false;
+}
+
+// Three overlapping locks make a lighter bib just below the brooch.
+function bib(b, fur, tip) {
+  const F = lin(fur), T = lin(tip);
+  b.fine = true;
+  for (const i of [-1, 0, 1]) b.join(skin(3, [0, 0.56, 1], (u, v) => {
+    const x = i * (0.048 + v * 0.044) + (u - 0.5) * 0.124 * (1 - v ** 2);
+    const y = 0.51 - (0.169 - abs(i) * 0.055) * v;
+    const z = 0.179 + 0.094 * v + (0.04 + 0.019 * sin(u * PI)) * sin(v * PI) - 1.9 * x * x;
+    return [x, y, z];
+  }, (p, n, u, v) => [mix3(F, T, v * (0.63 + 0.37 * sin(u * PI))), 0.68 + 0.32 * v, 'fur', 0.21 * v, u],
+  { closed: false, flip: false }));
+  b.fine = false;
+}
+
+// The brush, including its tip, is one continuous skin on three links.
+// Broad curls follow the spine on both sides. Each turns out at the end.
+function tail(b, { path, wide, fur, tip, steps = 7, rows = 8, bands = null, curls = 0, shine = 0, brush = false }) {
+  const done = loosen(b), p = along(path), F = lin(fur), K = lin(tip), B = bands && lin(bands);
+  function fat(v) {
+    const r = brush ? 0.61 + 0.51 * soft(0.46, 0.81, v) : curls ? 0.37 + 0.72 * sin(PI * v ** 0.98) : 1 - 0.17 * v;
+    return wide * r * Math.sqrt(clamp(1 - v ** (curls ? 5 : 10)));
+  }
+  b.join(tube(steps, rows, p, fat, (q, n, u, t) => {
+    const crest = 0.5 + 0.5 * sin(TAU * u), pale = soft(B ? 0.73 : 0.43, 1, t);
+    const c = B && round(t * rows) % 2 ? B : mix3(F, K, pale * (0.64 + 0.36 * crest));
+    return [c, mix(0.48, 1, soft(0, 0.34, t)), 'fur', shine * pale * 0.46, crest];
+  }));
+  for (let i = 0; i < curls; i++) {
+    const t = 0.16 + 0.5 * i / (curls - 1), a = 2.4 * i + 0.3;
+    b.join(skin(5, [0, 0.44, 0.74, 1], (u, v) => {
+      const k = t + 0.286 * v, d = unit(add(p(k + 0.01), p(k - 0.01), -1));
+      const s = unit(cross([0, 0, 1], d)), m = cross(d, s), angle = a + 0.5 * v;
+      const out = add(s.map(r => r * cos(angle)), m, sin(angle));
+      const w = wide * (1 - v ** 2) * (0.37 + 0.22 * sin(v * PI));
+      const height = fat(k) * 0.7 + wide * (0.74 * v ** 2 + 0.21 * sin(v * PI));
+      return add(add(p(k), out, height + w * cos(u * TAU)), cross(d, out), w * sin(u * TAU) * 1.36);
+    }, (q, n, u, v) => {
+      const ridge = 0.5 + 0.5 * cos(u * TAU);
+      return [mix3(F, K, (0.16 * t + 0.83 * v * v) * (0.5 + 0.5 * ridge)), 0.61 + 0.39 * v,
+        'fur', shine * v * v * ridge, ridge];
+    }));
+  }
+  // Pick the closest sample of the axis, including around the bend.
+  const line = Array.from({ length: 25 }, (_, i) => p(i / 24));
+  done({ kind: 'tail', own: true, at: [[0, 0, 0], p(0.34), p(0.68), p(1)] }, (x, y, z) => {
+    let best = 0, closest = Infinity;
+    for (let i = 0; i < line.length; i++) {
+      const q = line[i], d = (x - q[0]) ** 2 + (y - q[1]) ** 2 + (z - q[2]) ** 2;
+      if (d < closest) { closest = d; best = i; }
+    }
+    return best > 17 ? 2 : best > 9 ? 1 : 0;
+  });
 }
 
 // ---------- what they wear ----------
-// One band of gold that rises into points, inside and out, with rubies set in it. A crown, not a ring of cones.
-// Light and shade are painted on: a pale ridge up the middle of each point, deep gold in the valleys, a bright rim on the band. So it looks like cut metal from every side.
-function crown(b, y, jewel, { r = 0.2, points = 8, tall = 0.17, x = 0, z = 0.0 } = {}) {
-  const Y = lin(0xffd24e), D = lin(0xcc720c), I = lin(0xc0690c), J = lin(0xf7ab2a), ridge = u => 1 - abs(((u * points + 0.5) % 1) - 0.5) * 2, top = u => { const k = abs(((u * points + 0.5) % 1) - 0.5) * 2; return mix(0.2, 1, 1 - (1 - (1 - k)) ** 1.25); }, n = points * 2;
-  const wall = (o, inside) => b.join(skin(n, [0, 0.3, 0.32, 1], (u, v) => { const h = v < 0.31 ? v / 0.31 * 0.062 : 0.062 + (v - 0.32) / 0.68 * (tall * top(u)), R = r + (v < 0.31 ? 0.014 * sin(v / 0.31 * PI) : 0) + h * 0.3 + o; return [x + sin(u * TAU) * R, y + h, z + cos(u * TAU) * R]; }, (p, m, u, v) => { const k = v < 0.31 ? (v < 0.1 ? 0.3 : 1) : v < 0.4 ? 0.12 + 0.5 * ridge(u) : 0.35 + 0.65 * ridge(u); return [mix3(inside ? I : D, inside ? J : Y, k), inside ? 0.7 : 1, 'gold']; }, { flip: !inside }));
-  wall(0, false); wall(-0.016, true); b.fine = true;
-  for (let i = 0; i < points; i++) { const a = i / points * TAU, R = r + (0.062 + tall) * 0.3; b.join(egg(6, 3, [x + sin(a) * R, y + 0.072 + tall, z + cos(a) * R], [0.034, 0.034, 0.034], (q, m) => [mix3(D, Y, soft(-0.9, 0.5, m[1])), 1], { made: 'gold' })); }
-  for (let i = 0; i < points; i++) { const a = i / points * TAU, k = i ? 0.024 : 0.05, R = r + 0.022, Yy = i ? 0.034 : 0.05; if (!i) b.join(egg(12, 3, [x, y + Yy, z + R + 0.002], [0.068, 0.068, 0.02], plain(0xffdf73), { made: 'gold' })); b.join(egg(i ? 5 : 9, i ? 3 : 4, [x + sin(a) * (R + (i ? 0 : 0.012)), y + Yy, z + cos(a) * (R + (i ? 0 : 0.012))], [k, k, k * 0.8], plain(jewel), { made: 'gem' })); } b.fine = false;
+// A faceted stone and its bevel, viewed along [sin(a), 0, cos(a)]. The table
+// catches the sky. The lower facets let light back out through the colour.
+function jewel(b, [x, y, z], a, r, color, { sides = 8, rim = GOLD, tall = 1.1 } = {}) {
+  const gem = lin(color), edge = lin(rim);
+  const facet = (px, py, pz) => [x + r * (cos(a) * px + sin(a) * pz), y + r * tall * py, z + r * (cos(a) * pz - sin(a) * px)];
+  const mount = (u, v, depth) => facet(v * sin(u * TAU), v * cos(u * TAU), depth);
+  b.join(skin(sides, [0.685, 0.88, 1], (u, v) => mount(u, v, v === 1 ? -0.18 : v > 0.8 ? 0.13 : 0.23),
+    (p, n, u, v) => [v === 1 ? mix3(edge, lin(0x91340c), 0.62) : mix3(edge, lin(0xfff6af), v > 0.8 ? 0.14 : 0.8), 1],
+    { made: 'gold', flip: true }));
+  b.join(skin(sides, [0, 0.41, 0.735], (u, v) => mount(u, v, v > 0.5 ? 0.191 : 0.5 - v * 0.18), (p, n, u, v) => {
+    const table = v < 0.5, bottom = -cos(u * TAU);
+    const k = table ? 0.78 : 0.16 + 0.74 * soft(-0.32, 0.9, bottom);
+    const c = mix3(lin(0x320823), gem, k);
+    const glimmer = table && v && u > 0.8 ? 0.38 : 0.14 * v * max(0, bottom);
+    return [mix3(c, lin(0xffe6d4), glimmer), 1, 'gem', 0.28 + glimmer * 0.56];
+  }, { flip: true }));
+  if (r > 0.045) b.join(skin(8, 1, (u, v) => {
+    const k = (round(u * 8) % 2 ? 0.052 : 0.18) * v;
+    return facet(-0.251 + k * sin(u * TAU), 0.224 + k * cos(u * TAU), 0.493);
+  }, plain(0xfff3dd), { made: 'glint', flip: true }));
 }
-// A ribbon tied by an ear: two plump loops, a knot and two short tails.
-function bow(b, [x, y, z], color, k = 1) {
-  const R = lin(color), D = mix3(R, lin(0x3a0416), 0.6), L = mix3(R, [1, 0.7, 0.72], 0.3), at = p => [x + p[0] * k, y + p[1] * k, z + p[2] * k];
-  for (const s of [-1, 1]) {
-    b.join(skin(7, 4, (u, v) => { const a = u * TAU, w = 0.062 * sin(PI * min(1, 0.1 + v * 0.82)) ** 0.7; return at([s * (0.012 + 0.125 * v), sin(a) * w + 0.03 * v * v, cos(a) * w * 0.5]); }, (p, n, u, v) => [mix3(D, mix3(R, L, soft(0.2, 0.9, n[1])), soft(0, 0.45, v)), mix(0.45, 1, soft(0, 0.4, v))], { made: 'cloth' }));
-    b.join(lock(at([s * 0.01, -0.015, 0.01]), [s * 0.55, -1, 0.1], [0, 0.1, 1], 0.105 * k, 0.06 * k, { root: D, tip: R, steps: 2, deep: 0.2, made: 'cloth' }));
+
+// The inside, outside and cut edges meet in one strip. Alternating the heights
+// leaves daylight between the points, including from the rear chase camera.
+function crown(b, y, stone, { r = 0.2, points = 8, tall = 0.17 } = {}) {
+  const gold = lin(0xffbe26), light = lin(0xffeb92), deep = lin(0xa64006);
+  const top = u => {
+    const i = round(u * points), ridge = 1 - 2 * abs(u * points - i);
+    return 0.076 + tall * mix(0.06, i % 2 ? 0.61 : 0.92, ridge ** 1.8);
+  };
+  const radius = h => r + 0.26 * h;
+  b.join(skin(points * 4, 3, (u, v) => {
+    const h = v === 0 ? 0.05 : v === 1 ? 0.008 : top(u);
+    const R = radius(h) + (v < 0.5 ? 0.009 : -0.014);
+    return [sin(u * TAU) * R, y + h, cos(u * TAU) * R];
+  }, (p, n, u, v) => {
+    const ridge = 0.5 + 0.5 * cos(u * points * TAU), inner = v > 0.5;
+    const c = mix3(deep, gold, inner ? 0.46 : 0.27 + 0.73 * ridge);
+    return [mix3(c, light, v === 0 || v === 1 ? 0.02 : 0.16 + 0.55 * ridge), inner ? 0.66 : 1];
+  }, { made: 'gold', flip: true }));
+  const rows = [[-0.003, -0.027], [0, 0], [0.022, 0.009], [0.028, 0.02], [0.023, 0.034], [0.027, 0.069], [0.014, 0.079]];
+  const band = [lin(0x4a180c), deep, gold, light, deep, gold, light];
+  b.join(turned(2 * points, rows.map(([R, h]) => [r + R, y + h]),
+    (p, n, u, v) => [band[round(v * (band.length - 1))], 1], { made: 'gold', flip: true }));
+  b.fine = true;
+  for (let i = 0; i < points; i++) {
+    const u = i / points, a = u * TAU, h = top(u), R = radius(h), k = i % 2 ? 0.021 : 0.031;
+    b.join(egg(5, 3, [sin(a) * R, y + h + 0.005, cos(a) * R], [k, k * 1.1, k], (p, n) =>
+      [mix3(deep, light, soft(-0.94, 0.57, n[1])), 1], { made: 'gold' }));
+    const axis = i === 0 || i === points / 2, seat = r + 0.032;
+    const center = [sin(a) * seat, y + (axis ? 0.067 : 0.046), cos(a) * seat];
+    if (axis) jewel(b, center, a, 0.064, stone, { tall: 1.06 });
+    else b.join(skin(6, 1, (u, v) => {
+      const w = sin(u * TAU) * 0.02 * v, R = seat + 0.011 - v * 0.014;
+      return [sin(a) * R + cos(a) * w, center[1] + cos(u * TAU) * 0.019 * v, cos(a) * R - sin(a) * w];
+    }, (p, n, u, v) => [mix3(lin(stone), lin(0xffad74), v ? 0 : 0.41), 1], { made: 'gem', flip: true }));
   }
-  b.join(egg(7, 5, at([0, 0, 0.012]), [0.03 * k, 0.034 * k, 0.03 * k], (p, n) => [mix3(R, L, soft(0, 0.8, n[1])), 1], { made: 'cloth' }));
-}
-// A polished dome, a studded leather band, a gold strip over the top and a badge in front.
-function helmet(b, { shell, band, gem, badge = 'gem', plume = null, cups = null, crowd, wide = 0.385 }) {
-  const n = crowd ? 12 : 18, S = lin(shell), D = mix3(S, lin(0x1a1030), 0.55), top = 0.655, low = 0.375, DEEP = { deep: 0.98, z: -0.01, k: 0.95 };
-  solid(b, inLathe([[wide * 0.985, low + 0.07], [wide * 0.9, low + 0.15], [wide * 0.67, low + 0.225], [wide * 0.36, low + 0.268], [0.001, low + 0.28]], DEEP)); solid(b, inLathe([[wide * 1.055, low + 0.003], [wide * 1.05, low + 0.068]], DEEP));
-  b.join(turned(n, [[wide * 0.99, low], [wide * 0.985, low + 0.07], [wide * 0.9, low + 0.15], [wide * 0.67, low + 0.225], [wide * 0.36, low + 0.268], [0.001, low + 0.28]], (p, m) => [mix3(D, S, soft(-0.1, 0.55, m[1])), 1], { made: 'steel', deep: 0.98, z: -0.01 }));
-  b.join(turned(n, [[wide * 0.99, low + 0.075], [wide * 1.05, low + 0.066], [wide * 1.055, low + 0.005], [wide * 0.96, low - 0.008]], plain(band), { made: 'hide', deep: 0.98, z: -0.01 }));
-  // The strip runs from the badge to the back of the neck, a finger proud of the dome all the way.
-  const DOME = [[0.99, 0.02], [0.985, 0.07], [0.9, 0.15], [0.67, 0.225], [0.36, 0.268], [0, 0.283]], over = t => { const k = abs(t) * 5, i = min(4, floor(5 - k)), f = 5 - k - i, [a, c] = DOME[i], [d, e] = DOME[i + 1]; return [0, low + mix(c, e, f), -0.01 + (t < 0 ? 1 : -1) * wide * mix(a, d, f)]; };
-  b.join(skin(3, crowd ? 6 : 10, (u, v) => { const t = v * 2 - 1, q = over(t), o = unit([0, q[1] - low + 0.08, (q[2] + 0.01) * 0.62]), k = u * 2 - 1; return add([k * 0.052, q[1], q[2]], o, abs(k) > 0.9 ? 0.006 : 0.02); }, plain(GOLD), { made: 'gold', closed: false, flip: true }));
-  b.fine = true; const studs = crowd ? 6 : 10; for (let i = 0; i < studs; i++) { const a = (i + 0.5) / studs * TAU; b.join(egg(4, 2, [sin(a) * wide * 1.055, low + 0.035, -0.01 + cos(a) * wide * 1.035], [0.018, 0.018, 0.018], plain(GOLD), { made: 'gold' })); }
-  const z = wide * 1.035 - 0.004; b.join(egg(crowd ? 8 : 14, 3, [0, low + 0.045, z], [0.075, 0.075, 0.026], plain(GOLD), { made: 'gold' }));
-  if (badge === 'cat') { for (const s of [-1, 1]) b.join(lock([s * 0.032, low + 0.095, z + 0.004], [s * 0.35, 1, 0], [0, 0, 1], 0.05, 0.05, { root: GOLD, tip: GOLD, steps: 2, made: 'gold', shut: 1 })); b.join(egg(6, 3, [0, low + 0.043, z + 0.014], [0.045, 0.04, 0.02], plain(gem), { made: 'gem' })); } else b.join(egg(crowd ? 6 : 12, 4, [0, low + 0.045, z + 0.012], [0.05, 0.05, 0.022], plain(gem), { made: 'gem' }));
   b.fine = false;
-  // A plume that stands along the strip like a brush: narrow at its foot and full above, so that it is as good from behind as from the side. Its edge is cut into feathers, gold at their ends.
-  if (plume) {
-    const A = lin(plume), D2 = mix3(A, lin(0x3a0614), 0.68), L = mix3(A, [1, 0.62, 0.16], 0.72), n2 = 14;
-    b.join(skin(6, n2, (u, v) => { const t = mix(-0.62, 0.8, v), q = over(t), o = unit([0, q[1] - low + 0.1, (q[2] + 0.01) * 0.8 - 0.05]), up = max(0, cos(u * TAU)), side = sin(u * TAU), cut = round(v * n2) % 2 ? 0.8 : 1.12, h = (0.06 + 0.23 * sin(PI * clamp(v * 0.9 + 0.1)) ** 0.75) * cut; return add([side * (up > 0.3 ? 0.112 : 0.05) * sin(PI * mix(0.12, 0.9, v)) ** 0.8, q[1], q[2] - up * up * 0.07], o, 0.012 + up * h); }, (p, n, u, v) => { const up = max(0, cos(u * TAU)), tip = soft(0.6, 1, up) * (round(v * n2) % 2 ? 0.2 : 1); return [mix3(mix3(D2, A, soft(0, 0.45, up)), L, tip), mix(0.42, 1, up), 'cloth', 0.12 * tip]; }, { made: 'cloth' }));
+}
+// The satin loops pinch into a knot, with two short notched ribbon ends.
+function bow(b, [x, y, z], color, k = 1) {
+  const R = lin(color), D = mix3(R, lin(0x410720), 0.73), L = lin(0xff90a5);
+  const at = (a, h, d) => [x + k * (0.97 * a + h * 0.24), y + k * (0.97 * h - 0.24 * a), z + k * (d + 0.23 * a)];
+  for (const s of [-1, 1]) {
+    b.join(skin(8, [0, 0.21, 0.61, 0.87, 1], (u, v) => {
+      const a = u * TAU, w = (v === 1 ? 0 : 0.023 + 0.052 * sin(PI * v * 0.66));
+      const tuck = 1 - 0.5 * cos(a * 3) * (1 - v);
+      return at(s * (0.006 + 0.129 * v), w * sin(a) + 0.024 * v, w * 0.5 * cos(a) * tuck);
+    }, (p, n, u, v) => {
+      const fold = sin(3 * u * TAU) ** 2;
+      const c = mix3(D, R, soft(0, 0.66, v + 0.25 * fold));
+      return [mix3(c, L, 0.46 * soft(0.23, 0.84, n[1]) * v), mix(0.58, 1, soft(0, 0.5, v))];
+    }, { made: 'cloth' }));
+    for (const side of [-1, 1]) b.join(skin(2, 2, (u, v) => {
+      const notch = v === 1 && u === 0.5 ? 0.028 : 0;
+      return at(s * (0.061 * v + 0.007) + (u - 0.5) * (0.039 + v * 0.04),
+        -v * 0.12 + notch, 0.025 * sin(v * PI) - 0.01 + 0.008 * sin(u * PI));
+    }, (p, n, u, v) => [mix3(D, R, v * 0.78 + 0.18 * sin(u * PI)), 1],
+    { made: 'cloth', closed: false, flip: side < 0 }));
   }
+  b.join(egg(8, 4, at(0, 0, 0.012), [0.034 * k, 0.039 * k, 0.031 * k],
+    (p, n) => [mix3(R, L, soft(0, 0.9, n[1]) * 0.46), 1], { made: 'cloth' }));
+  b.join(egg(5, 3, at(0, 0, 0.039), [0.017, 0.019, 0.012], plain(GOLD), { made: 'gold' }));
+}
+// A soft horsehair crest swept to one side over the dome. Keep the
+// cross sections upright even as it bends over the top and points back.
+function crest(b, color, distant) {
+  const A = lin(color), D = lin(0x79042e), L = lin(0xffb256);
+  const path = along([[0, 0.608, 0.17], [0.031, 0.784, 0.084], [-0.048, 0.871, -0.132],
+    [-0.104, 0.797, -0.365], [-0.058, 0.634, -0.465]]);
+  b.join(skin(distant ? 5 : 9, distant ? 6 : 10, (u, v) => {
+    const up = unit(add(path(min(1, v + 0.015)), path(max(0, v - 0.015)), -1));
+    const side = unit(cross([1, 0, 0], up)), across = cross(up, side);
+    const w = (0.041 + 0.066 * sin(v * PI) ** 0.75) * (1 - v ** 7);
+    return add(add(path(v), across, w * sin(u * TAU)), side, w * cos(u * TAU));
+  }, (p, m, u, v) => {
+    const ridge = max(0, cos(u * TAU)), base = mix3(D, A, 0.28 + 0.7 * ridge);
+    return [mix3(base, L, 0.5 * ridge ** 4), mix(0.59, 1, soft(0.04, 0.26, v)), 'cloth', 0.14 * ridge];
+  }));
+}
+
+// A polished dome, a studded leather band, a gold strip over the top and a badge in front.
+function helmet(b, { shell, band, gem, badge = 'gem', plume = null, cups = null, crowd, wide = 0.385, distant = false }) {
+  const n = distant ? 10 : crowd ? 12 : 18, S = lin(shell), D = mix3(S, lin(0x191333), 0.61);
+  const low = 0.375, deep = 0.98, z = -0.01;
+  const cap = [[0.99, 0], [0.985, 0.07], [0.9, 0.15], [0.67, 0.225], [0.36, 0.268], [0, 0.283]];
+  const rings = cap.map(([r, h]) => [wide * r, low + h]);
+  solid(b, inLathe(rings.slice(1), { deep, z, k: 0.95 }));
+  solid(b, inLathe([[wide * 1.055, low + 0.003], [wide * 1.05, low + 0.068]], { deep, z, k: 0.95 }));
+  b.join(turned(n, distant ? [rings[0], rings[2], rings[3], rings[5]] : rings, (p, m, u, v) => {
+    const sky = soft(0.15, 0.93, m[1]), pale = 0.68 + 0.32 * cos(u * 4 * PI) ** 2;
+    return [mix3(D, S, (0.23 + 0.77 * sky) * pale), 0.6 + 0.4 * soft(0.1, 0.46, v)];
+  }, { made: 'steel', deep, z }));
+  const leather = lin(band), edge = mix3(leather, lin(0x916baa), 0.37);
+  const brim = distant ? [[1.052, 0.071], [1.06, 0.002]] :
+    [[0.98, 0.078], [1.052, 0.068], [1.06, 0.055], [1.06, 0.009], [0.965, -0.006]];
+  b.join(turned(n, brim.map(([r, h]) => [wide * r, low + h]),
+    (p, m, u, v) => [v === 0.25 || v === 1 ? edge : leather, 1], { made: 'hide', deep, z }));
+  // The seam follows every ring of the dome. Roll the raised centre into
+  // a saddle for the plume, then taper both ends into the leather.
+  b.join(skin(2, 10, (u, v) => {
+    const i = round(abs(2 * v - 1) * 5), [r, h] = cap[5 - i], side = v < 0.5 ? 1 : -1;
+    const rise = u === 0.5 ? 0.021 : -0.006;
+    return [(u * 2 - 1) * (0.042 + 0.012 * r), low + max(0.045, h) + rise * (1 - r ** 3),
+      z + side * (wide * r * deep + rise * r)];
+  }, (p, m, u) => [lin(u === 0.5 ? 0xffde69 : 0xec911e), 1], { made: 'gold', closed: false, flip: true }));
+  b.fine = true;
+  const studs = distant ? 0 : crowd ? 6 : 10;
+  for (let i = 0; i < studs; i++) {
+    const a = (i + 0.5) * TAU / studs;
+    b.join(egg(4, 2, [sin(a) * wide * 1.06, low + 0.034, z + cos(a) * wide * 1.04],
+      [0.018, 0.018, 0.018], plain(GOLD), { made: 'gold' }));
+  }
+  const front = wide * 1.04 - 0.003;
+  if (badge === 'cat' && !distant) for (const s of [-1, 1]) b.join(lock([s * 0.032, low + 0.095, front], [s * 0.35, 1, 0],
+    [0, 0, 1], 0.052, 0.056, { root: GOLD, tip: GOLD, steps: 2, made: 'gold', shut: 1 }));
+  jewel(b, [0, low + 0.052, front], 0, 0.075, gem, { sides: distant ? 4 : 8, tall: 1 });
+  if (plume) b.join(skin(8, 1, (u, v) => {
+    const d = v * (round(u * 8) % 2 ? 0.012 : 0.038);
+    return [sin(u * TAU) * d, low + 0.052 + cos(u * TAU) * d, front + 0.04 - 0.006 * v];
+  }, plain(0xfff1b1), { made: 'glint', flip: true }));
+  b.fine = false;
+  if (plume) crest(b, plume, distant);
   // Steel cups for the ears of Daisy's soldiers.
   if (cups) for (const s of [-1, 1]) { const a = -s * cups.tilt, w = cups.wide * 1.16, at = (X, Y, Z) => [s * cups.x + X * cos(a) - Y * sin(a), cups.y + X * sin(a) + Y * cos(a), -0.03 + Z]; b.join(skin(4, 2, (u, v) => { const k = u * TAU + PI / 4, r = w * (1.02 - v * 0.98) * 1.15; return at(sin(k) * r, cups.tall * 1.1 * v, cos(k) * r * 0.62 - 0.05 * v); }, (p, n, u, v) => [n[2] > 0.5 ? mix3(D, S, 0.25) : mix3(D, S, 0.4 + 0.6 * v), 1], { made: 'steel' })); }
 }
 // Under the helmet, and short enough to stay there: three hairs that will not lie down, and a sticking plaster.
 function bareHead(h, dark, light) {
   h.fine = true; for (let i = -1; i <= 1; i++) h.join(lock([i * 0.06, 0.56 - abs(i) * 0.012, -0.02], [i * 0.55, 1, -0.25], [0, 0.2, 1], 0.105 - abs(i) * 0.015, 0.075, { root: dark, tip: light, curl: 0.35, steps: 2 }));
-  for (const t of [0.4, 1.95]) h.add(G.box, 0xf0c9a0, 0.14, 0.515, 0.17, 0.16, 0.046, 0.03, -0.75, 0.45, t); h.fine = false;
+  // Adhesive strips follow the slope of the forehead, right down to the tips.
+  for (const s of [-1, 1]) h.join(skin(2, [0, 0.15, 0.5, 0.85, 1], (u, v) => {
+    const h = (v - 0.5) * 20, t = (u - 0.5) * (v === 0 || v === 1 ? 4 : 7);
+    const { at, out } = spot(45 + (s * h + t) * 1.61, 53 - h + s * t);
+    return add(at, out, s > 0 ? 0.01 : 0.005);
+  }, (p, n, u, v) => [lin(v === 0 || v === 1 ? 0xe39064 : 0xffd3a1), 1, 'hide'],
+  { closed: false, flip: false }));
+  h.fine = false;
 }
 
 // Turned and moved after it is made.
@@ -302,133 +740,314 @@ function spear(b, s, { out = 0, pennant = 0xe23cff } = {}) {
   b.join(skin(3, 2, (u, v) => { const t = u, w = 0.085 * (1 - t * 0.95); return [x - s * (0.012 + t * 0.27), y + 0.72 - t * 0.05 + (v - 0.5) * 2 * w, z - 0.006 + 0.03 * sin(t * 5)]; }, (p, n, u, v) => [mix3(P, Q, 0.3 + abs(v - 0.5) * u), 1], { made: 'cloth', closed: false, flip: s < 0 }));
   done({ kind: 'held', side: s, at: [[x, y, z], [x, y + 1.2, z]] }, () => 0);
 }
-// A ruff of fur round the neck, over whatever is worn there: rows of [height, radius, how many, how long, how far it stands out].
-function ruff(b, rows, { root, tip, wide = 0.15, deep = 0.92, from = 0, to = 360, steps = 3 }) {
-  let id = 300; b.fine = true; for (const [y, r, n, long, off] of rows) for (let i = 0; i < n; i++) {
-    const j = dice(id++), a = mix(from, to, (i + 0.5 * (y > 0.57)) / n) * DEG + (j - 0.5) * 0.16, o = [sin(a), 0, cos(a)], w = off * (0.85 + 0.3 * j);
-    b.join(lock([o[0] * r, y, o[2] * r * deep], [o[0] * sin(w), -cos(w), o[2] * sin(w)], [o[0], 0.45, o[2]], long * (0.85 + 0.35 * j), wide * (0.88 + 0.24 * j), { root, tip, curl: 0.3, steps, deep: 0.34, late: 1.1 }));
+// Chonk's mantle. A rolled base fills the spaces between swept curls.
+// Keep the fur in front of the breastplate and let it fall behind the cape.
+function mantle(b) {
+  const root = lin(0x7d679f), white = lin(0xfdf3ff);
+  b.fine = true;
+  const ring = (a, r, y) => [sin(a) * r, y, cos(a) * r * 0.93];
+  b.join(skin(16, [0, 0.39, 0.72, 1], (u, v) => {
+    const r = 0.268 + 0.17 * v + 0.043 * sin(v * PI);
+    return ring(u * TAU, r, 0.61 - v * 0.127);
+  }, (p, n, u, v) => [mix3(root, white, 0.18 + 0.57 * v), 0.68 + 0.31 * v], { flip: false }));
+  for (let i = 0; i < 15; i++) {
+    const a = i * TAU / 15, j = dice(541 + i), end = 0.394 + 0.07 * j + 0.025 * sin(a) ** 2;
+    const arc = a + 0.072 * sin(a) + 0.03 * (j - 0.5);
+    b.join(skin(5, [0, 0.36, 0.72, 1], (u, v) => {
+      const t = u * TAU, w = (0.072 + 0.052 * sin(PI * v)) * (1 - v ** 3);
+      const r = 0.29 + 0.23 * v + 0.065 * sin(PI * v) + cos(t) * w * 0.48;
+      const y = mix(0.586, end, v) + cos(t) * w * 0.59 + 0.042 * sin(PI * v);
+      return ring(mix(a, arc, v) + w * sin(t) / r, r, y);
+    }, (p, n, u, v) => {
+      const k = 0.5 + 0.5 * cos(u * TAU);
+      return [mix3(root, white, (0.29 + 0.71 * v) * (0.31 + 0.69 * k)), 0.72 + 0.28 * v, 'fur', 0, k];
+    }));
   }
   b.fine = false;
 }
+
+// A raised boss, brass studs, and paw-print heraldry on a round shield.
+// Angle the face across Chonk's chest so it reads in his walking pose.
+function buckler(b) {
+  const f = unit([0.13, -0.42, 0.9]), side = unit(cross([0, 1, 0], f)), up = cross(f, side);
+  const mid = [0.25, -0.206, 0.284], wood = lin(0x91421e), rich = lin(0xe8a051), silver = lin(0xc3caef);
+  const surface = (x, y, d) => add(add(add(mid, side, x), up, y), f, d);
+  const on = (r, a, d) => surface(r * sin(a), r * cos(a), d);
+  const ring = [[0, 0.088, 'steel'], [0.073, 0.074, 'steel'], [0.103, 0.059, 'gold'], [0.113, 0.044, 'gold'],
+    [0.123, 0.029, 'hide'], [0.249, 0.02, 'hide'], [0.263, 0.05, 'gold'], [0.303, 0.044, 'steel'],
+    [0.323, 0.025, 'steel'], [0.314, -0.018, 'steel'], [0.104, -0.038, 'hide']];
+  b.join(skin(16, ring.length - 1, (u, v) => {
+    const [r, d] = ring[round(v * (ring.length - 1))];
+    return on(r, u * TAU, d);
+  }, (q, n, u, v) => {
+    const row = round(v * (ring.length - 1)), m = ring[row][2];
+    if (m === 'steel') return [mix3(lin(0x514572), silver, row < 9 ? 0.9 : 0.18), 1, m];
+    if (m === 'gold') return [lin(GOLD), 1, m];
+    return [mix3(wood, rich, 0.68 * (round(u * 16) % 2) + 0.21), 0.85, m];
+  }, { flip: true }));
+  b.fine = true;
+  for (let i = 0; i < 8; i++) {
+    b.join(egg(5, 2, on(0.281, i / 8 * TAU, 0.051), [0.022, 0.022, 0.022], plain(GOLD), { made: 'gold' }));
+  }
+  const badge = (x, y, d, w, h, material, color) => {
+    b.join(skin(9, [0, 0.82, 1], (u, v) => surface(x + w * v * sin(u * TAU), y + h * v * cos(u * TAU), d + 0.022 * (1 - v * v)),
+      (p, m, u, v) => [mix3(lin(color), lin(0xfedfb4), 0.17 * (1 - v)), 1], { made: material, flip: true }));
+  };
+  badge(0, -0.008, 0.082, 0.076, 0.064, 'gem', 0x8e23ad);
+  for (const s of [-1, 1]) {
+    badge(s * 0.055, 0.141, 0.038, 0.033, 0.046, 'gold', GOLD);
+    badge(s * 0.139, 0.064, 0.038, 0.032, 0.043, 'gold', GOLD);
+  }
+  b.fine = false;
+}
+
 // Two long tails of a scarf that stream out behind a runner, on springs of their own.
-function scarf(b, { color, tip, neck = 0.17, long = 0.62, front = 0.12 }) {
+function scarf(b, { color, tip, neck = 0.17, long = 0.62, front = 0.12, distant = false }) {
   const K = lin(color), L = lin(tip), D = mix3(K, lin(0x1a0424), 0.55); b.join(turned(9, [[neck * 0.92, 0.035], [neck * 1.22, 0.03], [neck * 1.3, -0.012], [neck * 1.05, -0.04]], (p, n) => [mix3(D, K, soft(-0.6, 0.3, n[1])), 1], { made: 'cloth', z: front }));
   for (const s of [-1, 1]) {
     const done = loosen(b), way = t => [s * (0.05 + 0.1 * t), 0.005 - long * t * (s > 0 ? 1 : 0.8), front - neck * 1.24 - 0.12 * t], wide = t => 0.05 + 0.034 * t;
-    b.join(skin(6, 5, (u, v) => { const [x, y, z] = way(v), a = u * TAU, w = wide(v) * (v > 0.99 ? 0.55 : 1); return [x + cos(a) * w, y + (v > 0.99 ? 0.05 * abs(cos(a)) : 0), z + sin(a) * 0.016 - 0.012 * sin(v * 7)]; }, (p, n, u, v) => [v > 0.62 && v < 0.85 ? L : mix3(D, K, 0.35 + 0.65 * soft(-0.4, 0.6, -n[2])), 1], { made: 'cloth' }));
+    b.join(skin(distant ? 4 : 6, distant ? 3 : 5, (u, v) => { const [x, y, z] = way(v), a = u * TAU, w = wide(v) * (v > 0.99 ? 0.55 : 1); return [x + cos(a) * w, y + (v > 0.99 ? 0.05 * abs(cos(a)) : 0), z + sin(a) * 0.016 - 0.012 * sin(v * 7)]; }, (p, n, u, v) => [v > 0.62 && v < 0.85 ? L : mix3(D, K, 0.35 + 0.65 * soft(-0.4, 0.6, -n[2])), 1], { made: 'cloth' }));
     done({ kind: 'scarf', at: [0, 0.36, 0.7, 1].map(way) }, (x, y) => { const t = -y / (long * (s > 0 ? 1 : 0.8)); return t > 0.76 ? 2 : t > 0.42 ? 1 : 0; });
   }
 }
 
 const parts = () => Object.fromEntries(Object.keys(PIVOT).map(k => [k, new Builder()]));
 // The head without its face: an egg, painted from its dark underside to its moonlit top.
-function skull(b, { fur, top, under, crowd, mask = null, chops = null }) {
+function skull(b, { fur, top, under, crowd, mask = null, chops = null, distant = false }) {
   const F = lin(fur), U = lin(top), D = lin(under), M = mask && lin(mask), W = chops && lin(chops); solid(b, inEgg(HEAD.at, HEAD.r, crowd ? 0.92 : 0.94, 0.3));
-  b.join(egg(crowd ? 12 : 18, crowd ? 8 : 10, HEAD.at, HEAD.r, (p, n) => { const c = mix3(mix3(D, F, soft(-0.9, -0.05, n[1])), U, soft(0.25, 1, n[1]) * 0.75), k = M ? soft(0.55, 0.85, n[2]) * soft(-0.25, 0.05, n[1]) * soft(0.6, 0.35, n[1]) : 0, j = W ? soft(0.35, 0.7, n[2]) * soft(-0.12, -0.32, n[1]) * soft(-0.95, -0.6, n[1]) : 0; return [mix3(mix3(c, M || c, k), W || c, j), mix(0.36, 1, soft(-0.95, -0.2, n[1]))]; }, { squash: cheeks }));
+  const steps = distant ? 10 : crowd ? (chops ? 16 : 12) : 18;
+  b.join(egg(steps, distant ? 6 : crowd ? 8 : 10, HEAD.at, HEAD.r, (p, n) => {
+    const c = mix3(mix3(D, F, soft(-0.9, -0.05, n[1])), U, soft(0.25, 1, n[1]) * 0.75);
+    const k = M ? soft(0.55, 0.85, n[2]) * soft(-0.25, 0.05, n[1]) * soft(0.6, 0.35, n[1]) : 0;
+    const j = W ? soft(0.22, 0.65, n[2]) * soft(-0.05, -0.32, n[1]) * soft(-1, -0.64, n[1]) : 0;
+    return [mix3(mix3(c, M || c, k), W || c, j), mix(0.36, 1, soft(-0.95, -0.2, n[1])), 'fur', j * 0.2];
+  }, { squash: cheeks }));
 }
-
-// What is sewn on their capes: a crown, a wedge of cheese and a star. The cats have theirs on their chests, where we see it.
-const CROWN = [[0, 0.95], [0.3, 0.15], [0.86, 0.7], [0.74, -0.7], [0, -0.78], [-0.74, -0.7], [-0.86, 0.7], [-0.3, 0.15]].reverse(), WEDGE = [[-1, -0.25], [0.55, 0.85], [0.95, 0.3], [0.95, -0.72], [0, -0.72], [-1, -0.72]].reverse(), STAR = Array.from({ length: 8 }, (_, i) => { const a = -i / 8 * TAU, r = i % 2 ? 0.4 : 1; return [sin(a) * r, cos(a) * r]; });
 
 // ---------- the cast ----------
 function bella() {
   const p = parts(), FUR = 0x2f293d, TOP = 0x463d5d, UNDER = 0x16121f, TIP = 0x685c8b, GREY = 0x4b435f, RED = 0xe0173f, h = p.head, f = { root: 0x251f33, tip: TIP, crest: 0.6 };
-  torso(p.body, { fur: FUR, belly: GREY }); collar(p.body, { color: RED, hidden: true });
-  p.body.join(lock([0, 0.5, 0.2], [0, -1, 0.3], [0, 0.2, 1], 0.1, 0.12, { root: GREY, tip: TIP, steps: 2 }));
+  torso(p.body, { fur: FUR, belly: 0x726486 });
+  collar(p.body, { color: RED, stone: 0xf61742 });
+  bib(p.body, GREY, 0x9986b2);
   skull(h, { fur: FUR, top: TOP, under: UNDER });
-  // Her shape against the street is her fur: long locks fall down the back of her head to the cape, and four plump tufts sweep up and out at each cheek.
-  h.fine = true; mane(h, [{ el: 24, from: 104, to: 256, n: 7, long: 0.27, wide: 0.2, off: 5, curl: 0.12, tips: [0x7a6eaa, 0x665b90, 0x877bb8], shine: 0.55 }, { el: -24, from: 80, to: 280, n: 9, long: 0.22, wide: 0.2, off: 26, tips: [0x9b8fce, 0x877aba, 0xaca0dc], shine: 0.8 }], f); h.fine = false;           // these lie on her and on her cape, and change neither her outline nor her shadow
-  mane(h, [{ el: 0, from: 92, to: 268, n: 8, long: 0.27, wide: 0.2, off: 13, curl: 0.2, tips: [0x8a7ebc, 0x766aa4, 0x988ccb], shine: 0.68 }], f);
-  for (const s of [-1, 1]) for (const [az, el, long, wide, back] of [[88, 17, 0.26, 0.25, 0.75], [82, -3, 0.3, 0.27, 0.62], [76, -22, 0.29, 0.26, 0.5], [68, -41, 0.23, 0.22, 0.35]]) { const { at, out } = spot(s * az, el); h.join(tuft(add(at, out, -0.05), [s, el / 90 - 0.12, -back], [s * 0.1, 1, 0], long, wide, { root: FUR, tip: 0x8c80ba, late: 1.4, shine: 0.62 })); }
-  for (const s of [-1, 1]) { ear(h, s, { x: 0.232, y: 0.43, wide: 0.118, tall: 0.27, tilt: 0.34, inner: 0xd9708f, fur: FUR, tip: 0x453d5c, rows: 5, steps: 9 }); eye(h, s, { iris: 0xffa51f, r: 0.112, gap: 0.158 }); brow(h, s, 0x6f6292, { y: 0.405, x: 0.1 }); h.join(lock([s * 0.17, 0.47, 0.06], [s * 0.5, 1, 0.1], [0, 0, 1], 0.09, 0.07, { ...f, steps: 2 })); }
-  muzzle(h, { fur: 0x3a3449 }); crown(h, 0.535, 0xe3173d, { r: 0.205, tall: 0.18 });
-  bow(h, [-0.275, 0.53, 0.09], 0xf01f49, 1.05);
-  h.fine = true; for (const [w, t, c] of [[0.15, 0.034, 0xe8b98a], [0.062, 0.04, 0xfbe0bd]]) h.add(G.box, c, -0.236, 0.1, 0.226, w * 0.88, 0.07, t, 0, -0.76, 0.7); h.fine = false;          // the plaster on her cheek
+  nape(h, [
+    { count: 9, arc: 82, from: 0.385, to: -0.067, reach: 0.413, roll: 0.026 },
+    { count: 7, arc: 68, from: 0.546, to: 0.122, reach: 0.433, roll: 0.051, sweep: 8, fine: true },
+  ], { root: 0x291f35, tips: [0x8676ad, 0x6d6194, 0x9582ba], shine: 0.82 });
+  fluff(h, [[0.39, 0.462, 0.425, 0.125, 0.19], [0.294, 0.544, 0.315, 0.141, 0.202],
+    [0.188, 0.566, 0.181, 0.144, 0.154], [0.09, 0.443, 0.05, 0.118, 0.128]],
+    { root: FUR, tip: 0x796899, shine: 0.58 });
+  for (const s of [-1, 1]) { ear(h, s, { x: 0.232, y: 0.43, wide: 0.118, tall: 0.27, tilt: 0.34, inner: 0xd9708f, fur: FUR, tip: 0x5b507a, rows: 5 }); eye(h, s, { iris: 0xffa51f, r: 0.112, gap: 0.158 }); brow(h, s, 0x6f6292, { y: 0.394, x: 0.093, long: 0.14, rise: -0.07 }); h.join(lock([s * 0.17, 0.47, 0.06], [s * 0.5, 1, 0.1], [0, 0, 1], 0.09, 0.07, { ...f, steps: 2 })); }
+  muzzle(h, { fur: 0x807090 }); crown(h, 0.535, 0xe3173d, { r: 0.205, tall: 0.18 });
+  bow(h, [-0.286, 0.544, 0.126], 0xf01f49, 1.05);
+  plaster(h);
   for (const [k, s] of [['armL', 1], ['armR', -1]]) limb(p[k], { fur: FUR, paw: GREY, s }); for (const k of ['legL', 'legR']) leg(p[k], { fur: FUR, paw: GREY });
-  tail(p.tail, { path: [[-0.02, -0.03, -0.02], [-0.19, -0.02, -0.15], [-0.34, 0.1, -0.17], [-0.37, 0.29, -0.11], [-0.27, 0.43, -0.05]], wide: 0.125, fur: FUR, tip: 0x8c80ba, fluff: 13, long: 0.2, steps: 8, rows: 8, shine: 0.7 });
-  cape(p.cape, { color: RED, lining: 0x5a0a1e, wide: 0.49, long: 0.53, steps: 28, rows: 5, deep: 0.042, velvet: 1, stitch: { v: 0.8, rise: 0.024 }, sign: { shape: CROWN, k: 0.108, v: 0.535, side: 13 } }); return p;
+  tail(p.tail, { path: [[-0.02, -0.03, -0.02], [-0.204, -0.04, -0.185], [-0.387, 0.055, -0.209],
+    [-0.439, 0.265, -0.153], [-0.287, 0.422, -0.097]], wide: 0.116, fur: FUR, tip: 0x8c80ba, curls: 7, steps: 8, rows: 10, shine: 0.64 });
+  cape(p.cape, { color: RED, lining: 0x5a0a1e, wide: 0.49, long: 0.53, deep: 0.039, velvet: 1, stitch: { v: 0.8, rise: 0.024 }, sign: { k: 0.124, side: 10 } }); return p;
 }
+// Extra Sharp. The cutting edge and the two flats share a tapered outline.
+// Cut right through the cheddar so the street shows through on either face.
+function sword(b) {
+  const done = loosen(b), X = -0.012, H = -0.238;
+  const flats = [[-0.048, 0.188], [0.048, 0.188], [0.072, 0.281], [0.096, 0.815], [0.048, 0.977], [-0.05, 0.813], [-0.07, 0.281]];
+  const edge = [[-0.085, 0.173], [0.085, 0.173], [0.099, 0.272], [0.133, 0.824], [0.048, 1.047], [-0.087, 0.826], [-0.099, 0.272]];
+  const holes = [[0.018, 0.348, 0.036], [-0.018, 0.533, 0.027], [0.047, 0.718, 0.032]];
+  const n = 8, sides = flats.length, depth = 0.023;
+  const three = (x, y, z) => [X + x, H + y, z];
+  const curves = holes.map(([y, z, r]) => Array.from({ length: n }, (_, i) =>
+    new T.Vector2(y + r * cos(TAU * i / n), z + r * sin(TAU * i / n))));
+  const outline = flats.map(p => new T.Vector2(...p));
+  const tris = T.ShapeUtils.triangulateShape(outline, curves), points = outline.concat(...curves);
+  for (const side of [-1, 1]) {
+    const a = lin(0xec730c), h = lin(0xffdf5f);
+    const pos = points.map(p => three(side * depth, p.x, p.y));
+    const col = points.map((p, i) => mix3(a, h, soft(-0.086, 0.075, p.x) * (i < sides ? 1 : 0.55)));
+    const ix = tris.flatMap(([i, j, k]) => side > 0 ? [i, j, k] : [i, k, j]);
+    b.join(shape(pos, points.map(() => [side, 0, 0]), col, points.map(() => lookOf('cheese', 1)), ix));
+    b.join(skin(sides, 1, (u, v) => three(v ? 0 : side * depth, ...(v ? edge : flats)[round(u * sides)]),
+      (p, m, u, v) => [lin(v ? 0xfff3c2 : 0xffc02b), 1, 'gold', v ? 0.32 : 0.1], { flip: side < 0 }));
+  }
+  for (const circle of curves) b.join(skin(n, 1, (u, v) => {
+    const p = circle[round(u * n)];
+    return three((2 * v - 1) * depth, p.x, p.y);
+  }, (p, m) => [mix3(lin(0x953e09), lin(0xffcb36), soft(-0.52, 0.77, m[1])), 0.68, 'hide'], { flip: false }));
+  // Crescent guard, grip and ruby counterweight.
+  b.join(tube(7, [0, 0.07, 0.29, 0.5, 0.71, 0.93, 1],
+    t => three(0, (t - 0.5) * 0.375, 0.16 + 0.057 * (2 * t - 1) ** 2),
+    t => t === 0 || t === 1 ? 0 : 0.024 + 0.03 * sin(PI * t) ** 4,
+    (p, m) => [mix3(lin(0xbc5e09), lin(0xffdf63), soft(-0.6, 0.38, m[2])), 1, 'gold']));
+  b.fine = true;
+  b.join(tube(6, 1, t => three(0, 0, -0.07 + t * 0.23), () => 0.029, plain(0x924821), { made: 'hide' }));
+  b.join(egg(6, 3, three(0, 0, -0.079), [0.044, 0.044, 0.041], plain(0xf0123a), { made: 'gem' }));
+  b.fine = false;
+  done({ kind: 'held', side: -1, at: [three(0, 0, 0.05), three(0, 0, 1.05)] }, () => 0);
+}
+
 function indy() {
   const p = parts(), FUR = 0x2a2537, TOP = 0x413a58, TIP = 0x7a7099, GREY = 0x453e57, TEAL = 0x0fa3a6, h = p.head;
-  torso(p.body, { fur: FUR, belly: 0x504a63, wide: 0.94 }); collar(p.body, { color: TEAL, wide: 1.08 }); skull(h, { fur: FUR, top: TOP, under: 0x16121f });
+  torso(p.body, { fur: FUR, belly: 0x73678a, wide: 0.94 });
+  collar(p.body, { color: TEAL, stone: 0x13e5c4 });
+  bib(p.body, GREY, 0x9a8fb5);
+  skull(h, { fur: FUR, top: TOP, under: 0x16121f });
   // A thin gold belt with her badge on it, and a tuft on her chest.
   p.body.fine = true; p.body.join(turned(16, [[0.252, 0.262], [0.262, 0.25], [0.263, 0.226], [0.25, 0.214]], plain(0x5b2f1c), { made: 'hide', deep: 0.9 })); p.body.join(egg(10, 3, [0, 0.238, 0.238], [0.042, 0.042, 0.016], plain(GOLD), { made: 'gold' })); p.body.fine = false;
-  for (const i of [-1, 0, 1]) p.body.join(lock([i * 0.05, 0.5 - abs(i) * 0.01, 0.17], [i * 0.45, -1, 0.35], [0, 0.2, 1], 0.12 - abs(i) * 0.02, 0.085, { root: GREY, tip: TIP, steps: 2 }));
-  for (const s of [-1, 1]) for (const [az, el, long, wide] of [[84, -4, 0.17, 0.16], [78, -22, 0.2, 0.17], [68, -40, 0.17, 0.15]]) { const { at, out } = spot(s * az, el); h.join(tuft(add(at, out, -0.05), [s, el / 90 - 0.16, -0.4], [s * 0.1, 1, 0], long, wide, { root: FUR, tip: TIP, late: 1.5, steps: 5, rows: 4, shine: 0.45 })); }
-  h.fine = true; mane(h, [{ el: -6, from: 116, to: 244, n: 5, long: 0.16, wide: 0.2, off: 7, curl: 0.15, tips: [0x7f74aa, 0x6d6290], shine: 0.58 }, { el: -26, from: 104, to: 256, n: 7, long: 0.18, wide: 0.19, off: 16, curl: 0.2, tips: [0x9b8fce, 0x897dba, 0xaca0dc], shine: 0.78 }], { root: 0x221d2f, crest: 0.6 }); h.fine = false;
+  fluff(h, [[0.309, 0.448, 0.267, 0.11, 0.1], [0.221, 0.499, 0.157, 0.122, 0.085],
+    [0.121, 0.43, 0.056, 0.106, 0.052]], { root: FUR, tip: TIP, shine: 0.46, steps: 5 });
+  nape(h, [
+    { count: 7, arc: 77, from: 0.37, to: 0.012, reach: 0.343, roll: 0.042, sweep: 8, fine: true, cuts: 4 },
+    { count: 6, arc: 61, from: 0.516, to: 0.154, reach: 0.396, roll: 0.044, fine: true },
+  ], { root: 0x241e33, tips: [0x766693, 0x9180b1, 0x8574a8], shine: 0.83 });
   for (const i of [-1, 0, 1]) h.join(tuft([i * 0.055, 0.545, 0.05], [i * 0.45, 1, -0.1], [i * 0.3, 0.2, -1], 0.17 - abs(i) * 0.05, 0.085, { root: FUR, tip: TIP, steps: 5, rows: 3 }));
   // Her ears are most of her outline: as tall as the rest of her head, rimmed in pale gold, and they bend in the wind.
-  for (const s of [-1, 1]) { ear(h, s, { x: 0.25, y: 0.37, wide: 0.2, tall: 0.68, tilt: 0.66, inner: 0xe2685c, edge: 0xffd98c, fur: FUR, tip: 0x554c72, steps: 10, rows: 7, cup: 0.8, flops: 2 }); eye(h, s, { iris: 0xffa51f, r: 0.112, gap: 0.158 }); brow(h, s, 0x8b81a8, { y: 0.405, rise: 0.2 }); }
-  muzzle(h, { fur: 0x413b53 });
+  for (const s of [-1, 1]) { ear(h, s, { x: 0.25, y: 0.37, wide: 0.2, tall: 0.68, tilt: 0.66, inner: 0xe2685c, edge: 0xffd98c, fur: FUR, tip: 0x71628f, rows: 7, cup: 0.8, flops: 2 }); eye(h, s, { iris: 0xffa51f, r: 0.112, gap: 0.158 }); brow(h, s, 0x8b81a8, { y: 0.396, x: 0.093, long: 0.14, rise: 0.12 }); }
+  muzzle(h, { fur: 0x76698a });
   for (const [k, s] of [['armL', 1], ['armR', -1]]) limb(p[k], { fur: FUR, paw: GREY, s, trim: GOLD }); for (const k of ['legL', 'legR']) leg(p[k], { fur: FUR, paw: GREY });
   pauldron(p.armL, 1, { shell: 0x19b9b4, k: 1.06, crowd: false }); pauldron(p.armR, -1, { shell: 0x19b9b4, k: 0.86, crowd: false });
-  tail(p.tail, { path: [[0, -0.04, 0], [0.18, -0.07, -0.14], [0.36, 0.03, -0.18], [0.42, 0.22, -0.13], [0.36, 0.42, -0.08]], wide: 0.055, fur: FUR, tip: TIP, rows: 8, steps: 6 }); p.tail.join(tuft([0.365, 0.4, -0.08], [-0.35, 1, 0.1], [-1, 0, 0], 0.17, 0.15, { root: 0x4a4362, tip: TIP, steps: 6, rows: 4, shine: 0.45 }));
-  cape(p.cape, { color: TEAL, lining: 0x06343d, wide: 0.46, long: 0.53, steps: 28, deep: 0.042, velvet: 0.8, stitch: { v: 0.81, rise: 0.022 }, sign: { shape: WEDGE, k: 0.105, v: 0.55, side: -5 } });
-  // Extra Sharp, the cheddar sword: a broad tapering blade with a bevel down the middle and holes in it, a gold guard and a ruby in the pommel. It turns in her paw.
-  const a = p.armR, done = loosen(a), Y = lin(0xff9f1a), Z = lin(0xffe27a), X = -0.012, H = -0.238;
-  a.join(skin(4, [0, 0.12, 0.76, 1], (u, v) => { const k = u * TAU, w = v < 0.05 ? 0.07 : v < 0.2 ? 0.088 : v < 0.8 ? 0.104 : 0.002; return [X + cos(k) * 0.026 * (v < 0.9 ? 1 : 0.1), H + sin(k) * w + 0.05 * v * v, 0.17 + v * 0.86]; }, (q, n) => [mix3(Y, Z, soft(-0.15, 0.75, n[1])), 1], { made: 'cheese' }));
-  // Its upper edge is honed, and a gleam lies along each flat of it: both catch the moon from hilt to tip. rim: how far out on the blade, from the ridge to the edge.
-  a.fine = true; for (const e of [-1, 1]) for (const [inner, outer, off, from, to] of [[0.74, 1.03, 0.0018, 0.1, 0.985], [0.34, 0.5, 0.0022, 0.16, 0.8]]) a.join(skin(1, [from, 0.45, Math.min(to, 0.78), to].filter((v, k, l) => !k || v > l[k - 1]), (u, v) => { const w = v < 0.8 ? 0.088 + 0.016 * clamp((v - 0.12) / 0.64) : mix(0.104, 0.004, (v - 0.76) / 0.24), rim = u ? inner : outer; return [X + e * (0.026 * max(0, 1 - rim) * (v < 0.9 ? 1 : 0.3) + off), H + w * rim + 0.05 * v * v, 0.17 + v * 0.86]; }, plain(0xfff3cf), { made: 'glint', closed: false, flip: e < 0 })); a.fine = false;
-  a.join(turnedTo(egg(8, 4, [0, 0, 0], [0.04, 0.17, 0.034], (q, n) => [mix3(lin(0xcc720c), lin(0xffd24e), soft(-0.5, 0.6, n[1] + n[2])), 1], { made: 'gold' }), 0, 0, 0, X, H, 0.155));
-  a.fine = true; a.join(tube(6, 2, t => [X, H, -0.05 + t * 0.19], () => 0.026, plain(0x7a4a22), { made: 'hide' })); a.join(egg(7, 4, [X, H, -0.07], [0.042, 0.042, 0.036], plain(0xe3173d), { made: 'gem' })); for (const [y, z, r] of [[0.02, 0.36, 0.03], [-0.03, 0.55, 0.024], [0.03, 0.72, 0.019]]) for (const e of [-1, 1]) a.join(skin(7, 1, (u, v) => [X + e * (0.0275 - 0.16 * abs(y)), H + y + 0.05 * ((z - 0.17) / 0.86) ** 2 + cos(u * TAU) * r * v, z + sin(u * TAU) * r * v], plain(0xb85d00), { flip: e > 0 })); a.fine = false;
-  done({ kind: 'held', side: -1, at: [[X, H, 0.05], [X, H, 1.05]] }, () => 0); return p;
+  tail(p.tail, { path: [[0, -0.04, 0], [0.192, -0.074, -0.154], [0.38, 0.025, -0.185],
+    [0.446, 0.213, -0.165], [0.399, 0.387, -0.133], [0.259, 0.544, -0.108]],
+    wide: 0.079, fur: FUR, tip: 0x9681b8, brush: true, shine: 0.72, rows: 12, steps: 6 });
+  cape(p.cape, { color: TEAL, lining: 0x06343d, wide: 0.46, long: 0.53, deep: 0.036, velvet: 0.8, stitch: { v: 0.81, rise: 0.022 }, sign: { k: 0.119, side: -6 } });
+  sword(p.armR);
+  return p;
 }
-function pom() {
+// A warm glass lamp between two dark brass caps, with four narrow uprights.
+function handLamp(b) {
+  const done = loosen(b), x = 0.012, y = -0.25, z = 0.395, rim = lin(0x96450d);
+  b.join(tube(5, 1, t => [x, y - 0.02 + t * 0.02, -0.036 + t * (z + 0.036)], () => 0.019, plain(0x87431f), { made: 'hide' }));
+  const brass = (p, m) => [mix3(rim, lin(GOLD), soft(-0.18, 0.6, m[1])), 1];
+  b.fine = true;
+  b.join(turned(8, [[0, y + 0.03], [0.028, y + 0.014], [0.081, y - 0.023], [0.084, y - 0.04], [0.06, y - 0.051]],
+    brass, { made: 'gold', x, z }));
+  b.join(turned(8, [[0.063, y - 0.039], [0.069, y - 0.101], [0.061, y - 0.178]], (p, m, u, v) =>
+    [lin(v === 0.5 ? 0xffd273 : 0xff861a), 1, 'lamp', v === 0.5 ? 1 : 0.36], { x, z }));
+  for (let i = 0; i < 4; i++) {
+    const angle = (i + 0.5) * PI / 2;
+    b.join(tube(4, 1, t => [x + sin(angle) * 0.07, y - 0.04 - 0.135 * t, z + cos(angle) * 0.07],
+      () => 0.009, plain(0x864617), { made: 'gold' }));
+  }
+  b.join(turned(8, [[0.059, y - 0.162], [0.08, y - 0.171], [0.071, y - 0.194], [0, y - 0.221]],
+    brass, { made: 'gold', x, z }));
+  b.fine = false;
+  done({ kind: 'held', side: 1, wick: [x, y - 0.101, z], at: [[x, y, 0.08], [x, y - 0.2, z]] }, () => 0);
+}
+
+function pom(distant = false) {
   const p = parts(), FUR = 0xf08a28, TOP = 0xffb14a, CREAM = 0xffeec4, TEAL = 0x1787ad, h = p.head;
-  tunic(p.body, { color: TEAL, stripe: 0x7fe6ea, belt: 0x2b2356, crowd: true }); collar(p.body, { color: 0x156480, crowd: true, wide: 1.05 }); skull(h, { fur: FUR, top: TOP, under: 0xa04a16, mask: 0x9c4f20, chops: CREAM, crowd: true });
-  // A Pomeranian is mostly mane: three tiers of it, twice as wide as his body, burnt orange underneath and cream at the tips, so he reads as a small sun.
-  const f = { root: 0xa84712, tips: [0xffd08a, 0xffe6b8, 0xffbf5e, CREAM], late: 0.9, crest: 0.45 };
-  h.fine = true; mane(h, [{ el: 12, from: 92, to: 268, n: 7, long: 0.29, wide: 0.23, off: 14, curl: 0.2 }], f); h.fine = false; mane(h, [{ el: -14, from: 100, to: 260, n: 7, long: 0.31, wide: 0.23, off: 27 }, { el: -36, from: 50, to: 310, n: 9, long: 0.25, wide: 0.22, off: 38 }], f);
-  for (const s of [-1, 1]) for (const [az, el, long, wide, back] of [[90, 12, 0.3, 0.25, 0.45], [82, -6, 0.35, 0.3, 0.35], [74, -25, 0.33, 0.3, 0.25], [58, -46, 0.26, 0.25, 0.1]]) { const { at, out } = spot(s * az, el); h.join(tuft(add(at, out, -0.06), [s, el / 90 - 0.12, -back], [s * 0.1, 1, 0], long, wide, { root: 0xd06c22, tip: CREAM, late: 1.05, steps: 5, rows: 4 })); }
-  ruff(p.body, [[0.6, 0.15, 5, 0.2, 0.75]], { root: 0xc86a24, tip: CREAM, wide: 0.18, from: -108, to: 78 });
-  for (const s of [-1, 1]) { ear(h, s, { x: 0.325, y: 0.42, wide: 0.12, tall: 0.31, tilt: 0.52, inner: 0xffc79a, fur: FUR, tip: 0xffcf85, steps: 6, rows: 3, z: 0.02 }); eye(h, s, { iris: 0x35d3dd, r: 0.104, gap: 0.152, y: 0.245, crowd: true }); brow(h, s, 0x7a3a16, { y: 0.35, x: 0.09, long: 0.13, rise: 0.22, z: 0.28 }); }
-  muzzle(h, { fur: CREAM, crowd: true }); helmet(h, { shell: 0x7fd6ee, band: 0x2b2356, gem: 0x7a3cff, plume: 0xff3a35, crowd: true });
-  for (const [k, s] of [['armL', 1], ['armR', -1]]) { limb(p[k], { fur: FUR, paw: 0xffcf8a, sleeve: TEAL, s, crowd: true, big: 1.08 }); pauldron(p[k], s, { shell: 0x7fd6ee, k: 1.05 }); } for (const k of ['legL', 'legR']) leg(p[k], { fur: FUR, paw: 0xffcf8a, crowd: true });
+  if (distant) distantUniform(p, { wide: 1, under: 0x2b2356, tunic: TEAL, fur: FUR, tip: 0xffcf8a, trim: GOLD, plate: { shell: 0x7fd6ee } });
+  else {
+    tunic(p.body, { color: TEAL, stripe: 0x7fe6ea, belt: 0x2b2356, crowd: true });
+    for (const [k, s] of [['armL', 1], ['armR', -1]]) {
+      limb(p[k], { fur: FUR, paw: 0xffcf8a, sleeve: TEAL, s, crowd: true, big: 1.08 });
+      pauldron(p[k], s, { shell: 0x7fd6ee, k: 1.05 });
+    }
+    for (const k of ['legL', 'legR']) leg(p[k], { fur: FUR, paw: 0xffcf8a, crowd: true });
+  }
+  collar(p.body, { color: 0x156480, stone: 0x50e5ff, crowd: true });
+  skull(h, { fur: FUR, top: TOP, under: 0xa04a16, mask: 0xbd661d, chops: CREAM, crowd: true, distant });
+  const rows = [
+    { count: distant ? 7 : 9, arc: 90, from: 0.285, to: -0.123, reach: 0.418, roll: 0.064, cuts: distant ? 2 : 3 },
+    { count: 7, arc: 73, from: 0.459, to: 0.046, reach: 0.496, roll: 0.062, fine: true, cuts: 3 },
+  ];
+  nape(h, distant ? rows.slice(0, 1) : rows, { root: 0xc15714, tips: [0xffcf7a, 0xffebb8, 0xffb648, CREAM], softCoat: true });
+  fluff(h, [[0.371, 0.489, 0.378, 0.138, 0.13], [0.276, 0.585, 0.262, 0.15, 0.158],
+    [0.176, 0.571, 0.121, 0.149, 0.115], [0.08, 0.473, 0.018, 0.145, 0.104]],
+    { root: 0xd5661d, tip: CREAM, steps: distant ? 3 : 5 });
+  for (const s of [-1, 1]) { ear(h, s, { x: 0.325, y: 0.42, wide: 0.12, tall: 0.31, tilt: 0.52, inner: 0xffc79a, fur: FUR, tip: 0xffcf85, rows: distant ? 2 : 3, z: 0.02 }); eye(h, s, { iris: 0x35d3dd, r: 0.104, gap: 0.152, y: 0.245, crowd: true, distant }); brow(h, s, 0x7a3a16, { y: 0.341, x: 0.08, long: 0.14, rise: 0.04 }); }
+  muzzle(h, { fur: CREAM, crowd: true, wide: 0.159, distant });
+  helmet(h, { shell: 0x64c9e8, band: 0x362253, gem: 0x7a3cff, plume: 0xff2836, crowd: true, distant });
   // A great plume of a tail that curls up over his back.
-  tail(p.tail, { path: [[0, -0.02, 0], [0.2, 0.0, -0.17], [0.36, 0.17, -0.2], [0.36, 0.42, -0.12], [0.2, 0.52, -0.06]], wide: 0.17, fur: 0xf7a548, tip: CREAM, fluff: 11, long: 0.25, steps: 6, rows: 7 });
-  cape(p.cape, { color: 0x44bce6, lining: 0x0f4a60, wide: 0.46, long: 0.49, steps: 18, rows: 3, folds: 6, velvet: 0.5, stitch: { v: 0.82, gems: false }, sign: { shape: STAR, k: 0.12, v: 0.58, side: -14, color: 0xfff1c4 } });
-  // His lantern, on a short pole. It swings in his paw.
-  const a = p.armL, done = loosen(a), x = 0.012, y = -0.25, z = 0.08; a.join(tube(5, 1, t => [x, y - 0.02 + t * 0.02, z - 0.1 + t * 0.4], () => 0.018, plain(0x7a4a26), { made: 'hide' })); a.fine = true; const L = z + 0.3;
-  a.join(turned(6, [[0.001, y + 0.02], [0.03, y + 0.01], [0.066, y - 0.03], [0.066, y - 0.05]], plain(GOLD), { made: 'gold', x, z: L })); a.join(turned(6, [[0.054, y - 0.05], [0.064, y - 0.105], [0.054, y - 0.16]], plain(0xffd98a), { made: 'glint', x, z: L })); a.join(turned(6, [[0.066, y - 0.16], [0.066, y - 0.182], [0.001, y - 0.2]], plain(GOLD), { made: 'gold', x, z: L })); a.fine = false;
-  done({ kind: 'held', side: 1, at: [[x, y, z], [x, y - 0.2, L]] }, () => 0); return p;
+  tail(p.tail, { path: [[0, -0.02, 0], [0.231, -0.032, -0.195], [0.42, 0.122, -0.247],
+    [0.401, 0.358, -0.182], [0.213, 0.491, -0.147]], wide: 0.147, fur: 0xf7a548, tip: CREAM, curls: distant ? 3 : 6, steps: distant ? 4 : 6, rows: distant ? 6 : 9 });
+  cape(p.cape, { color: 0x44bce6, lining: 0x0f4a60, wide: 0.46, long: 0.49, steps: distant ? 8 : 16, folds: distant ? 3 : 5, velvet: 0.5, stitch: !distant && { v: 0.82, gems: false }, sign: { k: 0.118, side: -11 } });
+  handLamp(p.armL);
+  return p;
 }
 const EARS = { x: 0.225, y: 0.42, wide: 0.125, tall: 0.3, tilt: 0.36 };
+// In the back rows the belt, shoulder plates and socks are a few pixels
+// wide. Paint the folds directly onto a smaller set of rings. Keep the
+// silhouette, the eyes, and every joint which carries a prop or loose cloth.
+function distantUniform(p, c) {
+  const under = lin(c.under), coat = lin(c.tunic), fur = lin(c.fur), tip = lin(c.tip);
+  const rows = [[0, 0.175], [0.293, 0.166], [0.26, 0.298], [0.23, 0.439], [0.14, 0.61]];
+  p.body.join(turned(7, rows.map(([r, y]) => [r * c.wide, y]), (q, n) =>
+    [mix3(under, coat, soft(0.14, 0.39, q[1])), 0.53 + 0.43 * soft(0.17, 0.33, q[1])],
+    { made: 'cloth', deep: 0.92 }));
+  p.body.fine = true;
+  p.body.join(turned(7, [[0.27 * c.wide, 0.322], [0.284 * c.wide, 0.262]], plain(0x2b1440), { made: 'hide', deep: 0.92 }));
+  p.body.join(turned(7, [[0.299 * c.wide, 0.19], [0.305 * c.wide, 0.163]], plain(c.trim), { made: 'gold', deep: 0.92 }));
+  p.body.fine = false;
+  for (const s of [-1, 1]) {
+    const arm = s < 0 ? p.armR : p.armL, foot = s < 0 ? p.legR : p.legL;
+    arm.join(turned(5, [[0, 0.054], [0.1, -0.044], [0.085, -0.144], [0.112, -0.239], [0, -0.298]],
+      q => [q[1] > -0.1 ? coat : q[1] < -0.22 ? tip : fur, 0.84], { x: s * 0.016, z: 0.036 }));
+    if (c.plate) {
+      const metal = lin(c.plate.shell);
+      arm.fine = true;
+      arm.join(turned(6, [[0, 0.123], [0.112, 0.069], [0.144, -0.029]],
+        (q, n) => [mix3(under, metal, soft(-0.36, 0.52, n[1])), 1], { made: 'steel' }));
+      arm.fine = false;
+    }
+    foot.join(turned(5, [[0.092, 0.058], [0.085, -0.072], [0.124, -0.143], [0.081, -0.195], [0, -0.19]],
+      q => [q[1] > -0.1 ? fur : tip, 0.73], { z: 0.026, deep: 1.15 }));
+  }
+}
+
 // Daisy's soldiers: pale grey cats in purple, so they stand out against dark stone, with eyes that burn a little.
 // Their purple leans to red, because the night's grade turns violet into blue.
-function cat(o = {}) {
+function cat(o = {}, distant = false) {
   const c = { fur: 0xb4a8d0, top: 0xcbc0e4, under: 0x43345f, dark: 0x4c3872, tip: 0xdcd2ef, iris: 0xffc23c, wide: 1, tunic: 0x9c1fb2, cape: 0x8f1aa6, lining: 0x300a3c, ears: EARS, cheeks: 0.2, trim: GOLD, ...o }, p = parts(), h = p.head, w = c.wide, big = w > 1.2, crowd = true;        // big: seen twice as large as the others, and never more than four, so he is made as round as a hero
-  tunic(p.body, { color: c.tunic, belt: 0x2b1440, wide: w, crowd: !big, sign: catSign, trim: c.trim }); skull(h, { fur: c.fur, top: c.top, under: c.under, crowd });
-  // Whiskery cheeks stand out sideways, three to a side, and make a cat's head wide where a dog's is round.
-  for (const s of [1, -1]) for (const [az, el, k, wide] of [[86, 4, 0.85, 0.13], [80, -15, 1.15, 0.16], [70, -34, 0.95, 0.15]]) { const { at, out } = spot(s * az, el); h.join(lock(add(at, out, -0.035), [s, el / 80 + 0.02, -0.22], [s * 0.25, 0.75, 0.6], c.cheeks * k, wide, { root: c.fur, tip: c.tip, shut: 0.75, curl: 0.22, deep: 0.5, late: 0.9 })); }
-  h.fine = true; mane(h, [{ el: -34, from: 108, to: 252, n: 5, long: 0.15, wide: 0.16, off: 20, curl: 0.2 }], { root: c.fur, tip: c.tip, shut: 0.7, steps: 2 }); mane(h, [{ el: 10, from: 130, to: 230, n: 3, long: 0.17 }, { el: -14, from: 118, to: 242, n: 4, long: 0.15 }].map(r => ({ ...r, wide: 0.09, off: 4, curl: 0 })), { root: c.dark, tip: c.dark, shut: 1, steps: 2, deep: 0.3 }); for (const i of [-1, 0, 1]) h.join(lock([i * 0.06, 0.45 + (i ? 0 : 0.01), 0.285], [i * 0.2, 1, -0.75], [0, 0.5, 1], 0.11, 0.05, { root: c.dark, tip: c.dark, steps: 2, deep: 0.3, curl: -0.15, shut: 1 })); h.fine = false;
-  for (const s of [-1, 1]) { ear(h, s, { ...c.ears, inner: 0xf09abb, fur: c.fur, tip: c.tip, steps: 6, rows: c.ears.flops ? 4 : 3 }); eye(h, s, { iris: c.iris, r: 0.108, gap: 0.15, crowd: !big, made: 'ember', squint: c.kind ? 0 : 0.5 }); if (!c.kind) brow(h, s, 0x3a2452, { y: 0.352, x: 0.05, long: 0.19, wide: 0.068, rise: 0.46, z: 0.288 }); }
-  muzzle(h, { fur: 0xfbf4ff, nose: 0xf0789f, crowd, line: false });
-  const out = w > 1 ? (w - 1) * 0.33 : 0; for (const [k, s] of [['armL', 1], ['armR', -1]]) { limb(p[k], { fur: c.fur, paw: c.tip, sleeve: c.tunic, s, crowd: !big, out, big: w > 1 ? 1.3 : 1.05, bands: c.dark }); if (c.plate) pauldron(p[k], s, { ...c.plate, out: out * 0.75, trim: c.trim, crowd: !big }); } for (const k of ['legL', 'legR']) leg(p[k], { fur: c.fur, paw: c.tip, crowd });
-  tail(p.tail, { path: [[0, -0.02, 0], [0.19 * w, -0.05, -0.15], [0.37 * w, 0.08, -0.17], [0.36 * w, 0.31, -0.11], [0.45 * w, 0.52, -0.08]], wide: big ? 0.09 : 0.066, fur: c.fur, tip: c.dark, bands: c.dark, steps: big ? 7 : 5, rows: 9 });
-  cape(p.cape, { color: c.cape, lining: c.lining, wide: 0.43 * w, neck: 0.165 * w, long: 0.48, steps: 14, rows: 3, folds: 5, open: 92, hem: c.trim, ...c.cut }); c.extra?.(p); return p;
+  skull(h, { fur: c.fur, top: c.top, under: c.under, crowd, distant });
+  tabby(h, c, distant);
+  if (distant) distantUniform(p, c);
+  else {
+    tunic(p.body, { color: c.tunic, belt: 0x2b1440, wide: w, crowd: !big, sign: big ? null : catSign, trim: c.trim });
+    const out = w > 1 ? (w - 1) * 0.33 : 0;
+    for (const [k, s] of [['armL', 1], ['armR', -1]]) {
+      limb(p[k], { fur: c.fur, paw: c.tip, sleeve: c.tunic, s, crowd: !big, out, big: w > 1 ? 1.3 : 1.05, bands: c.dark });
+      if (c.plate) pauldron(p[k], s, { ...c.plate, out: out * 0.75, trim: c.trim, crowd: !big });
+    }
+    for (const k of ['legL', 'legR']) leg(p[k], { fur: c.fur, paw: c.tip, crowd });
+  }
+  for (const s of [-1, 1]) {
+    ear(h, s, { ...c.ears, inner: 0xf09abb, fur: c.fur, tip: c.tip, rows: (c.ears.flops ? 4 : 3) - Number(distant) });
+    eye(h, s, { iris: c.iris, r: 0.108, gap: 0.15, crowd: !big, squint: c.kind ? 0 : 0.5, distant });
+    if (!c.kind) brow(h, s, 0x3a2452, { y: 0.331, x: 0.06, long: 0.17, wide: 0.058, rise: 0.46 });
+  }
+  muzzle(h, { fur: 0xfbf4ff, nose: 0xf0789f, wide: 0.157, crowd, distant });
+  tail(p.tail, { path: [[0, -0.02, 0], [0.19 * w, -0.05, -0.15], [0.37 * w, 0.08, -0.17], [0.36 * w, 0.31, -0.11], [0.45 * w, 0.52, -0.08]], wide: big ? 0.09 : 0.066, fur: c.fur, tip: c.dark, bands: c.dark, steps: distant ? 4 : big ? 7 : 5, rows: distant ? 6 : 9 });
+  cape(p.cape, { color: c.cape, lining: c.lining, wide: 0.43 * w, neck: 0.165 * w, long: 0.48, steps: distant ? 6 : 14, folds: distant ? 3 : 4, open: 92, hem: c.trim, ...c.cut }); c.extra?.(p); return p;
 }
-const grunt = () => cat({ plate: { shell: 0xb7b3d4, k: 1.04 }, extra: p => { bareHead(p.head, 0x6a5490, 0xb9a9d6); helmet(p.hat, { shell: 0xc4c0de, band: 0x351652, gem: 0xb04cff, badge: 'cat', cups: EARS, crowd: true }); spear(p.armR, -1); } });
+const grunt = (distant = false) => cat({ plate: { shell: 0xb7b3d4, k: 1.04 }, extra: p => {
+  if (!distant) bareHead(p.head, 0x6a5490, 0xb9a9d6);
+  helmet(p.hat, { shell: 0xc4c0de, band: 0x351652, gem: 0xb04cff, badge: 'cat', cups: EARS, crowd: true, distant });
+  spear(p.armR, -1);
+} }, distant);
 // Zoomies are lean and long-eared, in goggles and a racing scarf, with a cape cut away to a swallow's tail.
-const zoomie = () => cat({ fur: 0xbfaddb, top: 0xd8caef, dark: 0x7a38c4, tip: 0xe6daf6, iris: 0x8dff70, wide: 0.82, tunic: 0xcf2fc8, cape: 0x7a1ab0, cheeks: 0.24, ears: { x: 0.205, y: 0.42, wide: 0.12, tall: 0.56, tilt: 0.4, flops: 2 }, cut: { long: 0.42, split: 0.55, wide: 0.33 }, extra: p => {
-  bareHead(p.head, 0x9a63d6, 0xd9b8ff); const b = p.hat; b.join(turned(12, [[0.372, 0.33], [0.392, 0.345], [0.388, 0.42], [0.362, 0.435]], plain(0x4b1d7a), { made: 'hide', deep: 0.96 }));
-  for (const s of [-1, 1]) { b.join(tube(8, 2, t => [s * (0.135 + t * 0.012), 0.405, 0.325 + t * 0.055], t => 0.112 - t * 0.012, plain(GOLD), { made: 'gold' })); b.fine = true; b.join(egg(8, 3, [s * 0.146, 0.405, 0.365], [0.09, 0.09, 0.034], (q, n) => [mix3(lin(0x2e8a4a), lin(0xc8ff9a), soft(-0.3, 0.6, n[1] + n[0] * 0.4)), 1], { made: 'gem' })); b.fine = false; }
-  for (const s of [-1, 1]) p.head.join(tuft([s * 0.05, 0.53, -0.1], [s * 0.35, 0.75, -1], [0, 1, 0], 0.24, 0.12, { root: 0x7a3cc0, tip: 0xe9c8ff, steps: 5, rows: 3 }));
-  scarf(p.cape, { color: 0xff4fb0, tip: 0xffe9f6, neck: 0.15, long: 0.74 });
-} });
+const zoomie = (distant = false) => cat({ fur: 0xbfaddb, top: 0xd8caef, dark: 0x7a38c4, tip: 0xe6daf6, iris: 0x8dff70, wide: 0.82, tunic: 0xcf2fc8, cape: 0x7a1ab0, cheeks: 0.24, ears: { x: 0.205, y: 0.42, wide: 0.12, tall: 0.56, tilt: 0.4, flops: 2 }, cut: { long: 0.42, split: 0.55, wide: 0.33 }, extra: p => {
+  if (!distant) bareHead(p.head, 0x9a63d6, 0xd9b8ff);
+  const b = p.hat;
+  b.join(turned(12, [[0.36, 0.365], [0.383, 0.38], [0.37, 0.446], [0.335, 0.468]],
+    (p, m, u, v) => [lin(v > 0.85 ? 0x9761c6 : 0x492159), 1], { made: 'hide', deep: 0.94 }));
+  b.join(tube(6, 1, t => [(t - 0.5) * 0.105, 0.434, 0.378], () => 0.021, plain(GOLD), { made: 'gold' }));
+  for (const s of [-1, 1]) jewel(b, [s * 0.138, 0.441, 0.335], s * 0.39, 0.123, 0x1dc483, { sides: distant ? 6 : 12, tall: 0.98 });
+  if (!distant) for (const s of [-1, 1]) p.head.join(tuft([s * 0.05, 0.53, -0.1], [s * 0.35, 0.75, -1], [0, 1, 0], 0.24, 0.12, { root: 0x7a3cc0, tip: 0xe9c8ff, steps: 5, rows: 3 }));
+  scarf(p.cape, { color: 0xff4fb0, tip: 0xffe9f6, neck: 0.15, long: 0.74, distant });
+} }, distant);
 // Big Chonk: twice the cat, in a mantle of white fur, with great horns on his helmet, spiked shoulders, small ears that fit under it all, and a round wooden shield on his arm.
-const chonk = () => cat({ fur: 0x9d8ebd, top: 0xb9abd3, under: 0x3a2b54, dark: 0x40295f, tip: 0xd6caea, wide: 1.72, tunic: 0x9420a0, cape: 0x801892, cheeks: 0.23, plate: { shell: 0xa9a5c6, k: 1.22, spike: 0xfff3d2, x: -0.06, y: 0.045 }, ears: { x: 0.205, y: 0.42, wide: 0.085, tall: 0.165, tilt: 0.2 }, extra: p => {
+const chonk = () => cat({ fur: 0x9d8ebd, top: 0xb9abd3, under: 0x3a2b54, dark: 0x40295f, tip: 0xd6caea, wide: 1.72, tunic: 0x9420a0, cape: 0x801892, cheeks: 0.23, plate: { shell: 0xa9a5c6, k: 1.22, spike: 0xfff3d2, x: -0.005, y: 0.002 }, ears: { x: 0.205, y: 0.42, wide: 0.085, tall: 0.165, tilt: 0.2 }, extra: p => {
   bareHead(p.head, 0x574377, 0x9a86bd); helmet(p.hat, { shell: 0xa9a5c6, band: 0x2a1040, gem: 0xb04cff, badge: 'cat', crowd: true });
   for (const s of [-1, 1]) {
     p.hat.join(tube(8, 7, along([[s * 0.32, 0.47, 0], [s * 0.5, 0.49, 0.03], [s * 0.67, 0.62, 0.08], [s * 0.69, 0.84, 0.14], [s * 0.6, 0.98, 0.19]]), t => 0.09 * (1 - t) ** 0.85 + 0.004, (q, n, u, t) => [mix3(lin(round(t * 7) % 2 && t < 0.6 ? 0x8a5f36 : 0xb98a55), lin(0xfff3d2), soft(0.1, 0.75, t)), mix(0.6, 1, t)], { made: 'hide' }));
     p.hat.fine = true; p.hat.join(tube(8, 1, t => [s * (0.345 + t * 0.045), 0.473 + t * 0.004, 0.002], () => 0.1, plain(GOLD), { made: 'gold' })); p.hat.fine = false;
     p.head.join(tuft([s * 0.062, 0.105, 0.33], [s * 0.1, 1, 0.25], [0, 0, -1], 0.075, 0.036, { root: 0xfff8e6, tip: 0xffffff, steps: 4, rows: 2, made: 'hide' }));          // two teeth that do not fit in his mouth
   }
-  ruff(p.body, [[0.6, 0.27, 15, 0.26, 1.15], [0.55, 0.33, 17, 0.27, 0.85]], { root: 0x8f7fb2, tip: 0xefe7fb, wide: 0.2 });
-  // The buckle of a belt that has a lot to hold.
-  p.body.fine = true; p.body.join(egg(12, 4, [0, 0.29, 0.43], [0.11, 0.09, 0.035], plain(GOLD), { made: 'gold' })); p.body.join(egg(8, 3, [0, 0.29, 0.458], [0.052, 0.045, 0.02], plain(0xb04cff), { made: 'gem' })); p.body.fine = false;
-  const f = unit([0.5, 0.06, 0.86]), side = unit(cross([0, 1, 0], f)), up = cross(f, side), wood = lin(0xb8742f), dark = lin(0x5b3016), ring = [[0.001, 0.15, 'steel'], [0.03, 0.11, 'steel'], [0.085, 0.075, 'steel'], [0.092, 0.045, 'gold'], [0.1, 0.04, 'hide'], [0.255, 0.024, 'hide'], [0.26, 0.05, 'steel'], [0.312, 0.036, 'steel'], [0.316, -0.008, 'steel'], [0.1, -0.035, 'hide']], mid = [0.38, -0.14, 0.15], on = (r, a, d) => add(add(add(mid, side, sin(a) * r), up, cos(a) * r), f, d);
-  p.armL.join(skin(16, ring.length - 1, (u, v) => { const [r, d] = ring[round(v * 9)]; return on(r, u * TAU, d); }, (q, n, u, v) => { const k = round(v * 9), m = ring[k][2]; return [m === 'steel' ? lin(0xb4b0d2) : m === 'gold' ? lin(GOLD) : k === 9 ? dark : mix3(dark, wood, round(u * 16) % 4 ? 1 : 0.35), 1, m]; }));
-  p.armL.fine = true; for (let i = 0; i < 8; i++) p.armL.join(egg(5, 3, on(0.286, i / 8 * TAU, 0.052), [0.022, 0.022, 0.022], plain(GOLD), { made: 'gold' })); p.armL.fine = false;
+  mantle(p.body);
+  p.body.fine = true;
+  jewel(p.body, [0, 0.287, 0.441], 0, 0.098, 0xba42da, { tall: 0.89 });
+  p.body.fine = false;
+  buckler(p.armL);
 } });
 const daisy = () => cat({ kind: true, fur: 0xf4eefc, top: 0xffffff, under: 0xa79ac0, dark: 0xe2d6f2, tip: 0xffffff, iris: 0x4fd07a, extra: p => { bareHead(p.head, 0xe2d6f2, 0xffffff); crown(p.head, 0.545, 0xa63cff, { points: 6 }); } });
 
@@ -454,7 +1073,7 @@ function finish(b) {
   for (const h of [b.main, b.extra]) for (const c of h.idx) of[i++] = h.link?.[c] || 0; g.userData.loose = { of, ...b.loose }; return g;
 }
 // Returns { part name: BufferGeometry } for one character. A finished model's parts take the place of the stand-in's.
-export function createCharacter(name) {
+export function createCharacter(name, distant = false) {
   const f = FACTORIES[name], ready = PARTS[f.glb]; if (ready) return ready;
-  return Object.fromEntries(Object.entries(f.make()).filter(([, b]) => !b.empty).map(([k, b]) => [k, finish(b)]));
+  return Object.fromEntries(Object.entries(f.make(distant)).filter(([, b]) => !b.empty).map(([k, b]) => [k, finish(b)]));
 }

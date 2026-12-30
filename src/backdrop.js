@@ -1,6 +1,6 @@
 // Everything beyond the town: the sky with its clouds, stars and moon, the Gate mountains, and the misty meadow the town stands in.
-// Sky, stars and mountains are only drawn while the camera looks up far enough to see them, which it never does in a fight,
-// so they may be richer than anything in the street.
+// Sky, stars and mountains share the view above the rooftops with the
+// low camera. The overhead camera skips all three during a fight.
 import * as T from 'three';
 import { hour } from './paint.js';
 import { LIGHT } from './light.js';
@@ -43,21 +43,43 @@ void main() {
   c += uGlow * (.18 + uDawn) * exp(-up * 11.) * north * north * .55;
   // The river of stars, from east to west overhead.
   float milk = dot(d, normalize(vec3(.35, -.5, .62))), dust = texture2D(tGrain, d.xz * .7 + d.y).r; c += vec3(.5, .55, 1.) * .032 * exp(-milk * milk * 26.) * (.25 + 1.5 * dust * dust) * (1. - uDawn) * smoothstep(.05, .4, up);
-  // Clouds in long banks. Their edges toward the moon are silver, their bellies take the colour of the horizon.
-  vec2 q = d.xz / (up + .19) * vec2(1., 1.7); float n = puffs(q), body = smoothstep(.47, .68, n) * smoothstep(.015, .13, d.y) * (1. - .45 * smoothstep(.4, .9, up));
-  vec2 way = normalize(uMoonAt.xz / (uMoonAt.y + .19) * vec2(1., 1.7) - q + .0001); float rim = clamp((n - puffs(q + way * .42)) * 5.5 + .2, 0., 1.), by = exp((m - 1.) * 14.);
-  vec3 cl = mix(uLow * .42 + uTop * .5, uCloud, rim * (.45 + .55 * by) + .16 * uDawn) + uGlow * by * rim * .75; c = mix(c, cl, body * .86);
+  // Slender banks over the pass. Stretch the cloud field across the valley,
+  // and sample towards the moon for a bright, broken edge on each crest.
+  vec2 span = vec2(2.9, 6.7);
+  vec2 q = d.xz / (up + .235) * span;
+  q.y += .36 * sin(q.x * 1.21) + .18 * sin(q.x * 2.3 + .7);
+  vec2 way = normalize(uMoonAt.xz / (uMoonAt.y + .235) * span - q + .0001);
+  float n = puffs(q), rim = smoothstep(-.04, .13, n - puffs(q + way * .24));
+  float body = smoothstep(.45, .6, n) * smoothstep(.035, .144, d.y)
+    * (1. - .84 * smoothstep(.31, .62, up)) * smoothstep(3.7, 8., a);
+  float by = exp((m - 1.) * 12.);
+  vec3 silver = uCloud * vec3(.9, .88, 1.08) + uGlow * by * .78;
+  vec3 cl = mix(c * .68 + uLow * .26, silver, (.21 + rim * .65) * (.45 + .55 * by));
+  c = mix(c, cl, body * (.82 - .26 * uDawn));
+  // A trace of violet afterglow above the snow line.
+  c += vec3(.042, .018, .072) * (1. - uDawn) * north * (1. - smoothstep(.12, .36, up));
   gl_FragColor = vec4(c, 1.);
   ${DONE}
 }`;
 const MOONLIT = `varying vec2 vQ; uniform vec3 uColor; uniform float uFade;
 ${NOISE}
 void main() {
-  float r = length(vQ), disc = 1. - smoothstep(.97, 1., r); if (r > 1.) discard;
+  float r = length(vQ), px = clamp(fwidth(r), .008, .09);
+  float disc = 1. - smoothstep(1. - px, 1., r); if (r > 1.) discard;
   // Holes, because of course it is made of cheese; and a little darker toward the rim.
   vec2 h = vQ * 1.05; float sea = smoothstep(.42, .62, texture2D(tGrain, h * .19 + .13).r); float pit = 0.; vec3 holes[7]; holes[0] = vec3(-.38, .3, .2); holes[1] = vec3(.32, .42, .13); holes[2] = vec3(.12, -.12, .24); holes[3] = vec3(-.5, -.3, .13); holes[4] = vec3(.56, -.2, .11); holes[5] = vec3(-.1, .68, .1); holes[6] = vec3(.16, -.62, .13);
-  for (int i = 0; i < 7; i++) { vec2 e = vQ - holes[i].xy; float a = length(e) / holes[i].z; pit += (1. - smoothstep(.82, 1., a)) * (.55 + .45 * clamp(dot(e / holes[i].z, vec2(-.6, .75)) + .35, 0., 1.)); }
-  vec3 c = uColor * (1. - .3 * sea) * (1. - .42 * min(pit, 1.)) * (.72 + .28 * sqrt(max(0., 1. - r * r)));
+  float lip = 0.;
+  vec2 light = vec2(-.6, .8);
+  for (int i = 0; i < 7; i++) {
+    vec2 e = (vQ - holes[i].xy) / holes[i].z;
+    float a = length(e), aa = .64 * px / holes[i].z, side = dot(e, light);
+    pit += (1. - smoothstep(.91 - aa, .99 + aa, a)) * (.51 + .48 * smoothstep(-.44, .46, side));
+    lip += (1. - smoothstep(.025, .14 + aa, abs(a - 1.08))) * max(0., -side);
+  }
+  float facing = sqrt(max(0., 1. - r * r)), sun = .63 * facing + .56 * dot(vQ, light);
+  vec3 c = uColor * mix(vec3(.86, .53, .3), vec3(1.13, 1.12, 1.15), smoothstep(-.57, .8, sun));
+  c *= (1. - .24 * sea) * (1. - vec3(.46, .59, .68) * min(pit, 1.));
+  c += uColor * (.33 * lip + .27 * smoothstep(.9, 1., r));
   gl_FragColor = vec4(c, disc * uFade);
   ${DONE}
 }`;
@@ -167,14 +189,20 @@ export class Backdrop {
     for (const k of ['uTop', 'uLow', 'uGlow', 'uCloud']) u[k] = { value: new T.Color() };
     const { tGrain, uTime, uHaze, uMist, uThick } = LIGHT, uniforms = { ...u, tGrain, uTime, uHaze, uMist, uThick }, paint = (fragmentShader, o = {}) => new T.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, fog: false, ...o });
     // The sky goes first and covers everything, all the way round.
-    this.skyMat = paint(SKY, { side: T.BackSide, depthWrite: false, depthTest: false }); add('sky', new T.Mesh(new T.SphereGeometry(DOME_R, 40, 14, 0, PI * 2, 0, PI * 0.54), this.skyMat), -4).intersectsFrustum = skyward;
+    // Directions are normalized per pixel so a coarse dome is enough.
+    this.skyMat = paint(SKY, { side: T.BackSide, depthWrite: false, depthTest: false }); add('sky', new T.Mesh(new T.SphereGeometry(DOME_R, 18, 6, 0, PI * 2, 0, PI * 0.54), this.skyMat), -4).intersectsFrustum = skyward;
     // Stars: most are faint, a few are bright, and they twinkle, more so near the horizon.
-    const st = [], sk = []; for (let i = 0; i < 620; i++) { const a = i * 0.754878 % 1 * PI * 2, y = 0.05 + 0.93 * ((i * 0.56984 + 0.13) % 1) ** 1.5, r = Math.sqrt(1 - y * y), s = (i * 0.61803 + 0.3) % 1; st.push(sin(a) * r * 300, y * 300, -cos(a) * r * 300); sk.push(0.8 + 2.3 * s ** 7, 0.22 + 0.78 * s ** 3, i % 7 / 7); }
+    const st = [], sk = []; for (let i = 0; i < 1070; i++) { const a = i * 0.754878 % 1 * PI * 2, y = 0.05 + 0.93 * ((i * 0.56984 + 0.13) % 1) ** 1.5, r = Math.sqrt(1 - y * y), s = (i * 0.61803 + 0.3) % 1; st.push(sin(a) * r * 300, y * 300, -cos(a) * r * 300); sk.push(0.87 + 3.2 * s ** 8, 0.28 + 0.72 * s ** 3, i % 7 / 7); }
     const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.Float32BufferAttribute(st, 3)); sg.setAttribute('star', new T.Float32BufferAttribute(sk, 3));
     this.stars = add('stars', new T.Points(sg, new T.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending, uniforms: { uTime, uFade: u.uFade, uSharp: this.sharp = { value: 1 } },
-      vertexShader: `attribute vec3 star; varying vec4 vC; uniform float uTime, uFade, uSharp; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_PointSize = max(1.6, star.x * 1.7) * uSharp;
+      vertexShader: `attribute vec3 star; varying vec4 vC; varying float vFlare; uniform float uTime, uFade, uSharp; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); vFlare = smoothstep(2.7, 3.95, star.x); gl_PointSize = max(1.65, star.x * (1.53 + vFlare * 1.32)) * uSharp;
         float low = 1. - smoothstep(20., 150., position.y), tw = 1. - (.25 + .45 * low) * (.5 + .5 * sin(uTime * (1.7 + star.z * 3.) + star.z * 40.)); vC = vec4(mix(vec3(1., .86, .66), vec3(.7, .82, 1.), star.z), star.y * tw * uFade * smoothstep(12., 55., position.y)); }`,
-      fragmentShader: `varying vec4 vC; void main() { float r = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(vC.rgb * 1.5, vC.a * (1. - smoothstep(.2, 1., r)));
+      fragmentShader: `varying vec4 vC; varying float vFlare;
+      void main() {
+        vec2 p = abs(gl_PointCoord * 2. - 1.);
+        float r = length(p), core = 1. - smoothstep(.09, 1. - .66 * vFlare, r);
+        float rays = max(0., 1. - max(p.x, p.y) - min(p.x, p.y) * 4.7);
+        gl_FragColor = vec4(vC.rgb * 1.68, vC.a * max(core, vFlare * rays));
         ${DONE}
       }` })), -3); this.stars.intersectsFrustum = skyward;
     // The moon turns its face to the gate. Wherever view.js hangs it, it is as deep as a picture goes, so that every ridge, roof and tower stands in front of it. `color` is a real colour on the material, because view.js brightens it like any other lamp.

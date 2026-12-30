@@ -2,8 +2,8 @@
 // Then the hot parts glow, a tone curve folds it all into what a screen can show, and a grade gives each hour its colours.
 //
 // Three ways to get there, picked once when the page loads (?path=):
-//   hdr     the scene goes into a slim HDR picture with 4x smoothing, and a last pass finishes it. The default.
-//   noaa    the same without the 4x smoothing; the last pass smooths edges itself. For chips that find 4x slow.
+//   hdr     the scene goes into a slim HDR picture with 4x or 2x smoothing, and a last pass finishes it.
+//   noaa    the same without multisampling. The last pass smooths edges itself.
 //   direct  straight to the canvas, with the tone curve inside every material. No glow. The fallback when HDR is missing.
 import * as T from 'three';
 import { EXPOSURE } from './sky.js';
@@ -69,10 +69,23 @@ void main() {
 // Unpack one hour's table. Every number is stored as its distance from its left neighbour, or at the start of a row from the row above.
 export function table(text) { const s = atob(text), t = new Uint8Array(s.length), row = LUT * 3; for (let i = 0; i < t.length; i++) t[i] = s.charCodeAt(i) + (i % row >= 3 ? t[i - 3] : i >= row ? t[i - row] : 0); return t; }
 
-// Can this browser draw into the slim HDR format, and with 4x smoothing? Asked once, with a real framebuffer.
-function canDraw(gl, format, samples) {
+// Budget at the highest quality step, so ramping back up never needs a new
+// shader. The town, shadows and cast take about 43 MiB. Leave them 45, then
+// count the canvas, resolved HDR image, bloom pyramid and multisample buffers.
+// A dense phone can use the existing edge filter at full resolution.
+export function fitsPicture(tier, hdr, samples, width, height, dpr) {
+  const pixels = width * height * min(dpr, 2) ** 2;
+  const scene = min(pixels, tier.most), b = BYTES[hdr];
+  const bloom = b / 12, buffers = samples * b + max(1, samples) * tier.depth / 8;
+  return 4 * pixels + scene * (b + bloom + buffers) <= 27 * 1024 ** 2;
+}
+
+// Drivers can round a request for 2 samples up to 4. Check the actual
+// supported counts of both attachments before trying the framebuffer.
+function canDraw(gl, format, samples, depth) {
   if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) return false;
-  const most = gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES); if (samples && !(most && most.length && most[0] >= samples)) return false;
+  const supports = f => gl.getInternalformatParameter(gl.RENDERBUFFER, f, gl.SAMPLES)?.includes(samples);
+  if (samples && !(supports(format) && supports(depth === 16 ? gl.DEPTH_COMPONENT16 : gl.DEPTH_COMPONENT24))) return false;
   const f = gl.createFramebuffer(), b = gl.createRenderbuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.bindRenderbuffer(gl.RENDERBUFFER, b); if (samples) gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, 4, 4); else gl.renderbufferStorage(gl.RENDERBUFFER, format, 4, 4);
   gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, b); const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindRenderbuffer(gl.RENDERBUFFER, null); gl.deleteFramebuffer(f); gl.deleteRenderbuffer(b); return ok;
@@ -82,7 +95,16 @@ export function choosePath(want, tier) {
   if (want === 'direct') return { path: 'direct' };
   const gl = document.createElement('canvas').getContext('webgl2'); if (!gl) return { path: 'direct' };
   const formats = tier.hdr === 'half' ? ['half', 'r11'] : ['r11', 'half'], code = { half: gl.RGBA16F, r11: gl.R11F_G11F_B10F }; let out = { path: 'direct' };
-  for (const samples of want === 'noaa' ? [0] : [tier.samples, 0]) { const hdr = formats.find(f => canDraw(gl, code[f], samples)); if (hdr) { out = { path: samples ? 'hdr' : 'noaa', hdr, samples, depth: tier.depth }; break; } }
+  // main.js also passes 'hdr' for an absent setting. Keep explicit path
+  // comparisons and the benchmark reproducible, including on large screens.
+  const params = new URLSearchParams(location.search);
+  const adaptive = tier.name === 'phone' && !params.has('bench') && params.get('path') !== 'hdr';
+  const counts = want === 'noaa' ? [0] : adaptive ? [tier.samples, 2, 0] : [tier.samples, 0];
+  for (const samples of counts) {
+    const hdr = formats.find(f => (!adaptive || !samples || fitsPicture(tier, f, samples, innerWidth, innerHeight, devicePixelRatio)) &&
+      canDraw(gl, code[f], samples, tier.depth));
+    if (hdr) { out = { path: samples ? 'hdr' : 'noaa', hdr, samples, depth: tier.depth }; break; }
+  }
   gl.getExtension('WEBGL_lose_context')?.loseContext(); return out;
 }
 // The direct path has no last pass, so every material finishes its own colours. Must run before the first shader is built.

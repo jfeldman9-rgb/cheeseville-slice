@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { Stage, PIECE } from './batch.js';
 import { figure, LIGHT } from './paint.js';
+import { beginLanterns, carryLantern } from './light.js';
 import { FACTORIES, PIVOT, createCharacter } from './characters.js';
 
 const root = new T.Matrix4(), outer = new T.Matrix4(), part = new T.Matrix4(), tmp = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), s = new T.Vector3(1, 1, 1), one = new T.Vector3(1, 1, 1), tone = new T.Color();
@@ -59,7 +60,7 @@ function untie(medley, shape, parts, first) {
 
 // A shadow is no finer than the dots of its map. So where the map is small, as on a phone, everybody throws a plainer one: of all the corners in a cell a few dots wide only the one
 // furthest out is kept, and triangles left without a size go. The same sides face the moon as before, because a map holds only the far side of everything.
-const CELL = 4, WIDEST = 0.12, COARSE = 0.02;       // dots to a cell, and how wide one may get. Maps finer than COARSE, in metres to a dot, get the full shape
+const CELL = 4.5, CAT_CELL = 5, WIDEST = 0.12, COARSE = 0.02;       // dots to a cell, and how wide one may get. Maps finer than COARSE, in metres to a dot, get the full shape
 function plainer(geo, cell) {
   const p = geo.attributes.position, ix = geo.index, n = geo.userData.shell || (ix || p).count, of = geo.userData.loose?.of, at = Array.from({ length: n }, (_, i) => { const c = ix ? ix.getX(i) : i; return [p.getX(c), p.getY(c), p.getZ(c)]; });
   const mid = [0, 1, 2].map(a => { let lo = Infinity, hi = -Infinity; for (const c of at) { lo = min(lo, c[a]); hi = max(hi, c[a]); } return (lo + hi) / 2; }), best = new Map(), seen = new Set(), points = [], links = [];
@@ -73,6 +74,20 @@ function plainer(geo, cell) {
 
 // Where a cat's eyes are on his head, just in front of them, and when there is nobody home behind them: stars go round his head, or he is in a net, or on his back in the air.
 const EYE = { y: 0.262, z: 0.42, gap: 0.15 }, DAZED = new Set(['dizzy', 'bagged', 'flail', 'treading']);
+// The shader clamps tints to white. Red above white carries the hit flash. Use
+// the space above white on green and blue for a blink and an open mouth. Leave
+// the tint alone if the actor is hurt or a scene already put a tint on it.
+function expression(tint, name, kind, now, phase) {
+  if (tint.r !== 1 || tint.g !== 1 || tint.b !== 1) return;
+  const shift = name === 'bella' ? 0 : name === 'indy' ? 1.12 : name === 'pom' ? 2.13 : 0.52;
+  const beat = (now + shift + phase) % 4.73;
+  const blink = ease(clamp01((0.098 - abs(beat - 3.76)) / 0.076));
+  const shut = kind === 'dizzy' || kind === 'lick' || kind === 'flail';
+  tint.g += shut ? 1 : kind === 'bark' ? 0.28 : blink;
+  tint.b += kind === 'bark' ? 1 : kind === 'lick' || kind === 'up' ? 0.74 :
+    kind === 'flail' || kind === 'bagged' ? 0.48 : kind === 'march' && !LOOSE[name] ? 0.38 + 0.12 * sin(now * 12 + phase) : 0;
+}
+
 export class Troupe {
   constructor(scene, name) {
     const spec = FACTORIES[name], parts = createCharacter(name), stage = this.stage = Stage.of(scene), keys = this.keys = Object.keys(parts).filter(k => k !== 'hat'), cat = !!LOOSE[name], width = LINE[name] || 0.022, color = spec.rim;
@@ -88,9 +103,26 @@ export class Troupe {
     this.prints = new Float32Array(this.cap * 4); this.feet = new Float32Array(this.cap * 6); this.stood = this.walked = 0;
     // And where every cat's eyes are and which way they look, for the shine sprites.js lays over them: the middle between them, the way to his left one, then x and z of where he faces.
     this.eyes = cat ? new Float32Array(this.cap * 8) : null; this.awake = 0;
+    // Trails reads the two endpoints of Extra Sharp after the pose and
+    // the grip have both been applied. Only one fighter carries it.
+    if (name === 'indy') this.blade = { base: new T.Vector3(), tip: new T.Vector3(), cutting: false };
     const body = keys.map((k, joint) => ({ k, geo: parts[k], joint })), dark = body.map(p => ({ ...p, shell: true })); this.body = untie(this.fill, this.fill.shape(body), body, first);
     // Every part throws its shadow from where it is: swinging paws, ears and tail too. Only the fine detail is left out.
-    this.cast = () => { const { moving } = stage.shadows, list = stage.dot > COARSE ? dark.map(p => ({ ...p, geo: plainer(p.geo, min(WIDEST, stage.dot * CELL)) })) : dark; return untie(moving, moving.shape(list), list, first); };
+    this.cast = () => { const { moving } = stage.shadows, list = stage.dot > COARSE ? dark.map(p => ({ ...p, geo: plainer(p.geo, min(WIDEST, stage.dot * (cat ? CAT_CELL : CELL))) })) : dark; return untie(moving, moving.shape(list), list, first); };
+    // The phone's back rows use fewer rings and folds, with exactly the same
+    // joints. Pack both distances in the same batch during warm-up.
+    if (name === 'grunt' || name === 'zoomie' || name === 'pom') this.prepareDistance = () => {
+      const small = createCharacter(name, true);
+      if (small === parts) return; // rigid model with its own geometry
+      const list = keys.map((k, joint) => ({ k, geo: small[k], joint }));
+      const shade = list.map(p => ({ ...p, geo: plainer(p.geo, WIDEST) }));
+      const { moving } = stage.shadows;
+      this.distant = {
+        body: untie(this.fill, this.fill.shape(list), list, first),
+        hat: small.hat && this.fill.shape([{ geo: small.hat }]),
+        shadow: untie(moving, moving.shape(shade), shade, first),
+      };
+    };
     // Outlines use the plain shape, without eyes and trim, and only near cats get one. Legs and cats' tails go without. They are only made if somebody asks for ink.
     this.ink = () => {
       const l = stage.lines, list = dark.map(p => ({ ...p, width, color })).filter(p => !p.k.startsWith('leg') && !(p.k === 'tail' && cat)); this.line = untie(l, l.shape(list), list, first);
@@ -100,13 +132,21 @@ export class Troupe {
     const arm = g => max(reach(g), ...(g.userData.loose?.chains || []).map(c => { let l = 0; for (let i = 1; i < c.at.length; i++) l += hypot(...c.at[i].map((x, a) => x - c.at[i - 1][a])); return hypot(...c.at[0]) + l * 1.25 + 0.1; }));
     this.reach = max(...keys.map(k => v.fromArray(PIVOT[k]).setY(PIVOT[k][1] - MIDDLE).length() + arm(parts[k]) * (SWELLS[name] || 1))) + width;
     this.actor = null;             // whoever plays this part instead. It gets the same begin(), push() and end() calls, and nothing is drawn here
-    if (parts.hat) { this.hatCap = this.cap + (LOOSE[name] || 0); this.hatFirst = stage.room(this.hatCap); this.hatBalls = new Float32Array(this.hatCap * 4); this.hatReach = reach(parts.hat) + width; this.hat = this.fill.shape([{ geo: parts.hat }]); }
+    if (parts.hat) { this.hatCap = this.cap + (LOOSE[name] || 0); this.hatFirst = stage.room(this.hatCap); this.hatBalls = new Float32Array(this.hatCap * 4); this.wearers = []; this.hatReach = reach(parts.hat) + width; this.hat = this.fill.shape([{ geo: parts.hat }]); }
     stage.players.push(this);
   }
   // Made when it is first asked for: by then shadows.js has said how fine its map is.
   get shadow() { return this.thrown ||= this.cast(); }
   // view.js sets the clock in the middle of a frame, so the springs run one frame behind it. When the game stands still, so do they.
-  begin() { const now = LIGHT.uTime.value; this.dt = max(0, min(0.1, now - this.was)); this.was = now; this.frame++; this.n = this.hats = this.stood = this.walked = this.awake = 0; this.cut = this.hatCut = Infinity; this.actor?.begin(); }
+  begin() {
+    const now = LIGHT.uTime.value;
+    this.dt = max(0, min(0.1, now - this.was)); this.was = now; this.frame++;
+    this.n = this.hats = this.stood = this.walked = this.awake = 0;
+    this.cut = this.hatCut = Infinity;
+    if (this.name === 'pom') beginLanterns();
+    if (this.blade) this.blade.cutting = false;
+    this.actor?.begin();
+  }
   // Everyone pushed after this is far away and goes without an outline.
   split() { this.cut = this.n; this.hatCut = this.hats; }
   // Springs have to know who was who a moment ago, and nobody says. So he is whoever stood nearest, and most often whoever came at this place in the row.
@@ -117,14 +157,19 @@ export class Troupe {
   }
   // r: x y z yaw scale, optional pitch/roll/sq (squash)/bare (no helmet). pose: part -> [rx, ry, rz]
   // way, lean, long: which way a blow or a flight goes, how far he tips along it, and how much he stretches along it.
-  // flash: 0 to 1, turns him white. A pose that moves the whole body itself (pose.whole) takes the place of r's pitch and height.
+  // flash: 0 to 1, lights the edge of a fighter on contact. A pose that moves the whole body itself (pose.whole) takes the place of r's pitch and height.
   push(r, pose, tint = 0xffffff) {
     if (this.stood < this.cap) { const p = this.prints, i = this.stood++ * 4; p[i] = r.x; p[i + 1] = r.y || 0; p[i + 2] = r.z; p[i + 3] = r.scale || 1; }
     if (this.actor) return this.actor.push(r, pose, tint); if (this.n >= this.cap) return; const me = this.find(r.x, r.z); ACTS[this.name]?.(pose, ASKED, me.id); this.fade(me, pose);
-    const own = pose.whole?.[3] ? pose.whole : null, tip = own || !pose.tilt ? ZERO : pose.tilt, dash = own ? own[2] : 0, sq = r.sq || 1, k = r.scale || 1, long = r.long || 1, thin = 1 / sqrt(long), w = r.way || 0, { keys, stage } = this, first = this.first + this.n * this.step;
+    // Squash and landing can coincide on a cat. Ease the deepest part
+    // of the compression so its features survive hit-stop and rebound.
+    const press = this.eyes ? max(0, .88 - (r.sq || 1)) : 0;
+    const sq = press ? .88 - press / (1 + 6 * press) : r.sq || 1;
+    const own = pose.whole?.[3] ? pose.whole : null, tip = own || !pose.tilt ? ZERO : pose.tilt, dash = own ? own[2] : 0, k = r.scale || 1, long = r.long || 1, thin = 1 / sqrt(long), w = r.way || 0, { keys, stage } = this, first = this.first + this.n * this.step;
     q.setFromEuler(e.set(own ? own[0] : (r.pitch || 0) + tip[0], r.yaw - w + tip[1], (r.roll || 0) + tip[2], 'YXZ')); root.compose(v.set(0, 0, 0), q, s.set(k / sqrt(sq), k * sq, k / sqrt(sq)));
     q.setFromEuler(e.set(r.lean || 0, w, 0, 'YXZ')); root.premultiply(outer.compose(v.set(r.x + Math.sin(r.yaw) * dash, own ? own[1] : r.y || 0, r.z + Math.cos(r.yaw) * dash), q, s.set(thin, thin, long))); s.set(1, 1, 1);
     tone.set(tint); if (r.flash) tone.setRGB(1 + r.flash, 1 + r.flash, 1 + r.flash);
+    expression(tone, this.name, ASKED.kind, this.was, me.phase);
     AHEAD.setFromMatrixColumn(root, 2).normalize();
     for (let i = 0; i < keys.length; i++) {
       const m = this.hang(keys[i], pose[keys[i]]), l = this.loose[keys[i]];
@@ -133,8 +178,9 @@ export class Troupe {
       if (keys[i] === 'legL' || keys[i] === 'legR') v.set(0, -0.17, 0.05).applyMatrix4(m).toArray(this.feet, this.walked++ * 3);
     }
     stage.move(first + keys.length, root); const big = k * max(sq, 1 / sqrt(sq)) * max(long, thin);
+    me.scale = k; // Changing the squash or stretch during an impact must not swap the mesh.
     v.set(0, MIDDLE, 0).applyMatrix4(root).toArray(this.balls, this.n * 4); this.balls[this.n++ * 4 + 3] = this.reach * big;
-    if (this.hat && !r.bare) this.wear(this.hang('hat', pose.head), tone, this.hatReach * big);
+    if (this.hat && !r.bare) this.wear(this.hang('hat', pose.head), tone, this.hatReach * big, me);
   }
   // From the pose he was in to the one he is asked for. Everything between here and the next picture is worked out in `pose` itself.
   fade(me, pose) {
@@ -147,7 +193,21 @@ export class Troupe {
     for (const c of chains) {
       M.copy(m);
       // What is held goes where the paw goes, but keeps its own bearing: a spear stays upright however the arm swings. It may also be put away.
-      if (c.kind === 'held') { const a = pose.gear || ZERO, p = c.at[0]; FROM.copy(p).applyMatrix4(m); M.copy(root).setPosition(FROM); part.compose(v.set(0, 0, 0), q.setFromEuler(e.set(a[0], a[1] * c.side, -a[2] * c.side, 'YXZ')), one.setScalar(a[3] || 1)); M.multiply(part).multiply(part.makeTranslation(-p.x, -p.y, -p.z)); stage.move(joint++, M, tone); continue; }
+      if (c.kind === 'held') {
+        const a = pose.gear || ZERO, p = c.at[0], size = a[3] || 1;
+        FROM.copy(p).applyMatrix4(m);
+        M.copy(root).setPosition(FROM);
+        part.compose(v.set(0, 0, 0), q.setFromEuler(e.set(a[0], a[1] * c.side, -a[2] * c.side, 'YXZ')), one.setScalar(size));
+        M.multiply(part).multiply(part.makeTranslation(-p.x, -p.y, -p.z));
+        if (c.wick) carryLantern(v.fromArray(c.wick).applyMatrix4(M), size);
+        if (this.blade && ASKED.kind === 'slash' && size > .1) {
+          this.blade.base.copy(p).applyMatrix4(M);
+          this.blade.tip.copy(c.at[1]).applyMatrix4(M);
+          this.blade.cutting = true;
+        }
+        stage.move(joint++, M, tone);
+        continue;
+      }
       // Ears are laid back or pricked before the wind gets them.
       if (c.kind === 'ear') { const a = pose.ears || ZERO, p = c.at[0]; part.compose(p, q.setFromEuler(e.set(a[0], a[1] * c.side, -a[2] * c.side, 'YXZ')), one.setScalar(1)); M.multiply(part).multiply(part.makeTranslation(-p.x, -p.y, -p.z)); }
       for (let i = 0; i < c.at.length - 1; i++) {
@@ -158,7 +218,7 @@ export class Troupe {
   }
   // Where a part ends up when it turns about its joint. A fourth number is how much larger it is than life.
   hang(k, a = ZERO) { const o = PIVOT[k]; part.compose(v.set(o[0], o[1], o[2]), q.setFromEuler(e.set(a[0], a[1], a[2], 'YXZ')), one.setScalar(a[3] || 1)); return tmp.multiplyMatrices(root, part); }
-  wear(m, tint, r) { const i = this.hats++, b = this.hatBalls; this.stage.move(this.hatFirst + i, m, tint); v.setFromMatrixPosition(m).toArray(b, i * 4); b[i * 4 + 3] = r; }
+  wear(m, tint, r, wearer = null) { const i = this.hats++, b = this.hatBalls; this.wearers[i] = wearer; this.stage.move(this.hatFirst + i, m, tint); v.setFromMatrixPosition(m).toArray(b, i * 4); b[i * 4 + 3] = r; }
   // A helmet that has come off, turning about its own middle.
   helmet(x, y, z, rx, ry, rz, k) {
     if (!this.hat || this.hats >= this.hatCap) return;
@@ -169,11 +229,37 @@ export class Troupe {
   // For the stage, once for every picture. Whoever is out of the picture is not drawn, but his shadow can still reach into it: shadows.js knows whether it does.
   draw({ lines, shadows, ink }) {
     const { stage, fill, balls: b, hatBalls: h } = this; if (ink && !this.line) this.ink();
-    for (let i = 0; i < this.n; i++) {
-      const joint = this.first + i * this.step, o = i * 4, seen = stage.sees(b[o], b[o + 1], b[o + 2], b[o + 3]); if (seen || !stage.falls || stage.falls(b[o], b[o + 1], b[o + 2], b[o + 3])) shadows.moving.put(this.shadow, joint); if (!seen) continue;
-      fill.put(this.body, joint); if (ink && i < this.cut) lines.put(this.line, joint);
+    const phone = stage.dot > COARSE && !ink;
+    if (phone) {
+      // During warm-up the stage is still empty. Pack the near shadow as
+      // well, so the first rush from the gate never rebuilds the batch.
+      this.thrown ||= this.cast();
+      if (this.prepareDistance) { this.prepareDistance(); this.prepareDistance = null; }
     }
-    for (let i = 0; i < this.hats; i++) { const joint = this.hatFirst + i, o = i * 4; if (!stage.sees(h[o], h[o + 1], h[o + 2], h[o + 3])) continue; fill.put(this.hat, joint); if (ink && i < this.hatCut) lines.put(this.hatLine, joint); }
+    const far = phone && this.distant, l = stage.lens.elements;
+    // Project one local metre, allowing for the taller portrait frame. Two
+    // thresholds keep the shape steady while a cat bobs along the boundary.
+    const vertical = far && hypot(l[1], l[5], l[9]);
+    const unit = far && 0.5 * sqrt(vertical * max(vertical, hypot(l[0], l[4], l[8])));
+    for (let i = 0; i < this.n; i++) {
+      const joint = this.first + i * this.step, o = i * 4, x = b[o], y = b[o + 1], z = b[o + 2], r = b[o + 3];
+      const seen = stage.sees(x, y, z, r), me = this.last[i];
+      if (far) {
+        const depth = x * l[3] + y * l[7] + z * l[11] + l[15];
+        const threshold = me.fresh ? 0.107 : me.distant ? 0.115 : 0.1;
+        me.distant = me.scale * unit < depth * threshold;
+      }
+      const shape = far && me.distant ? far : this;
+      if (seen || !stage.falls || stage.falls(x, y, z, r)) shadows.moving.put(shape.shadow, joint);
+      if (!seen) continue;
+      fill.put(shape.body, joint); if (ink && i < this.cut) lines.put(this.line, joint);
+    }
+    for (let i = 0; i < this.hats; i++) {
+      const joint = this.hatFirst + i, o = i * 4;
+      if (!stage.sees(h[o], h[o + 1], h[o + 2], h[o + 3])) continue;
+      fill.put(far && this.wearers[i]?.distant ? far.hat : this.hat, joint);
+      if (ink && i < this.hatCut) lines.put(this.hatLine, joint);
+    }
   }
 }
 
@@ -243,7 +329,15 @@ const ACTS = {
   indy(p, { kind, t, x }) {
     if (kind === 'march') { const l = S(t * Math.PI * 2), hit = step(t); put(p.armR, -0.5 + l * 0.22, 0.25, -0.62); put(p.gear, -0.95 - l * 0.12, 0.5, 0); put(p.armL, -l * 1.05, 0, 0.36); put(p.legL, l, 0, 0); put(p.legR, -l, 0, 0); put(p.tilt, 0.22, l * 0.12, l * 0.05); p.head[0] = -0.16 + 0.12 * hit; put(p.ears, -0.55 - 0.12 * hit, 0, 0.14); }
     else if (kind === 'idle') { put(p.armR, -0.72 + S(t * 2) * 0.05, 0.1, -0.42); put(p.gear, -1.0 + S(t * 2) * 0.04, 0.55, 0); put(p.armL, 0.2, 0, 0.48); put(p.tilt, -0.03, -0.12 + S(t * 0.9) * 0.05, 0); put(p.legL, -0.14, 0.3, 0.08); put(p.legR, 0.1, -0.2, -0.06); put(p.ears, 0.04 + S(t * 1.7) * 0.05, S(t * 0.8) * 0.2, max(0, S(t * 0.63)) ** 12 * 0.3); }
-    else if (kind === 'slash') { put(p.armR, -2.5 + x * 3.1, 0.6 - x * 1.1, -0.35); put(p.gear, -1.5 + x * 2.2, 0.7 - x * 1.3, 0); put(p.armL, 0.7, 0, 0.7); put(p.tilt, 0.12 + 0.2 * x, 0.5 - x, 0); put(p.legL, -0.55, 0, 0); put(p.legR, 0.6, 0, 0); put(p.ears, -0.6, 0, 0.1); }
+    else if (kind === 'slash') {
+      // Arrest the downward stroke as the edge nears the street.
+      // Turn the wrist across the body and lift into the recovery.
+      const lift = max(0, x - .5) ** 2, across = ease(clamp01((x - .35) / .62));
+      put(p.armR, -2.5 + x * 3.1 - 3.8 * lift, .6 - x * 1.1, -.35);
+      put(p.gear, -1.5 + x * 2.2 - 5.25 * lift, .7 - x * 1.3 - .97 * across, 0);
+      put(p.armL, .7, 0, .7); put(p.tilt, .12 + .2 * x - .5 * lift, .5 - x, 0);
+      put(p.legL, -.55, 0, 0); put(p.legR, .6, 0, 0); put(p.ears, -.6, 0, .1);
+    }
     else if (kind === 'up') put(p.gear, -1.45 + S(t * 9) * 0.12, 0.2, 0); else put(p.gear, -0.6, 0.4, 0);
   },
   // Small, proud, and always holding the light up.
