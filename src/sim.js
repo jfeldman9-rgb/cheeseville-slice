@@ -2,7 +2,7 @@
 // The view reads the state and drains `events` each frame.
 import {
   AREAS, NODES, EDGES, COURT_R, ARC_HALF, RUMBLE_TIME, TURN_TIME, HOME, STORES, HAUL_PATH,
-  SPOT, postAt, CATS, NET_HOLD, NET_REARM, NET_RADIUS, GUN_RANGE, trapRadius, RETURN_AFTER, DAZE_TIME, WHEEL_EVERY, STREET_CAP, LAST_LIGHT, SUNRISE, HAUL_EACH, HAUL_MOST,
+  SPOT, postAt, CATS, NET_HOLD, NET_REARM, NET_RADIUS, GUN_RANGE, trapRadius, GUN_REARM, SWISS_STUN, RETURN_AFTER, DAZE_TIME, WHEEL_EVERY, STREET_CAP, LAST_LIGHT, SUNRISE, HAUL_EACH, HAUL_MOST,
   BEAT_STEPS, EIGHTH_STEPS, SNAP_TIME, LAMPS, SNUFF_R, RELIGHT_R, LAMP_HOLD,
 } from './config.js';
 
@@ -666,7 +666,7 @@ export class Sim {
     if (c.state === 'hole') {
       if (c.t >= -1e-6 && c.t - dt < -1e-6) this.emit('fall', { id: c.id, x: c.x, z: c.z, cat: c.type });
       if (c.t > 1.4 && this.onEighth()) {
-        c.state = 'walk'; c.t = 0; c.stun = c.trapAge ? 4 : 3; if (c.out) { [c.x, c.z] = c.out; c.px = c.x; c.pz = c.z; c.out = null; }
+        c.state = 'walk'; c.t = 0; c.stun = SWISS_STUN[c.trapAge || 0]; if (c.out) { [c.x, c.z] = c.out; c.px = c.x; c.pz = c.z; c.out = null; }
         this.settle(c, min(c.r, 0.5)); this.route(c); this.emit('pop', { id: c.id, x: c.x, z: c.z, cat: c.type });
       }
       return;
@@ -932,7 +932,7 @@ export class Sim {
       const a = atan2(t.x - it.x, t.z - it.z);
       it.aim += angDiff(a, it.aim) * min(1, dt * 8);
       if (it.cool > 1e-6 || abs(angDiff(a, it.aim)) > 0.15 || !this.onEighth()) continue;      // she only ever speaks on the beat
-      it.cool = [3, 2.5, 2][it.age]; this.used.gouda++;
+      it.cool = GUN_REARM[it.age]; this.used.gouda++;
       this.shots.push({ x: it.x + sin(a), z: it.z + cos(a), px: it.x, pz: it.z, vx: sin(a) * 13, vz: cos(a) * 13, t: 1.5, age: 0, hit: new Set() });
       this.emit('shot', { x: it.x + sin(a) * 1.3, z: it.z + cos(a) * 1.3, dx: sin(a), dz: cos(a), spot: it.spot });
     }

@@ -89,6 +89,7 @@ export const NET_RADIUS = 2.3, GUN_RANGE = 13;
 export const NET_HOLD = [5, 6, 6];
 export const NET_REARM = [12, 10, 8];    // seconds until a sprung net is ready again
 export const WALL_HP = [55, 85, 130];
+export const GUN_REARM = [3, 2.5, 2], SWISS_STUN = [3, 4, 4];  // seconds by age
 
 export const POSTS = [
   { id: 'bella', name: 'With Bella', x: 0, z: 9.5 },

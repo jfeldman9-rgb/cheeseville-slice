@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { SPOT, SPOTS, CATS, NET_RADIUS, trapRadius, GUN_RANGE } from '../src/config.js';
 import { coverage } from '../src/coverage.js';
 import { Sim } from '../src/sim.js';
-import { bamaPraise } from '../src/ui.js';
+import { bamaPraise, inspectDefense } from '../src/ui.js';
+import * as P from '../src/plan.js';
 
 test('Bama names the best net at dawn and celebrates a safe Wheel even without a catch', () => {
   const catches = new Map([['alleyM', 8], ['cellarB', 21], ['street', 2]]);
@@ -47,4 +48,21 @@ test('planning shows normal net reach, the Swiss trigger and the direction of a 
     assert.ok(Math.abs(span(wall, width) - spot.w) < 1e-6);
     assert.ok(span(wall, width) > span(wall, 1 - width));
   }
+});
+
+test('inspection explains the actual age and only the cats attracted by that cheese', () => {
+  const g = P.newGame(), before = P.copy(g);
+  assert.match(inspectDefense(g, 'alleyN'), /three blocks.*1 extra cat via Alley/);
+  assert.deepEqual(g, before);
+  g.night = 1;
+  g.items.street = { type: 'net', age: 1 };
+  g.items.cellarB = { type: 'swiss', age: 1 };
+  g.items.gunYard = { type: 'gouda', age: 2 };
+  assert.match(inspectDefense(g, 'street'), /6 ordinary cats.*10 s.*1 extra cat via Court/);
+  assert.match(inspectDefense(g, 'cellarB'), /dizzy for 4 s/);
+  assert.match(inspectDefense(g, 'gunYard'), /every 2 s/);
+  // All four Court grunt groups are already drawing their extra cats.
+  g.items.throat = { type: 'net', age: 2 };
+  g.items.yard = { type: 'wall', age: 1 };
+  assert.doesNotMatch(inspectDefense(g, 'street'), /extra cat/);
 });

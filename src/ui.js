@@ -1,5 +1,5 @@
 // DOM screens and HUD.
-import { CARDS, CATS, SPOTS, SPOT, POSTS, AGES, NIGHTS, NODES, HOME, HAUL_PATH, LAST_LIGHT, WHEEL_MEDAL } from './config.js';
+import { CARDS, CATS, SPOTS, SPOT, POSTS, AGES, NIGHTS, NODES, HOME, HAUL_PATH, LAST_LIGHT, WHEEL_MEDAL, NET_HOLD, NET_REARM, SWISS_STUN, GUN_REARM } from './config.js';
 import * as P from './plan.js';
 import { coverage } from './coverage.js';
 import { MOVES, LESSONS } from './moves.js';
@@ -55,6 +55,23 @@ export function bamaPraise(catches) {
   for (const [spot, n] of catches) if (n > count) { best = spot; count = n; }
   const praise = count ? `Your net ${NET_LOCATION[best]} caught ${count} cat${count === 1 ? '' : 's'}, Bella!` : 'The Great Wheel is safe, Bella!';
   return `${praise} We held the town together!`;
+}
+
+// Show what this cheese does at its present age. Only promise a change
+// in traffic if making it Fresh would really remove a cat from the forecast.
+export function inspectDefense(plan, id) {
+  const { type, age } = plan.items[id];
+  if (!age) return CARDS[type].blurb;
+  const detail = {
+    net: `Holds ${NET_HOLD[age]} ordinary cats. Resets in ${NET_REARM[age]} s.`,
+    wall: age === 2 ? 'When this wall breaks, three blocks roll back at the cats.' : 'Takes more chewing to break than a Fresh wall.',
+    swiss: `Cats pop out dizzy for ${SWISS_STUN[age]} s. Put a net nearby.`,
+    gouda: `Ready every ${GUN_REARM[age]} s. Poms on the gun double its rate.`,
+  }[type];
+  const fresh = P.copy(plan), alley = SPOT[id].route === 'alley', route = alley ? 'alley' : 'main';
+  fresh.items[id].age = 0;
+  const count = g => P.routeCounts(P.waves(g))[route];
+  return count(plan) > count(fresh) ? `${detail} Its smell draws 1 extra cat via ${alley ? 'Alley' : 'Court'}.` : detail;
 }
 
 const emptyCellar = (g, chalk) => !['cellarA', 'cellarB'].some(id => g.items[id] || chalk[id]);
@@ -191,7 +208,7 @@ export class UI {
     addEventListener('keydown', e => { if (KEYS[e.code] && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) down(e.code, $(KEYS[e.code])); }); addEventListener('keyup', e => up(e.code)); addEventListener('blur', () => { for (const by of [...held.keys()]) up(by); });
   }
   tip(t) {
-    if (!t && this.sel) t = CARDS[this.plan.items[this.sel].type].blurb;
+    if (!t && this.sel) t = inspectDefense(this.plan, this.sel);
     if (!t && this.card) t = CARDS[this.card].blurb;
     if (!t && this.moving) t = 'Tap a gold spot to move for free. The cheese becomes Fresh again. Tap its old spot to cancel.';
     if (!t && !$('#commands').hidden) {
@@ -572,7 +589,7 @@ export class UI {
   dawn(night, r, d, netCatches, buttons, extra = '') {
     const names = { main: 'the court route', alley: 'the alley' }, ripe = d.ripened.map(x => `${SPOT[x.spot].name}: ${CARDS[x.type].name} is now ${AGES[x.age]}`);
     this.panel(`<div class="head"><img src="assets/portraits/por_bama.png" alt="Bama"><div><h2>Dawn after ${NIGHTS[night].title}</h2><p>${bamaPraise(netCatches)}</p></div></div>
-      <ul class="medals">${medal(true, 'Great Wheel safe')}${medal(r.netted >= NIGHTS[night].goal, `${NIGHTS[night].goal} cats caught`, `Goal: catch ${NIGHTS[night].goal} cats`, `Tonight: ${r.netted}`)}${medal(r.haul < WHEEL_MEDAL, 'Great Wheel hardly moved', `Goal: Great Wheel dragged under ${pct(WHEEL_MEDAL)}`, `Tonight: ${pct(r.haul)}`)}</ul>
+      <ul class="medals">${medal(true, 'Great Wheel safe')}${medal(r.netted >= NIGHTS[night].goal, `Caught ${NIGHTS[night].goal}+ cats`, `Goal: catch ${NIGHTS[night].goal} cats`, `Tonight: ${r.netted}`)}${medal(r.haul < WHEEL_MEDAL, 'Great Wheel hardly moved', `Goal: Great Wheel dragged under ${pct(WHEEL_MEDAL)}`, `Tonight: ${pct(r.haul)}`)}</ul>
       <dl><dt>Cats caught</dt><dd>${r.netted}</dd><dt>Helmets knocked off</dt><dd>${r.chased}</dd><dt>Great Wheel dragged</dt><dd>${pct(r.haul)}</dd><dt>Wheels stolen</dt><dd>${r.stolen}</dd><dt>Wheels won back</dt><dd>${r.recovered}</dd><dt>Wheels saved</dt><dd>${r.wheels}</dd><dt>Lanterns still lit</dt><dd>${r.lamps} of ${r.lampCount}</dd><dt>Income: town ${d.income.base}, caught cats ${d.income.netted}, cellar ${d.income.cellar}</dt><dd>+${d.income.base + d.income.netted + d.income.cellar}</dd></dl>
       ${ripe.length ? `<div><h3>Ripened overnight</h3><p>${ripe.join('<br>')}</p></div>` : ''}<div><h3>What Daisy learned</h3><p>You guard ${names[d.memory.route]} most${d.memory.trap ? `, and the ${CARDS[d.memory.trap].name} did the most work` : ''}.</p></div>${extra}`, buttons);
   }
