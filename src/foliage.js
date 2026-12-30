@@ -92,14 +92,14 @@ export function fir(k, x, z, h, w) {
 
 // A pine the wind has bent: a crooked trunk, a few arms, and its needles in ragged clouds. lean: how many metres its head hangs over. It is nearly black, to stand against mist.
 export function gnarl(k, x, z, h, lean) {
-  const bend = k.r(0, 6), at = f => [x + lean * f ** 1.7 + sin(f * 6.5 + bend) * h * 0.03, h * f - 0.15, z + cos(f * 5 + bend) * h * 0.025], bark = () => k.of('post', 0x171226), clouds = [[at(1), h * 0.13]]; bark().pipe([0, 0.12, 0.3, 0.48, 0.66, 0.84, 1].map(at), [0.056, 0.036, 0.03, 0.026, 0.02, 0.013, 0.004].map(r => r * h), 5, { open: 0.6 });
-  for (let i = 0; i < 5; i++) { const f = 0.42 + i * 0.12, p = at(f), l = h * (0.36 - f * 0.22) * k.r(0.75, 1.3) * (i % 2 ? 1 : -1), e = [p[0] + l, p[1] + h * k.r(-0.01, 0.07), p[2] + k.r(-0.4, 0.4) * l], mid = [(p[0] + e[0]) / 2, (p[1] + e[1]) / 2 - h * 0.025, (p[2] + e[2]) / 2]; bark().pipe([p, mid, e], [0.015 * h, 0.011 * h, 0.003 * h], 3); if (i) clouds.push([e, Math.abs(l) * k.r(0.46, 0.6)]); }
+  const bend = k.r(0, 6), at = f => [x + lean * f ** 1.7 + sin(f * 6.5 + bend) * h * 0.03, h * f - 0.15, z + cos(f * 5 + bend) * h * 0.025], bark = () => k.of('post', 0x171226), clouds = [[at(1), h * 0.16], [at(0.9), h * 0.19]]; bark().pipe([0, 0.12, 0.3, 0.48, 0.66, 0.84, 1].map(at), [0.056, 0.036, 0.03, 0.026, 0.02, 0.013, 0.004].map(r => r * h), 5, { open: 0.6 });
+  for (let i = 0; i < 5; i++) { const f = 0.42 + i * 0.12, p = at(f), l = h * (0.36 - f * 0.22) * k.r(0.75, 1.3) * (i % 2 ? 1 : -1), e = [p[0] + l, p[1] + h * k.r(-0.01, 0.07), p[2] + k.r(-0.4, 0.4) * l], mid = [(p[0] + e[0]) / 2, (p[1] + e[1]) / 2 - h * 0.025, (p[2] + e[2]) / 2]; bark().pipe([p, mid, e], [0.015 * h, 0.011 * h, 0.003 * h], 3); if (i) clouds.push([e, Math.abs(l) * k.r(0.6, 0.78)]); if (Kit.rich) clouds.push([mid, Math.abs(l) * k.r(0.5, 0.62)]); }
   k.of('leaf'); k.smooth = 0; const paint = (a, q) => { k.c.setRGB(...shade('teal', a, q)); };
   for (const [[cx, cy, cz], r] of clouds) {
     // Two skirts of needles, the upper one smaller, each with a ragged hem.
     for (const [lift, wide] of [[0, 1], [0.3, 0.62]]) {
-      const n = lift ? 5 : 7, y = cy + r * lift; paint(0.34, 0.5); const tip = k.v(cx, y + r * 0.5, cz, 0, 1, 0); let last = null, first = null, turn = k.r(0, 6);
-      for (let j = 0; j <= n * 2; j++) { const a = turn + j * PI / n, q = r * wide * (j % 2 ? 0.72 : k.r(0.92, 1.12)); let now = first; if (j < n * 2) { paint(j % 2 ? 0.04 : 0.2, 0.42); now = k.v(cx + sin(a) * q, y - r * (j % 2 ? 0.04 : 0.26), cz + cos(a) * q, ...unit(sin(a), 0.5, cos(a)), 1, 0.7); } if (last !== null) k.t(tip, last, now); first ??= now; last = now; }
+      const n = lift ? 5 : 7, y = cy + r * lift; paint(0.3, 0.3); const tip = k.v(cx, y + r * 0.5, cz, 0, 1, 0); let last = null, first = null, turn = k.r(0, 6);
+      for (let j = 0; j <= n * 2; j++) { const a = turn + j * PI / n, q = r * wide * (j % 2 ? 0.72 : k.r(0.92, 1.12)); let now = first; if (j < n * 2) { paint(j % 2 ? 0.04 : 0.16, 0.28); now = k.v(cx + sin(a) * q, y - r * (j % 2 ? 0.04 : 0.26), cz + cos(a) * q, ...unit(sin(a), 0.5, cos(a)), 1, 0.7); } if (last !== null) k.t(tip, last, now); first ??= now; last = now; }
     }
   }
 }

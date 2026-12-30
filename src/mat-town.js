@@ -95,7 +95,7 @@ const BODY = `
     for (int i = 0; i < 2; i++) { vec2 g = q + d * .42 - vec2(.03, tall * (.3 + .36 * float(i))), w = goods(g, .19, own + float(i) * .37, aa); room = mix(room, room * vec3(.16, .1, .1) + vec3(.1, .036, .004) * w.y, w.x); room *= 1. - .86 * IN(abs(g.y + .014) - .014); }
     vec2 g = q + d * .1 - vec2(.09, .01), w = goods(g, .29, own * 3., aa); room = mix(room, vec3(.035, .011, .006) + vec3(.34, .13, .016) * w.y * smoothstep(-.02, .24, g.y) * (.5 + lamp), w.x * step(-.012, g.y));
     e = q + d * .3 - hang; room += vec3(1.9, 1.15, .48) * exp(-dot(e, e) * 300.) + vec3(.5, .24, .07) * exp(-dot(e, e) * 34.);
-    c = uWindow * room * 1.25 * (.82 + .36 * own) + mirror(reflect(-v, n), .1, 0.) * bend(vec3(.05), max(dot(n, v), 0.), 1.);
+    c = uWindow * room * 1.6 * (.82 + .36 * own) + mirror(reflect(-v, n), .1, 0.) * bend(vec3(.05), max(dot(n, v), 0.), 1.);
   } else if (vLook.x > .9 && alb.r > 3.5) {   // a leaded window: its paint says where on the pane this is, and which window
     vec2 q = vec2(alb.r - 4., alb.g); float own = floor(alb.b * 256. + .5) / 256.; bool side = abs(n.x) > abs(n.z); vec3 v = normalize(cameraPosition - p), t = side ? vec3(0., 0., -sign(n.x)) : vec3(sign(n.z), 0., 0.);
     // The room lies behind the glass, so what is in it slides as you pass: a lamp on a table, a warm wall, curtains drawn back.
