@@ -5,56 +5,94 @@ import { Kit } from './kit.js';
 import { things } from './props.js';
 import { SPOTS } from './config.js';
 
-const { PI, sin, cos, min, max } = Math, W = 0xffffff, BLACK = 0x1d0c28, PARTS = ['web', 'body', 'turret'], GONE = new T.Matrix4().makeScale(0, 0, 0);
+const { PI, sin, cos, min, max, round } = Math, W = 0xffffff, BLACK = 0x1d0c28, PARTS = ['web', 'body', 'turret'], GONE = new T.Matrix4().makeScale(0, 0, 0);
 // Cheese darkens as it ages, and a trap that has gone off is grey until it is ready again. Those colours are not in the shapes, which are white there,
 // but in the tint of the joint they hang from. So a trap is built once and can change colour in the middle of a fight for nothing.
 const of = (...l) => l.map(c => new T.Color(c)), AGES = of(0xffc02e, 0xf78f1c, 0xd8600f), TINTS = { own: of(W, W), cheese: of(W, 0x6f6788), pale: of(0xefa52c, 0x7d7596), hole: of(0xa84c0c, 0x4f4766) };      // ready, gone off
 
 // Builds one kind of trap, w metres wide. to(part, tint) is the Builder to use: tint is one of TINTS, and `own` keeps the colours it is given.
 // A shape whose paint is not shaded (low and high at 1) has its tint exactly as it is written above.
-const EVEN = { low: 1, high: 1 };
+const EVEN = { low: 1, high: 1 }, WAX = 0xb8182e, GILT = 0xe08a18, TEAL = 0x15808f;
+// The holes in a Swiss floor, [x, z, radius]. With its lip, a third wider or 6 cm, none may touch another or the rim: the face is cut round them.
+export const SWISS = [[0, 0.1, 0.5], [-0.98, -0.5, 0.37], [0.93, -0.58, 0.4], [-0.73, 0.9, 0.34], [0.92, 0.72, 0.34], [0, -1.15, 0.28], [-1.24, 0.28, 0.14], [0.2, 1.16, 0.2], [0.78, 0.1, 0.11], [-0.45, -0.98, 0.09]];
+// The town's cat in low relief, s wide, looking along z: two ears, two eyes and a nose. What Bella's people put on whatever they are proud of.
+function cat(k, x, y, z, s, color = 0xffb52e, dark = 0x3a0a1c) {
+  return k.at(x, y, z, 0, () => { k.of('gilt', color).cut(Array.from({ length: 10 }, (_, i) => [cos(i * PI / 5) * s * 0.5, sin(i * PI / 5) * s * 0.4 - s * 0.06]), 0, 0.03, { c: 0.012, soft: true }); for (const e of [-1, 1]) { k.of('gilt', color).cut([[e * s * 0.5, -s * 0.02], [e * s * 0.5, s * 0.52], [e * s * 0.08, s * 0.24]], 0, 0.026, { c: 0.01 }); k.of('plain', dark).cut([[e * s * 0.29, -s * 0.03], [e * s * 0.2, -s * 0.11], [e * s * 0.11, -s * 0.03], [e * s * 0.2, s * 0.08]], 0.028, 0.006, { c: 0 }); } k.of('plain', dark).cut([[-s * 0.07, -s * 0.18], [0, -s * 0.26], [s * 0.07, -s * 0.18]], 0.028, 0.006, { c: 0 }); });
+}
 function build(type, w, to) {
   const kits = new Map(), kit = (part, tint) => { const b = to(part, tint); let k = kits.get(b); if (!k) kits.set(b, k = new Kit(b, 97 + kits.size * 31)); return k; };
   // A hole in cheese: a lip that stands up a little, and a dish that goes dark. It lies flat; turn it with at().
-  const hole = (skin, dark, r, n = 8) => { skin.of('rind', W).turn(0, 0, 0, [[r * 1.34, 0], [r, 0.045]], n, { low: 1, high: 1.22 }); dark.of('plain', W).turn(0, 0, 0, [[r, 0.045], [0, 0.012]], n, { low: 1, high: 0.32 }); };
-  if (type === 'net') {                // ropes of melted cheese, knotted where they cross, slung from four carved pegs
+  const hole = (skin, dark, r, n = 8) => { skin.of('rind', W).turn(0, 0, 0, [[r * 1.34, 0], [r, 0.045]], n, { low: 1, high: 1.22 }); dark.of('plain', W).turn(0, 0, 0, [[r, 0.045], [0, 0.012]], n, { low: 0.32, high: 1 }); };
+  if (type === 'net') {                // ropes of cheese string, twisted, knotted where they cross, slung from four carved cats
     // The web is its own part: it whips away when the net goes off, then grows back until the net is ready again.
-    const r = 1.6, web = kit('web', 'cheese').of('rind', W), lift = (x, z) => 0.1 + 0.42 * (Math.abs(x * z) / (r * r)) ** 3;
+    const r = 1.6, N = Kit.rich ? 18 : 12, web = kit('web', 'cheese').of('rind', W), lift = (x, z) => 0.1 + 0.42 * (Math.abs(x * z) / (r * r)) ** 3;
     for (let i = -3; i <= 3; i++) for (const turned of [0, 1]) {
-      const a = i * r / 3, edge = Math.abs(i) === 3, pts = [], R = []; for (let j = 0; j <= 6; j++) { const u = -r + j * r / 3, x = turned ? u : a, z = turned ? a : u; pts.push([x, lift(x, z) + ((i + j + turned) % 2 ? 0.045 : 0), z]); R.push((edge ? 0.075 : 0.056) * (j % 2 ? 0.86 : 1.12)); }
-      web.pipe(pts, R, 4);
-      if (!turned) for (let j = 0; j <= 6; j++) { const z = -r + j * r / 3; web.turn(a, lift(a, z) - 0.07, z, [[0.07, 0], [0.13, 0.09], [0, 0.2]], 5, { low: 0.8, high: 1.25, hard: 0.2 }); }
+      const a = i * r / 3, edge = Math.abs(i) === 3, at = u => { const x = turned ? u : a, z = turned ? a : u, over = cos(u / r * 3 * PI + (i + turned) * PI) * 0.024; return [x, lift(x, z) + 0.02 + over, z]; };
+      rope(web, Array.from({ length: N + 1 }, (_, j) => at(-r + j * 2 * r / N)), edge ? 0.082 : 0.062, 3, 3.4 * 12 / N);
+      if (!turned) for (let j = 0; j <= 6; j++) { const z = -r + j * r / 3; web.of('rind', W).turn(a, lift(a, z) - 0.07, z, [[0.08, 0], [0.135, 0.1], [0, 0.21]], 4, { low: 0.8, high: 1.25, hard: 0.2, from: PI / 4 }); }
     }
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      const x = sx * (r + 0.1), z = sz * (r + 0.1), own = kit('body', 'own'); own.of('post', 0x6a3824).turn(x, 0, z, [[0.15, 0], [0.095, 0.38], [0.135, 0.46], [0.135, 0.55], [0.09, 0.62], [0.09, 0.7]], 7, { flat: true, ...EVEN });
-      own.of('gold', 0xf8a220).turn(x, 0.16, z, [[0.142, 0], [0.142, 0.07], [0.1, 0.085]], 7, { hard: 2 }); own.turn(x, 0.68, z, [[0.1, 0], [0.15, 0.03], [0.1, 0.06]], 7, { hard: 2 });
-      kit('body', 'cheese').of('rind', W).turn(x, 0.72, z, [[0.08, 0], [0.18, 0.09], [0.155, 0.22], [0, 0.29]], 8, { hard: 0.3, high: 1.15 }); web.pipe([[x, 0.52, z], [sx * r, 0.52, sz * r]], 0.06, 4);
+      const x = sx * (r + 0.1), z = sz * (r + 0.1), own = kit('body', 'own'), knob = kit('body', 'cheese'); own.of('post', 0x6a3824).turn(x, 0, z, [[0.17, 0], [0.17, 0.09], [0.1, 0.15], [0.1, 0.36], [0.14, 0.44], [0.14, 0.55], [0.095, 0.62], [0.095, 0.7]], 6, { flat: true, ...EVEN });
+      own.of('wax', WAX).turn(x, 0.2, z, [[0.112, 0], [0.118, 0.07]], 6, EVEN); own.of('gilt', GILT).turn(x, 0.68, z, [[0.1, 0], [0.165, 0.03], [0.1, 0.07]], 7, { hard: 2 });
+      // On each post a head of cheese with two ears, looking out over the street, and under its chin a brass bell that tells the town what has walked in.
+      knob.at(x, 0.72, z, 0, () => { knob.of('rind', W).turn(0, 0, 0, [[0.08, 0], [0.19, 0.09], [0.17, 0.22], [0, 0.3]], 8, { hard: 0.3, high: 1.15 }); for (const e of [-1, 1]) knob.at(e * 0.105, 0.19, 0, 0, () => knob.turn(0, 0, 0, [[0.085, 0], [0, 0.19]], 4, { low: 0.95, high: 1.25 }), 0, e * -0.3); });
+      own.fine(() => { for (const e of [-1, 1]) own.of('plain', BLACK).at(x + e * 0.07, 0.87, z + 0.172, 0, () => own.cut([[-0.03, 0], [0, -0.035], [0.03, 0], [0, 0.04]], 0, 0.012, { c: 0 })); });
+      const bx = x - sx * 0.1, bz = z + 0.16; own.of('gold', GOLD).turn(bx, 0.4, bz, [[0.1, 0], [0.075, 0.05], [0.055, 0.12], [0, 0.15]], 7, { hard: 0.3 }); own.fine(() => own.of('iron', DARK).turn(bx, 0.365, bz, [[0, 0], [0.03, 0.03], [0, 0.07]], 4)); rope(web, [[x, 0.52, z], [sx * (r + 0.04), 0.55, sz * (r + 0.04)], [sx * r, 0.53, sz * r]], 0.066, 3, 1.4);
     }
-  } else if (type === 'wall') {        // a rampart of cheddar right across the street: fat blocks with worn edges, some standing a little proud, like battlements
-    const n = Math.round(w / 1.15), s = w / n, dark = kit('body', 'hole');
+  } else if (type === 'wall') {        // a rampart of cheddar right across the street: fat blocks bound with iron, their tops dipped in red wax, and the town's arms in the middle
+    const n = Math.round(w / 1.15), s = w / n, dark = kit('body', 'hole'), own = kit('body', 'own'), mid = (n - 1) / 2;
     for (let i = 0; i < n; i++) for (let y = 0; y < 2; y++) {
-      const x = (i - (n - 1) / 2) * s, k = kit('body', y % 2 === i % 2 ? 'cheese' : 'pale'), high = y && i % 2; k.of('rind', W).block(x, 0.41 + y * 0.81 + (high ? 0.07 : 0), y ? 0.02 * (i % 3 - 1) : 0, s - 0.03, 0.8 + (high ? 0.14 : 0), 0.88 - y * 0.06, { c: 0.085, low: 0.74, high: 1.12, rz: 0.012 * ((i * 7 + y * 3) % 5 - 2) });
-      for (const [u, v, q] of y ? [[0.2, 0.08, 0.14], [-0.24, -0.16, 0.09], [-0.12, 0.2, 0.06]] : [[-0.22, 0.06, 0.15], [0.24, -0.18, 0.08], [0.16, 0.2, 0.07]]) for (const f of [1, -1]) { if (f < 0 && q < 0.1) continue; const X = x + u * s * f, Y = 0.42 + y * 0.81 + v, Z = f * (0.436 - y * 0.03); k.at(X, Y, Z, f > 0 ? 0 : PI, () => dark.at(X, Y, Z, f > 0 ? 0 : PI, () => hole(k, dark, q), PI / 2), PI / 2); }
-      if (y) { const Y = high ? 1.758 : 1.614; k.at(x + 0.12, Y, 0.08, 0, () => dark.at(x + 0.12, Y, 0.08, 0, () => hole(k, dark, 0.12))); }
+      const x = (i - mid) * s, k = kit('body', y % 2 === i % 2 ? 'cheese' : 'pale'), high = y && i % 2, crest = Math.abs(i - mid) < 0.6; k.of('rind', W).block(x, 0.41 + y * 0.81 + (high ? 0.07 : 0), y ? 0.02 * (i % 3 - 1) : 0, s - 0.03, 0.8 + (high ? 0.14 : 0), 0.88 - y * 0.06, { c: 0.085, low: 0.74, high: 1.12, rz: 0.012 * ((i * 7 + y * 3) % 5 - 2) });
+      k.fine(() => dark.fine(() => { for (const [u, v, q] of y ? [[0.24, -0.1, 0.14], [-0.26, -0.18, 0.1], [-0.05, 0.08, 0.07]] : [[-0.24, 0.04, 0.16], [0.24, -0.16, 0.1], [0.18, 0.16, 0.07]]) for (const f of [1, -1]) { if (f < 0 && q < 0.12 || f > 0 && crest && Math.abs(x + u * s) < 0.42) continue; const X = x + u * s * f, Y = 0.42 + y * 0.81 + v, Z = f * (0.436 - y * 0.03) + (y ? 0.02 * (i % 3 - 1) : 0); k.at(X, Y, Z, f > 0 ? 0 : PI, () => dark.at(X, Y, Z, f > 0 ? 0 : PI, () => hole(k, dark, q), PI / 2), PI / 2); } }));
+      if (!y) continue;
+      // A cap of wax that has run down the front before it set.
+      const Y = high ? 1.755 : 1.612, Z = 0.41 + 0.02 * (i % 3 - 1); own.of('wax', WAX).block(x, Y, 0.02 * (i % 3 - 1), s + 0.01, 0.12, 0.9, { c: 0.05, faces: 'lrubf', low: 0.9, high: 1.1 });
+      own.fine(() => { for (const [u, l, q] of [[-0.36, 0.2, 0.075], [-0.13, 0.36, 0.085], [0.12, 0.17, 0.07], [0.35, 0.29, 0.085]]) { const c = x + u * s, L = l + 0.05 * sin(i * 5 + u * 9); own.of('wax', WAX).cut([[c - q * 1.25, Y], [c - q, Y - 0.1], [c - q, Y - L + q], [c - q * 0.6, Y - L + q * 0.25], [c, Y - L], [c + q * 0.6, Y - L + q * 0.25], [c + q, Y - L + q], [c + q, Y - 0.1], [c + q * 1.25, Y]], Z - 0.02, 0.06, { c: 0.02, soft: true, low: 0.95, high: 1.05, rim: (e, [, ny]) => ny < 0.5 }); } });
+      // On the raised blocks a pennant.
+      if (high) own.fine(() => { const e = i % 4 === 1 ? 1 : -1, c = x + e * 0.1; own.of('post', 0x74402c).pipe([[c, Y, 0], [c, Y + 0.98, 0]], 0.028, 4); own.of('gilt', GILT).turn(c, Y + 0.96, 0, [[0, 0], [0.06, 0.05], [0, 0.17]], 5); own.of('cloth', e > 0 ? TEAL : WAX); for (const flip of [false, true]) own.sheet(4, 1, (u, v) => [c + e * (0.02 + u * 0.78), Y + 0.9 - 0.19 * u - (1 - v) * 0.4 * (1 - u * 0.96), 0.07 * sin(u * 5)], null, flip !== e < 0); });
     }
-  } else if (type === 'swiss') {       // a great slab of Swiss with holes to fall into
-    const slab = kit('body', 'cheese').of('rind', W), own = kit('body', 'own'); slab.turn(0, 0, 0, [[1.72, 0], [1.8, 0.07], [1.77, 0.16], [1.66, 0.215], [0, 0.22]], 26, { hard: 0.6, low: 0.62, high: 1.02 });
-    for (const [x, z, r] of [[0, 0.1, 0.5], [-1, -0.5, 0.36], [0.95, -0.6, 0.4], [-0.75, 0.95, 0.33], [0.9, 0.85, 0.3], [0, -1.15, 0.27], [-1.24, 0.28, 0.13], [0.38, 1.2, 0.12], [0.62, 0.22, 0.11]]) { const n = r > 0.2 ? 14 : 8, b = min(0.09, r * 0.35); slab.of('rind', W).turn(x, 0.218, z, [[r + b, 0], [r + b * 0.45, 0.034], [r, 0.022]], n, { hard: 0.2, low: 1, high: 1.3 }); own.of('plain', 0x7a3a10).turn(x, 0.218, z, [[r, 0.022], [r * 0.86, 0.012]], n, { low: 1.1, high: 0.45 }); own.of('plain', BLACK).turn(x, 0.218, z, [[r * 0.86, 0.012], [0, 0.01]], n, { low: 1, high: 0.5 }); }
-  } else if (type === 'gouda') {       // a field gun: an iron turntable, a carriage on spoked wheels, and a barrel of old Gouda bound in brass
+    // Iron along the seam, with a gilt stud at every joint. Over it a shield, and Bella's crown on that.
+    own.fine(() => { own.of('iron', DARK).block(0, 0.82, 0.452, w - 0.08, 0.1, 0.035, { c: 0.014, faces: 'udf', high: 1.5 }); for (let i = 0; i <= n; i++) { const x = (i / n - 0.5) * (w - 0.24); own.block(x, 0.82, 0.462, 0.13, 0.3, 0.05, { c: 0.016, faces: 'lrudf', high: 1.5 }); for (const e of [-0.09, 0.09]) own.of('gilt', GILT).at(x, 0.82 + e, 0.487, 0, () => own.star(0, 0, 0, 4, 0.03, 0.045, 0.03)).of('iron', DARK); } });
+    const arms = e => [[-0.42 - e, 0.36 + e], [0, 0.44 + e], [0.42 + e, 0.36 + e], [0.4 + e, -0.12], [0.24 + e * 0.8, -0.4 - e * 0.6], [0, -0.58 - e], [-0.24 - e * 0.8, -0.4 - e * 0.6], [-0.4 - e, -0.12]]; own.at(0, 0.98, 0.45, 0, () => { own.of('gilt', GILT).cut(arms(0.06), 0, 0.1, { c: 0.025 }); own.fine(() => { own.of('beam', TEAL).cut(arms(-0.01), 0.1, 0.02, { c: 0.01 }); cat(own, 0, -0.03, 0.115, 0.56); }); }, -0.06); own.at(0, 1.5, 0.52, 0, () => own.crown(0, 0, 0, 0.24, 0.34, { n: 6, color: 0xf8a220 }));
+  } else if (type === 'swiss') {       // a great wheel of Swiss in red wax, with holes to fall into. They go right through to the dark
+    const slab = kit('body', 'cheese'), own = kit('body', 'own'), dark = kit('body', 'hole'), M = Kit.rich ? 42 : 26, H = 0.205; own.of('wax', WAX).turn(0, 0, 0, [[1.7, 0], [1.82, 0.05], [1.83, 0.15], [1.78, 0.2]], 26, { hard: 0.4, low: 0.7, high: 1.15 }); slab.of('rind', W).turn(0, 0, 0, [[1.79, 0.196], [1.76, 0.228], [1.66, 0.228], [1.6, H]], 26, { hard: 0.7, low: 0.95, high: 1.16 });
+    const ring = (x, z, r, n, y, from = 0) => Array.from({ length: n }, (_, i) => { const a = from + i / n * PI * 2; return [x + sin(a) * r, y, z + cos(a) * r]; }), holes = SWISS.map(([x, z, r]) => { const n = round((r > 0.25 ? 13 : 8) * (Kit.rich ? 1.6 : 1)); return { x, z, r, n, b: min(0.06, r * 0.3) }; });
+    // The face, with every hole cut out of it, each with a soft lip and walls that go down into the dark.
+    const face = [ring(0, 0, 1.6, M, H), ...holes.map(h => ring(h.x, h.z, h.r + h.b, h.n, H))], ids = face.flat().map(p => slab.v(...p, 0, 1, 0)); for (const [a, b, c] of T.ShapeUtils.triangulateShape(face[0].map(p => new T.Vector2(p[0], p[2])), face.slice(1).map(l => l.map(p => new T.Vector2(p[0], p[2]))))) slab.t(ids[a], ids[b], ids[c]);
+    for (const { x, z, r, n, b } of holes) { slab.of('rind', W).at(x, 0, z, 0, () => { const l = [[r + b, H, 0, 1, 1.02], [r + b * 0.35, H + 0.024, 0, 1, 1.3], [r, H - 0.012, -0.8, 0.6, 1.02]], rows = l.map(([q, y, nr, ny, k]) => ring(0, 0, q, n, y).map((p, i) => { const a = i / n * PI * 2; return slab.v(...p, sin(a) * nr, ny, cos(a) * nr, k); })); for (let j = 0; j < 2; j++) for (let i = 0; i < n; i++) slab.q(rows[j][i], rows[j][(i + 1) % n], rows[j + 1][(i + 1) % n], rows[j + 1][i]); });
+      dark.of('plain', W).at(x, 0, z, 0, () => { const rows = [[r, H - 0.012, 1.5], [r * 0.97, 0.11, 0.5], [r * 0.94, 0.02, 0.06]].map(([q, y, k]) => ring(0, 0, q, n, y).map((p, i) => { const a = i / n * PI * 2; return dark.v(...p, -sin(a), 0.1, -cos(a), k); })); for (let j = 0; j < 2; j++) for (let i = 0; i < n; i++) dark.q(rows[j][i], rows[j][(i + 1) % n], rows[j + 1][(i + 1) % n], rows[j + 1][i]); const floor = ring(0, 0, r * 0.94, n, 0.021).map(p => dark.v(...p, 0, 1, 0, 0.03)); for (let i = 1; i < n - 1; i++) dark.t(floor[0], floor[i], floor[i + 1]); }); }
+    // Gilt studs round the wax. And somebody lives here.
+    own.fine(() => { for (let i = 0; i < 12; i++) { const a = (i + 0.5) * PI / 6; own.of('gilt', GILT).at(sin(a) * 1.826, 0.1, cos(a) * 1.826, a, () => own.star(0, 0, 0, 4, 0.032, 0.062, 0.035)); }
+      own.at(0.2, 0.2, 1.14, 0.25, () => { own.of('plain', 0xb9aecb).turn(0, 0, 0, [[0.13, -0.1], [0.15, 0.06], [0.11, 0.18], [0, 0.23]], 8, { low: 0.6, high: 1.1 }); own.at(0, 0.07, 0.1, 0, () => { own.of('plain', 0xcfc6dc).turn(0, 0, 0, [[0.09, 0], [0.045, 0.08], [0, 0.1]], 6, { hard: -1 }); own.of('wax', 0xff7f9c).turn(0, 0.09, 0, [[0.026, 0], [0, 0.03]], 5); }, PI / 2 - 0.15); for (const e of [-1, 1]) { own.at(e * 0.125, 0.22, 0, e * 0.25, () => { own.of('plain', 0xb9aecb).turn(0, 0, 0, [[0.02, -0.02], [0.105, -0.012], [0.105, 0.012], [0.08, 0.02]], 8, { hard: 2 }); own.of('plain', 0xf093a8).turn(0, 0, 0, [[0.08, 0.02], [0, 0.014]], 8, EVEN); }, PI / 2 - 0.2); own.of('plain', BLACK).at(e * 0.062, 0.115, 0.118, e * 0.45, () => own.cut([[-0.022, 0], [0, -0.03], [0.022, 0], [0, 0.03]], 0, 0.014, { c: 0 })); own.of('plain', 0xd9d1e4).turn(e * 0.13, 0.0, 0.1, [[0.034, 0], [0.034, 0.025], [0, 0.045]], 5); } }); });
+  } else if (type === 'gouda') {       // a field gun: an iron turntable, a carriage on spoked wheels, and a barrel of old Gouda in red wax and brass, with a crown for a muzzle
     const base = kit('body', 'own'), t = kit('turret', 'own'), gun = kit('turret', 'cheese');
-    base.of('iron', DARK).turn(0, 0, 0, [[1.02, 0], [1.05, 0.09], [0.97, 0.15], [0.9, 0.31], [0.93, 0.36], [0.9, 0.41], [0, 0.42]], 18, { hard: 0.8, low: 0.9, high: 1.3 }); base.of('gold', GOLD).turn(0, 0, 0, [[0.86, 0.41], [0.86, 0.455], [0.74, 0.455], [0.72, 0.415]], 18, { hard: 2 }); for (let i = 0; i < 10; i++) { const a = i * PI / 5; base.block(sin(a) * 0.985, 0.24, cos(a) * 0.985, 0.09, 0.09, 0.06, { c: 0, ry: a, faces: 'lruf' }); }
+    base.of('iron', DARK).turn(0, 0, 0, [[1.02, 0], [1.05, 0.09], [0.97, 0.15], [0.9, 0.31], [0.93, 0.36], [0.9, 0.41], [0, 0.42]], 18, { hard: 0.8, low: 0.9, high: 1.3 }); base.of('gilt', GILT).turn(0, 0, 0, [[0.86, 0.41], [0.85, 0.45], [0.75, 0.45], [0.73, 0.415]], 18, { hard: 2, low: 0.75, high: 0.9 }); base.fine(() => { for (let i = 0; i < 10; i++) { const a = i * PI / 5; base.of('gilt', GILT).at(sin(a) * 0.93, 0.235, cos(a) * 0.93, a, () => base.star(0, 0, 0, 4, 0.045, 0.085, 0.045), -0.4); } });
     t.of('post', 0x74402c); for (const s of [-1, 1]) t.cutSide(s * 0.36, [[0.46, -0.62], [0.46, 0.5], [0.72, 0.62], [1.12, 0.3], [1.24, 0.12], [1.24, -0.12], [1, -0.3], [0.72, -0.66]], 0.13); t.of('beam', 0x5c3022).block(0, 0.6, 0.36, 0.6, 0.15, 0.16, { c: 0.025, faces: 'udbf' }).block(0, 0.6, -0.48, 0.6, 0.15, 0.16, { c: 0.025, faces: 'udbf' });
-    t.of('gold', GOLD); for (const s of [-1, 1]) { t.cutSide(s * 0.432, [[0.94, -0.12], [0.94, 0.12], [1.06, 0.17], [1.2, 0.1], [1.2, -0.1], [1.06, -0.17]], 0.03); }
+    // A shelf behind it holds the next three shots: small Goudas in wax.
+    t.of('beam', 0x74402c).block(0, 0.55, -0.92, 0.74, 0.07, 0.42, { c: 0.02, faces: 'lrubf' }); t.fine(() => { t.block(0, 0.62, -1.11, 0.74, 0.1, 0.05, { c: 0.014, faces: 'lrubf' }); for (const [x, y, z, c, d] of [[-0.17, 0.585, -0.9, WAX, 0xffc24a], [0.17, 0.585, -0.9, 0xffb52e, WAX], [0, 0.83, -0.92, WAX, 0xffc24a]]) { t.of('wax', c).turn(x, y, z, [[0.07, 0], [0.155, 0.08], [0.155, 0.19], [0.07, 0.27], [0, 0.28]], 8, { hard: -1, low: 0.75 }); t.of('gilt', d).turn(x, y, z, [[0.16, 0.105], [0.163, 0.165]], 8, EVEN); } });
+    t.of('gilt', GILT); for (const s of [-1, 1]) t.cutSide(s * 0.432, [[0.94, -0.12], [0.94, 0.12], [1.06, 0.17], [1.2, 0.1], [1.2, -0.1], [1.06, -0.17]], 0.03);
     gun.at(0, 1.15, 0, 0, () => { gun.of('rind', W).turn(0, 0, 0, [[0, -0.66], [0.2, -0.64], [0.34, -0.54], [0.4, -0.38], [0.395, -0.1], [0.35, 0.32], [0.315, 0.8], [0.33, 1.02], [0.38, 1.1]], 14, { hard: 0.4, ...EVEN }); }, PI / 2);
     t.at(0, 1.15, 0, 0, () => {
-      t.of('brass', 0xb8741c); for (const [y, r, h] of [[-0.42, 0.4, 0.09], [0.24, 0.365, 0.07], [0.74, 0.33, 0.07]]) t.turn(0, y, 0, [[r - 0.03, -0.01], [r + 0.04, 0.02], [r + 0.04, h], [r - 0.03, h + 0.03]], 12, { hard: 2 });
-      t.turn(0, 0, 0, [[0.34, 1.0], [0.45, 1.06], [0.48, 1.14], [0.46, 1.23], [0.38, 1.285], [0.29, 1.28]], 14, { hard: 0.6 }); t.turn(0, 0, 0, [[0, -0.88], [0.09, -0.85], [0.115, -0.77], [0.07, -0.68], [0.12, -0.63]], 8, { hard: 0.3 }); t.of('plain', BLACK).turn(0, 0, 0, [[0.29, 1.28], [0, 1.2]], 14, { low: 1.4, high: 0.2 });
+      // Red wax between two brass hoops, set with gilt diamonds, as on the Great Wheel.
+      t.of('wax', WAX).turn(0, 0, 0, [[0.4, -0.36], [0.425, -0.34], [0.385, 0.2], [0.36, 0.22]], 14, { hard: 0.2, low: 0.95, high: 1.05 }); t.fine(() => { for (let i = 0; i < 7; i++) { const a = PI + i * PI * 2 / 7; t.of('gilt', 0xffb52e).at(sin(a) * 0.408, -0.07, cos(a) * 0.408, a, () => t.cut([[-0.08, 0], [0, -0.13], [0.08, 0], [0, 0.13]], 0, 0.016, { c: 0.012 }), 0.075); } });
+      t.of('brass', 0xb8741c); for (const [y, r, h] of [[-0.42, 0.4, 0.09], [0.24, 0.365, 0.07], [0.74, 0.33, 0.07]]) t.turn(0, y, 0, [[r - 0.03, -0.01], [r + 0.045, 0.02], [r + 0.045, h], [r - 0.03, h + 0.03]], 12, { hard: 2 });
+      t.turn(0, 0, 0, [[0, -0.88], [0.09, -0.85], [0.115, -0.77], [0.07, -0.68], [0.12, -0.63]], 8, { hard: 0.3 });
+      // The muzzle: a moulding, and a crown whose points flare out round the bore.
+      t.of('gold', 0xf8a220).turn(0, 0, 0, [[0.34, 1.0], [0.44, 1.05], [0.46, 1.12], [0.42, 1.2], [0.3, 1.21]], 14, { hard: 0.5, low: 0.95, high: 1.1 }); for (let i = 0; i < 8; i++) { const a = i * PI / 4; t.of('gilt', 0xf59a1e).at(sin(a) * 0.4, 1.17, cos(a) * 0.4, a, () => t.cut([[-0.155, 0], [0.155, 0], [0.03, 0.27], [-0.03, 0.27]], -0.03, 0.055, { c: 0.012, back: true, low: 0.8, high: 1.2 }), 0.3); t.fine(() => t.of(i % 2 ? 'wax' : 'gold', i % 2 ? WAX : GOLD).turn(sin(a) * 0.485, 1.43, cos(a) * 0.485, [[0, 0], [0.05, 0.045], [0, 0.1]], 5)); }
+      t.of('plain', BLACK).turn(0, 0, 0, [[0.31, 1.212], [0, 1.08]], 14, { low: 0.2, high: 1.4 });
+      // A twist of fuse at the breech, already burning.
+      t.fine(() => { t.of('gilt', GILT).at(0, -0.49, -0.36, 0, () => t.turn(0, 0, 0, [[0.07, 0], [0.05, 0.07]], 6), -PI / 2); t.of('cloth', 0xe9d9c8).pipe([[0, -0.49, -0.4], [0.02, -0.5, -0.54], [0.08, -0.56, -0.62], [0.15, -0.6, -0.6]], 0.022, 4); t.of('glass').c.setRGB(3.1, 1.9, 1.2); t.at(0.17, -0.61, -0.6, 0, () => { t.star(0, 0, 0, 5, 0.04, 0.1, 0.03); t.at(0, 0, 0, PI / 2, () => t.star(0, 0, 0, 5, 0.04, 0.1, 0.03)); t.at(0, 0, 0, 0, () => t.star(0, 0, 0, 5, 0.04, 0.1, 0.03), -PI / 2); }); });
     }, PI / 2);
     for (const s of [-1, 1]) t.at(s * 0.6, 0.86, 0, 0, () => {
       t.of('post', 0x7d4a30).turn(0, 0, 0, [[0.33, -0.055], [0.42, -0.065], [0.42, 0.065], [0.33, 0.055], [0.33, -0.055]], 14, { hard: 2, low: 0.9 }); t.of('iron', DARK).turn(0, 0, 0, [[0.42, -0.07], [0.455, -0.06], [0.455, 0.06], [0.42, 0.07]], 14, { hard: 2, high: 1.3 });
-      t.of('post', 0x9a6240); for (let i = 0; i < 8; i++) t.block(sin(i * PI / 4) * 0.21, 0, cos(i * PI / 4) * 0.21, 0.06, 0.065, 0.28, { c: 0, faces: 'lrud', ry: i * PI / 4 }); t.of('gold', GOLD).turn(0, 0, 0, [[0.07, -0.11], [0.12, -0.08], [0.12, 0.08], [0.07, 0.11], [0, 0.13]], 9, { hard: 0.5 });
+      t.of('post', 0x9a6240); for (let i = 0; i < 8; i++) t.block(sin(i * PI / 4) * 0.21, 0, cos(i * PI / 4) * 0.21, 0.06, 0.065, 0.28, { c: 0, faces: 'lrud', ry: i * PI / 4 }); t.of('gilt', GILT).turn(0, 0, 0, [[0.07, -0.11], [0.12, -0.08], [0.12, 0.08], [0.07, 0.11]], 9, { hard: 0.5 }); t.fine(() => t.of('wax', WAX).turn(0, 0.108, 0, [[0.07, 0], [0, 0.05]], 7));
     }, 0, s * -PI / 2);
   }
+}
+// A twisted rope: a bar with n sides that wind round it, one light, one dark, twist radians further at every place.
+function rope(k, pts, r, n, twist) {
+  const t = new T.Vector3(), u = new T.Vector3(), w = new T.Vector3(); let last = null;
+  pts.forEach((p, i) => { const a = pts[max(0, i - 1)], b = pts[min(pts.length - 1, i + 1)]; t.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(); u.set(0, 1, 0).cross(t).normalize(); w.crossVectors(t, u); const l = Array.from({ length: n }, (_, j) => { const q = j / n * PI * 2 + i * twist / n, c = cos(q), s = sin(q), N = [u.x * c + w.x * s, u.y * c + w.y * s, u.z * c + w.z * s]; return k.v(p[0] + N[0] * r, p[1] + N[1] * r, p[2] + N[2] * r, ...N, j ? j === 1 ? 1 : 0.62 : 1.28); }); if (last) for (let j = 0; j < n; j++) { const e = (j + 1) % n; k.q(last[j], last[e], l[e], l[j]); } last = l; });
 }
 // The mark on the ground where a trap may go: only its plain outline, because chalk is see-through.
 function sketch(type, w, to) {
@@ -69,21 +107,23 @@ function mould(type, w) {
   for (let i = 0; i < 9; i++) { const x = sin(i * 2.4) * (wall ? w / 2.4 : 1.2), y = wall ? 0.5 + (i % 4) * 0.35 : 0.24, z = wall ? 0.43 : cos(i * 2.4) * 1.2; cap(x, y, z, 0.1, 0x5a8cff); for (const a of [0.4, 2.9]) cap(x + cos(a + i) * 0.13, y + (wall ? sin(a + i) * 0.13 : -0.02), z + (wall ? 0 : sin(a + i) * 0.13), 0.055, 0x4a78f0); } return b.build();
 }
 
+const BLOCK = 1.15, blocks = w => round(w / BLOCK);
 export class Items {
   constructor(scene, stage) {
     this.scene = scene; this.paint = things(stage); this.dark = stage.shadows.still; this.at = {}; this.kinds = {}; this.first = {}; for (const s of SPOTS) this.first[s.id] = stage.room(4); stage.players.push(this);
     this.chalk = stage.paint('chalk', () => new T.MeshBasicMaterial({ transparent: true, opacity: 0.4 }), { full: false });
   }
   // Each kind of trap is built the first time it is wanted, and kept. joints: the [part, tint] of every joint it hangs from.
+  // A wall is built of whole blocks of 1.15 m and then stretched a little to fit its street, so that streets of nearly one width share one wall.
   kind(type, w, chalk) {
-    const key = `${type}${chalk ? ' in chalk' : ''}${type === 'wall' ? ' ' + w : ''}`; if (this.kinds[key]) return this.kinds[key];
+    if (type === 'wall') w = blocks(w) * BLOCK; const key = `${type}${chalk ? ' in chalk' : ''}${type === 'wall' ? ' ' + blocks(w) : ''}`; if (this.kinds[key]) return this.kinds[key];
     // Chalk is one see-through colour, so there the order counts: every part stays in one piece, and they go from the ground up.
     const list = [], to = (part, tint) => { if (chalk) tint = 'own'; let g = list.find(g => g.part === part && g.tint === tint); if (!g) list.push(g = { part, tint, b: new Builder() }); return g.b; };
     (chalk ? sketch : build)(type, w, to); if (chalk) list.sort((a, b) => PARTS.indexOf(a.part) - PARTS.indexOf(b.part)); const parts = list.map(({ b }, joint) => ({ geo: b.build(), joint })); let reach = 0;
     for (const { geo } of parts) { geo.computeBoundingSphere(); const s = geo.boundingSphere; reach = max(reach, s.center.length() + s.radius); }
     const k = this.kinds[key] = { joints: list.map(g => [g.part, g.tint]), reach: reach * 1.3, shape: null, dark: null, mould: null, bumps: null };      // some room for a cannon that rears back or a wall that has slumped
     if (chalk) { k.shape = this.chalk.shape(parts.map(p => ({ ...p, color: W }))); return k; }
-    const casts = parts.filter(p => type === 'wall' || list[p.joint].part === 'turret'); k.shape = this.paint.shape(parts); if (casts.length) k.dark = this.dark.shape(casts); return k;
+    const casts = parts.filter(p => type === 'wall' || list[p.joint].part === 'turret'); k.shape = this.paint.shape(parts); if (casts.length) k.dark = this.dark.shape(casts.map(p => ({ ...p, shell: type !== 'wall' }))); return k;
   }
   // state: {type, age, chalk, spent}, or null for an empty spot. Returns {group, type, key, body, web, turret}: move, turn, stretch or hide the last three at will.
   set(spot, def, state) {
@@ -92,8 +132,8 @@ export class Items {
     if (old) { this.scene.remove(old.group); delete this.at[spot]; }
     if (!state) return null;
     const { type, age, chalk, spent } = state, w = def.w || 2, kind = this.kind(type, w, chalk), it = { group: new T.Group(), type, key, kind, joint: this.first[spot], age, chalk: !!chalk, spent: !!spent, mouldy: age === 2 && !chalk && (!spent || type === 'net') };
-    for (const [part] of kind.joints) if (!it[part]) it.group.add(it[part] = new T.Object3D()); if (type === 'wall' && spent) it.body.scale.set(1, 0.22, 1.3);
-    if (it.mouldy && !kind.mould) { const on = type === 'net' ? 'web' : 'body', free = kind.joints.findIndex(([p, t]) => p === on && t === 'own'), blobs = [{ geo: mould(type, w), joint: free < 0 ? kind.joints.push([on, 'own']) - 1 : free }]; kind.mould = this.paint.shape(blobs); if (type === 'wall') kind.bumps = this.dark.shape(blobs); }
+    for (const [part] of kind.joints) if (!it[part]) it.group.add(it[part] = new T.Object3D()); if (type === 'wall') { it.body.scale.x = w / (blocks(w) * BLOCK); if (spent) { it.body.scale.y = 0.22; it.body.scale.z = 1.3; } }
+    if (it.mouldy && !kind.mould) { const on = type === 'net' ? 'web' : 'body', free = kind.joints.findIndex(([p, t]) => p === on && t === 'own'), blobs = [{ geo: mould(type, type === 'wall' ? blocks(w) * BLOCK : w), joint: free < 0 ? kind.joints.push([on, 'own']) - 1 : free }]; kind.mould = this.paint.shape(blobs); if (type === 'wall') kind.bumps = this.dark.shape(blobs); }
     it.group.name = `${type} at ${spot}`; it.group.position.set(def.x, 0, def.z); if (def.side) it.group.rotation.y = PI / 2; this.scene.add(it.group); return this.at[spot] = it;
   }
   draw(stage) {

@@ -10,6 +10,7 @@ import { Fixed } from './batch.js';
 import { Kit, INK, trim, inSight } from './kit.js';
 import { ivy, planting, fir } from './foliage.js';
 import { createCharacter } from './characters.js';
+import { DIALS, BRAZIERS } from './props.js';
 import { STORES, HOME, HOUSES, LAMPS, LAMP_Y } from './config.js';
 
 const { PI, sin, cos, min, max, abs, hypot, atan2, round } = Math, lerp = (a, b, k) => a + (b - a) * k;
@@ -139,13 +140,116 @@ function rampart(k, x0, x1, h, { step = 1.3, brackets = 0.66, piers = [], slits 
   k.fine(() => { for (const x of slits) { k.of('plain', 0x0b0614).block(x, h * 0.52, f + 0.02, 0.13, 0.9, 0.05, { c: 0, faces: 'f' }); k.of('block'); for (const s of [-1, 1]) for (const [y, l] of [[-0.3, 0.2], [0, 0.14], [0.3, 0.2]]) k.vary(INK.pale, 0.07).block(x + s * (0.065 + l / 2), h * 0.52 + y, f + 0.03, l, 0.29, 0.1, { c: 0.02, faces: 'lruf' }); k.vary(INK.pale, 0.05).block(x, h * 0.52 + 0.54, f + 0.04, 0.5, 0.17, 0.12, { c: 0.03, faces: 'lrudf' }); } });
 }
 
+const glowing = (k, fn) => { const b = k.b; b.lit = true; b.of('glass'); fn(b); b.lit = false; b.of('plain'); };
+// ---------- the town clock ----------
+// A roof of rind tiles in four steep slopes over a box, a and b half its width and depth, that kicks out at the brim. Rolled tiles cover the hips.
+function spire(k, a, b, y, rise, { tone = 0.35, id = 0, kick = 1.24, rows = 5 } = {}) {
+  const f = v => (1 - v) ** kick; for (let s = 0; s < 4; s++) k.at(0, 0, 0, s * PI / 2, () => { const [u0, v0] = s % 2 ? [b, a] : [a, b]; k.of('roof').sheet(3, rows, (u, v) => [(u * 2 - 1) * u0 * f(v), y + rise * v, v0 * f(v)], (u, v) => [(u * 2 - 1) * u0 * f(v) / 0.42 + s * 13 + id, v * hypot(rise, v0) / 0.36, tone, 0.72 + 0.28 * v]); });
+  k.of('beam', 0x35202c).flat([-a, y - 0.02, b], [a, y - 0.02, b], [a, y - 0.02, -b], [-a, y - 0.02, -b], [0, -1, 0], 0.5);
+  k.fine(() => { rind(k, tone, 1.15); for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.pipe([0, 0.2, 0.45, 0.72, 0.97].map(v => [sx * a * f(v), y + 0.03 + rise * v, sz * b * f(v)]), [0.1, 0.085, 0.075, 0.065, 0.05], 4); });
+}
+// One face of the clock, on a wall at z = 0. R: radius of the glass. It says how much of the night is left: the outer ring is blue from VII to XII, with stars in it, and turns
+// gold as it nears the sun on top. That is where both hands stand at dawn. The hands themselves move, so they are in props.js.
+const GLASS = 0.16, NUMERALS = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];       // clocks write IIII, not IV
+function dial(k, R) {
+  const flat = fn => k.at(0, 0, 0, 0, fn, PI / 2), DARK = 0x2a1038, at = (h, r) => [sin(h * PI / 6) * r * R, cos(h * PI / 6) * r * R], n = Kit.rich ? 72 : 36;
+  // One ring of the glass, painted by a rule: a is the hour, out is 0 at its inner rim and 1 at its outer one.
+  const ring = (r0, r1, paint) => { k.of('glass'); let p = null; for (let i = 0; i <= n; i++) { const h = i / n * 12, q = [r0, r1].map((r, out) => { const c = paint(h, out); k.c.setRGB(1 + c[0], 1 + c[1], 1 + c[2]); return k.v(...at(h, r), GLASS, 0, 0, 1); }); if (p) k.q(p[0], p[1], q[1], q[0]); p = q; } };
+  k.fine(() => {
+    // A cog with twelve teeth, like those that drive the court, then dressed stone, then a gilt rim.
+    for (let i = 0; i < 12; i++) k.of('gilt', i % 2 ? 0xb9751a : 0xd58c1f).at(0, 0, 0, 0, () => k.cut([[-0.16 * R, 1.2 * R], [0.16 * R, 1.2 * R], [0.1 * R, 1.46 * R], [-0.1 * R, 1.46 * R]], 0, 0.15, { c: 0.035 }), 0, -(i + 0.5) * PI / 6);
+    flat(() => { k.of('block', INK.pale).turn(0, 0, 0, [[1.35 * R, 0], [1.35 * R, 0.12], [1.28 * R, 0.2], [1.14 * R, 0.2]], 28, { hard: 0.6, low: 0.9 }); k.of('gilt', 0xf0a028).turn(0, 0, 0, [[1.17 * R, 0.18], [1.15 * R, 0.27], [1.07 * R, 0.31], [1.0 * R, 0.25], [0.985 * R, GLASS]], 32, { hard: 0.35, low: 0.8, high: 1.1 }); });
+    ring(0, 0.34, (h, out) => out ? [0.7, 0.42, 0.13] : [0.95, 0.74, 0.36]); ring(0.34, 0.62, (h, out) => out ? [0.8, 0.56, 0.24] : [0.55, 0.32, 0.09]); ring(0.62, 0.86, () => [0.82, 0.68, 0.42]);
+    ring(0.86, 1, h => { const t = (h - 7) / 5, dawn = max(0, (t - 0.62) / 0.38) ** 1.4; return t < -0.02 ? [0.36, 0.13, 0.03] : [lerp(0.03, 1, dawn), lerp(0.055, 0.52, dawn), lerp(0.34, 0.08, dawn)]; });
+    flat(() => { k.of('plain', DARK); for (const r of [0.62, 0.86]) k.turn(0, GLASS + 0.004, 0, [[(r + 0.014) * R, 0], [(r - 0.014) * R, 0.0004]], 36, { low: 1, high: 1 }); });
+    const z = GLASS + 0.007, bar = (x0, y0, x1, y1, t) => { const l = hypot(x1 - x0, y1 - y0), a = -(y1 - y0) / l * t / 2, b = (x1 - x0) / l * t / 2; k.flat([x0 + a, y0 + b, z], [x1 + a, y1 + b, z], [x1 - a, y1 - b, z], [x0 - a, y0 - b, z], [0, 0, 1]); }, wide = { I: 0.056, V: 0.13, X: 0.125 };
+    k.of('plain', DARK); NUMERALS.forEach((word, i) => k.at(0, 0, 0, 0, () => { let x = -[...word].reduce((n, c) => n + wide[c], 0) / 2; const y0 = 0.655 * R, y1 = 0.825 * R; for (const c of word) { const w = wide[c] * R, m = x * R + w / 2, t = 0.03 * R; if (c === 'I') bar(m, y0, m, y1, t); else { bar(m - w * 0.34, y1, c === 'V' ? m : m + w * 0.34, y0, t); bar(m + w * 0.34, y1, c === 'V' ? m : m - w * 0.34, y0, t * 0.7); } x += wide[c]; } }, 0, -i * PI / 6));
+    // Stars in the blue, a moon where the night starts and the sun where it ends.
+    k.of('glass').c.setRGB(1.8, 1.9, 2.1); for (const [h, r] of [[7.5, 0.93], [8.15, 0.915], [8.75, 0.945], [9.4, 0.92], [10, 0.94]]) k.star(...at(h, r), GLASS + 0.005, 4, 0.014 * R, 0.042 * R, 0.004);
+    { const [x, y] = at(7, 1.255), r = 0.135 * R; k.of('glass').c.setRGB(1.62, 1.72, 1.95); let p = null; for (let i = 0; i <= 8; i++) { const t = i / 4 - 1, q = t * 2.1 - 1.9, f = 0.6 * cos(t * PI / 2), o = [1, 1 - f].map(m => k.v(x + sin(q) * r * m, y + cos(q) * r * m, 0.24, 0, 0, 1)); if (p) k.q(p[0], o[0], o[1], p[1]); p = o; } }
+    { const [x, y] = at(12, 1.25); k.of('gilt', 0xffb52e).star(x, y, 0.24, 12, 0.2 * R, 0.37 * R, 0.12); k.of('glass').c.setRGB(2, 1.62, 1.16); k.at(x, y, 0, 0, () => k.turn(0, 0, 0, [[0.165 * R, 0.29], [0.15 * R, 0.35], [0, 0.39]], 12, { hard: -1, low: 1, high: 1 }), PI / 2); }
+    k.of('gilt', 0xc47a1c).star(0, 0, GLASS + 0.004, 12, 0.13 * R, 0.31 * R, 0.035);
+    if (Kit.rich) { k.of('plain', 0xffe7b0); for (let i = 0; i < 60; i++) if (i % 5) k.at(0, 0, 0, 0, () => bar(0, 0.9 * R, 0, 0.965 * R, 0.014 * R), 0, -i * PI / 30); k.of('gold', INK.gold); for (let i = 0; i < 36; i++) k.star(...at(i / 3 + 1 / 6, 1.21), 0.2, 4, 0.03 * R, 0.042 * R, 0.035); }
+  });
+}
+// The brackets and the two slabs of a cornice round a box, a and b half its width and depth, its top at y + 0.42. sides: which way each row of brackets looks.
+function cornice(k, a, b, y, n, sides = [0, -PI / 2]) {
+  k.fine(() => { for (const ry of sides) k.at(0, 0, 0, ry, () => { const w = ry ? b : a, d = ry ? a : b; for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * w * 2 / n; k.of('block').vary(INK.stone, 0.08).block(x, y, d + 0.12, 0.2, 0.3, 0.26, { c: 0.045, faces: 'lrdf' }); } }); });
+  k.of('block').vary(INK.pale, 0.03).block(0, y + 0.18, 0, a * 2 + 0.52, 0.2, b * 2 + 0.52, { c: 0.05, faces: 'lrdbf' }); k.vary(INK.pale, 0.03).block(0, y + 0.35, 0, a * 2 + 0.84, 0.16, b * 2 + 0.84, { c: 0.05 });
+}
+const pinnacle = (k, x, y, z, s = 1) => { k.of('block', INK.pale).turn(x, y, z, [[0.2 * s, 0], [0.2 * s, 0.3 * s], [0.26 * s, 0.34 * s], [0.26 * s, 0.42 * s]], 4, { flat: true, from: PI / 4 }); rind(k, 0.3); k.turn(x, y + 0.42 * s, z, [[0.24 * s, 0], [0, 0.78 * s]], 6, { flat: true }); k.fine(() => k.of('gilt', INK.gold).turn(x, y + 1.14 * s, z, [[0, 0], [0.085 * s, 0.08 * s], [0, 0.17 * s]], 6)); };
+// A crown on a gilt stem, on the very top.
+const finial = (k, y, s = 1) => { k.of('gilt', 0xd98f22).turn(0, y, 0, [[0.13 * s, 0], [0.07 * s, 0.1 * s], [0.15 * s, 0.2 * s], [0.05 * s, 0.32 * s]], 7, { hard: 0.3 }); k.crown(0, y + 0.3 * s, 0, 0.2 * s, 0.4 * s, { n: 6 }); };
+
+// Over the arch of the Gate: the clock everybody sees first.
+function clockhouse(k) {
+  const [x, y, z, , R] = DIALS[0], w = 1.78, d = 0.98, y0 = 5.92, y1 = 9.56, front = z - GLASS; k.at(x, 0, front - d, 0, () => {
+    k.body(-w, w, -d, d, y0, y1, { foot: 0.6, head: 0.75 }); for (const s of [-1, 1]) k.of('block').vary(INK.pale, 0.04).turn(s * w, y0, d, [[0.27, 0], [0.27, 0.16], [0.18, 0.26], [0.16, 2.86], [0.24, 3.04], [0.27, 3.2]], 8, { hard: 0.7 });
+    cornice(k, w, d, y1 - 0.16, 7, [0]); for (const sx of [-1, 1]) for (const sz of [-1, 1]) pinnacle(k, sx * (w + 0.12), y1 + 0.27, sz * (d + 0.12), 0.86); spire(k, w + 0.12, d + 0.14, y1 + 0.27, 1.95, { tone: 0.16, id: 71 }); finial(k, y1 + 2.12, 0.92);
+  }); k.at(x, y, front, 0, () => dial(k, R));
+}
+
+// ---------- the clock tower, with Sir Tommy keeping watch ----------
+function clock(k) {
+  const a = 1.55, w = 1.81, y = DIALS[1][1], R = DIALS[1][4]; k.at(16, 0, 15.5, 0, () => {
+    // Two steps, a shaft with dressed corners, a door, and over it a tall niche where the pendulum swings in the light of the works.
+    k.of('block').vary(INK.stone, 0.03).block(0, 0.15, 0, 4.4, 0.3, 4.4, { c: 0.08, faces: 'lruf', foot: 0.5 }).vary(INK.pale, 0.03).block(0, 0.4, 0, 3.9, 0.24, 3.9, { c: 0.07, faces: 'lruf', foot: 0.7 }); k.body(-a, a, -a, a, 0.48, 5.1, { lean: 0.13, foot: 0.6, head: 0.7, sides: 'lrf' }); for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1]]) k.quoins(sx * a, sz * a, sx, sz, 0.52, 4.86, { h: 0.48, long: 0.8, short: 0.48, c: 0.045, proud: 0.09 });
+    k.at(0, 0.5, a + 0.1, 0, () => k.door(0, 0.86, 1.16, { hood: false, color: 0x2f6470 }));
+    k.at(0, 0, a, 0, () => {
+      const W = 0.62, y0 = 2.62, y1 = 4.28; k.of('glass'); for (const [b, t, p, q] of [[y0, 3.4, [0.62, 0.24, 0.05], [0.24, 0.08, 0.03]], [3.4, y1 + W, [0.24, 0.08, 0.03], [0.04, 0.02, 0.05]]]) { const v = (u, h, c) => { k.c.setRGB(1 + c[0], 1 + c[1], 1 + c[2]); return k.v(u, h, 0.015, 0, 0, 1); }; k.q(v(-W, b, p), v(W, b, p), v(W, t, q), v(-W, t, q)); }
+      k.fine(() => { k.of('gilt', 0x7a4a16); for (const [u, h, r] of [[-0.26, 3.86, 0.36], [0.3, 4.22, 0.26], [0.3, 3.3, 0.3]]) { k.star(u, h, 0.03, 11, r * 0.78, r, 0.05); k.at(u, h, 0.05, 0, () => k.turn(0, 0, 0, [[r * 0.3, 0], [r * 0.3, 0.05], [0, 0.06]], 8), PI / 2); } });
+      k.of('block'); for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const l = i % 2 ? 0.2 : 0.3, h = (y1 - y0) / 4; k.vary(i % 2 ? INK.stone : INK.pale, 0.06).block(s * (W + l / 2 - 0.02), y0 + (i + 0.5) * h, 0.1, l, h - 0.016, 0.26, { c: 0.035, faces: 'lrudf' }); }
+      for (let i = 0; i < 7; i++) { const p = PI * (1 - i / 7) - 0.012, q = PI * (1 - (i + 1) / 7) + 0.012, r1 = W - 0.02, r2 = W + (i === 3 ? 0.4 : 0.27), e = i === 3 ? 0.08 : 0; k.vary(i % 2 ? INK.pale : INK.stone, 0.06).cut([[cos(p) * r1, y1 + sin(p) * r1], [cos(q) * r1, y1 + sin(q) * r1], [cos(q) * r2, y1 + sin(q) * r2], [cos(p) * r2, y1 + sin(p) * r2]], 0, 0.23 + e, { c: 0.035 }); } k.vary(INK.pale, 0.03).block(0, y0 - 0.07, 0.16, W * 2 + 0.62, 0.16, 0.4, { c: 0.045, faces: 'lrudf' });
+    });
+    k.at(-a, 0, 0, -PI / 2, () => { k.window(0, 3.5, 0.62, 0.92, { stone: true, shut: [0, 0], frame: 0x55313a }); ivy(k, 0.5, 0.4, 1.1, 2.8, 70); });
+    // The clock stage stands out on brackets, a round column at each corner.
+    cornice(k, a, a, 4.86, 6); k.body(-w, w, -w, w, 5.26, 8.62, { foot: 0.7, head: 0.75, sides: 'lrf' }); for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1]]) k.of('block').vary(INK.pale, 0.04).turn(sx * w, 5.28, sz * w, [[0.27, 0], [0.27, 0.16], [0.17, 0.26], [0.155, 2.75], [0.24, 2.94], [0.27, 3.1]], 8, { hard: 0.7 });
+    for (const ry of [0, -PI / 2]) k.at(sin(ry) * w, y, cos(ry) * w, ry, () => dial(k, R)); cornice(k, w, w, 8.46, 7);
+    // The belfry: four piers with braces, a rail, and the great bell. That swings, so it is in props.js.
+    const f = 8.88, p = 1.52; for (const sx of [-1, 1]) for (const sz of [-1, 1]) { k.of('block').vary(INK.stone, 0.05).block(sx * p, f + 0.9, sz * p, 0.44, 1.8, 0.44, { c: 0.05, faces: 'lrbf' }); k.vary(INK.pale, 0.05).block(sx * p, f + 0.1, sz * p, 0.58, 0.2, 0.58, { c: 0.045, faces: 'lrubf' }).block(sx * p, f + 1.72, sz * p, 0.6, 0.18, 0.6, { c: 0.045, faces: 'lrdbf' }); }
+    for (const ry of [0, -PI / 2]) k.at(0, 0, 0, ry, () => { k.of('beam', INK.oak).block(0, f + 0.72, p, 2.64, 0.1, 0.14, { c: 0.02, faces: 'udbf' }); k.fine(() => { k.of('post', INK.oak); for (let i = 0; i < 7; i++) k.block((i - 3) * 0.38, f + 0.36, p, 0.08, 0.66, 0.08, { c: 0, faces: 'lrf' }); }); for (const s of [-1, 1]) k.of('beam', INK.oak).cut([[s * 1.3, f + 1.1], [s * 1.3, f + 1.32], [s * 0.62, f + 1.84], [s * 0.4, f + 1.84]], p - 0.07, 0.14, { c: 0.02 }); });
+    k.of('beam', INK.oak).block(0, f + 1.9, 0, 3.7, 0.2, 3.7, { c: 0.04, faces: 'lrdbf' }); for (const sx of [-1, 1]) for (const sz of [-1, 1]) if (sx < 0 || sz > 0) pinnacle(k, sx * 1.98, f, sz * 1.98, 0.8); spire(k, 2.16, 2.16, f + 1.99, 2.05, { id: 40, rows: 6 }); finial(k, 12.86, 0.86);
+  });
+  const t = [15.05, 8.9, 16.1]; k.b.join(createCharacter('tommy').body, ...t); glowing(k, b => b.add(G.small, 0xffe48a, t[0] - 0.5, t[1] + 0.9, t[2] + 0.4, 0.16));
+}
+
+// ---------- the stand of the Great Wheel ----------
+// A Pom of pale stone, sitting guard: a ruff like a sunflower, a plume of a tail, and a bronze collar with a ruby.
+function keeper(k) {
+  k.of('block', 0xc4b3d2).turn(0, 0, -0.03, [[0.19, 0], [0.24, 0.09], [0.21, 0.26], [0.13, 0.42]], 8, { hard: 0.2, foot: 0.7 }); for (const e of [-1, 1]) k.pipe([[e * 0.1, 0, 0.21], [e * 0.09, 0.16, 0.18], [e * 0.07, 0.34, 0.1]], [0.07, 0.055, 0.05], 5);
+  k.at(0, 0.43, 0.07, 0, () => k.star(0, 0, -0.02, 13, 0.24, 0.31, 0.12).star(0, 0, 0.05, 11, 0.18, 0.24, 0.1, { turn: 0.2 }), 0.12); k.turn(0, 0.36, 0.06, [[0, 0], [0.13, 0.04], [0.175, 0.13], [0.15, 0.24], [0.07, 0.3], [0, 0.31]], 9, { hard: 0.2 }); k.at(0, 0.47, 0.2, 0, () => k.turn(0, 0, 0, [[0.085, 0], [0.06, 0.08], [0, 0.11]], 7, { hard: 0.2 }), PI / 2);
+  for (const e of [-1, 1]) k.cut([[e * 0.17, 0.56], [e * 0.15, 0.78], [e * 0.03, 0.65]], 0.02, 0.06, { c: 0.014, back: true }); k.pipe([[0, 0.08, -0.22], [0, 0.26, -0.34], [0, 0.46, -0.3], [0, 0.58, -0.18]], [0.07, 0.115, 0.1, 0.02], 6);
+  k.fine(() => { k.of('plain', 0x24123a).star(0, 0.5, 0.3, 4, 0.02, 0.028, 0.012); for (const e of [-1, 1]) k.star(e * 0.07, 0.545, 0.218, 4, 0.018, 0.024, 0.01); k.of('gilt', 0x9a6420).turn(0, 0.3, 0.07, [[0.155, 0], [0.185, 0.03], [0.155, 0.06]], 9, { hard: 2 }); k.of('wax', 0xe3173d).star(0, 0.3, 0.25, 6, 0.03, 0.04, 0.03); });
+}
+// Two rings of cut stone, a star of pale and teal stone in the floor, wedges of cheese let into the step, and a carved oak cradle that holds the wheel. Two stone Poms
+// keep watch in front and two braziers burn behind. The metal is old bronze: polished gold down here outshone the wheel itself.
+function stand(k) {
+  const BRONZE = 0x6b431a, bronze = c => { k.of('gilt', c ?? BRONZE); k.smooth = 92; return k; }, stones = [INK.pale, INK.stone, 0xa594b8, 0x9c86ae];
+  k.at(HOME[0], 0, HOME[1], 0, () => {
+    k.of('plain', 0x140b22).turn(0, 0.045, 0, [[2.14, 0], [0, 0.001]], 24, { low: 1, high: 1 }); k.course(1.68, 2.2, 22, 0, 0.115, i => k.of('block').vary(stones[i % 4], 0.07), { c: 0.04 }); k.course(1.27, 1.7, 16, 0.03, 0.19, i => k.of('block').vary(i % 2 ? 0x7d8fb0 : INK.pale, 0.06), { c: 0.035, turn: PI / 16 });
+    k.of('block', 0x2c5a70).turn(0, 0, 0, [[1.3, 0.17], [1.28, 0.21], [0, 0.214]], 24, { low: 1, high: 1 }); k.at(0, 0.214, 0, 0, () => { k.of('block', 0xcabfd6).star(0, 0, 0, 8, 0.56, 1.17, 0.016, { two: 0x8b7fb0 }); k.fine(() => k.of('block', 0xb98a4a).star(0, 0, 0.006, 8, 0.3, 0.72, 0.02, { two: 0x7c5630, turn: PI / 8 })); }, -PI / 2);
+    bronze().turn(0, 0, 0, [[1.33, 0.18], [1.315, 0.214], [1.25, 0.226], [1.2, 0.21]], 28, { hard: 0.4 }); k.fine(() => { bronze().turn(0, 0, 0, [[1.97, 0.11], [1.95, 0.127], [1.91, 0.127], [1.89, 0.11]], 28, { hard: 0.4 }); });
+    // Wedges of cheese all round the step, and a stud between each two.
+    k.fine(() => { for (let i = 0; i < 16; i++) { const a = (i + 0.5) * PI / 8 + PI / 16, s = sin(a), c = cos(a); if (i % 2) k.of('gilt', 0xb0761f).at(s * 1.49, 0.186, c * 1.49, a, () => k.cut([[-0.115, 0.1], [0.115, 0.1], [0, -0.13]], 0, 0.026, { c: 0.01 }), -PI / 2); else bronze(0x8a5a22).at(s * 1.49, 0.186, c * 1.49, a, () => k.star(0, 0, 0, 4, 0.04, 0.085, 0.025), -PI / 2); } });
+    // The cradle: four carved cheeks that follow the curve of the wheel and end in a scroll, tied together with beams.
+    k.at(0, 0, 0, 0.6, () => { for (const s of [-1, 1]) {
+      for (const x of [-0.36, 0.36]) { k.of('post').vary(0x70452f, 0.07).at(x, 0, 0, PI / 2, () => k.cut([[-s * 1.52, 0.21], [-s * 0.42, 0.21], [-s * 0.5, 0.36], [-s * 0.78, 0.5], [-s * 0.98, 0.68], [-s * 1.13, 0.92], [-s * 1.2, 1.1], [-s * 1.38, 1.1], [-s * 1.46, 0.86], [-s * 1.45, 0.5]], -0.1, 0.2, { c: 0.03, back: true })); k.at(x, 1.1, s * 1.3, 0, () => k.of('beam', 0x8a5636).turn(0, 0, 0, [[0, -0.135], [0.12, -0.13], [0.165, -0.1], [0.165, 0.1], [0.12, 0.13], [0, 0.135]], 10, { hard: 0.5 }), 0, PI / 2); k.fine(() => { for (const e of [-1, 1]) k.at(x + e * 0.135, 1.1, s * 1.3, e * PI / 2, () => bronze(0xa8701f).star(0, 0, 0, 7, 0.06, 0.11, 0.035)); }); }
+      k.of('beam', 0x5c3626).block(0, 0.42, s * 1.36, 0.62, 0.17, 0.17, { c: 0.03, faces: 'udbf' }); k.fine(() => bronze(0xa8701f).at(0, 0.42, s * 1.447, s < 0 ? PI : 0, () => k.star(0, 0, 0, 6, 0.05, 0.09, 0.03)));
+    } });
+    // Four plinths with panels, and who and what stands on them.
+    BRAZIERS.forEach(([x, y, z], i) => { for (const front of [0, 1]) { const px = x - HOME[0], pz = front ? 1.46 : z - HOME[1], h = front ? 0.42 : 0.6; k.at(px, 0, pz, atan2(px, pz) * (front ? 0.45 : 0), () => {
+      k.of('block').vary(INK.stone, 0.05).block(0, 0.09, 0, 0.66, 0.18, 0.66, { c: 0.045, faces: 'lrubf', foot: 0.6 }); k.vary(INK.pale, 0.05).block(0, 0.18 + (h - 0.18) / 2, 0, 0.5, h - 0.18, 0.5, { c: 0.035, faces: 'lrbf' }).block(0, h + 0.05, 0, 0.64, 0.12, 0.64, { c: 0.045 }); k.fine(() => bronze(0x9a6420).star(0, 0.18 + (h - 0.18) / 2, 0.25, 8, 0.045, 0.1, 0.03));
+      if (front) k.at(0, h + 0.11, 0, 0, () => keeper(k)); else { bronze(0x7a4c1c).turn(0, h + 0.1, 0, [[0.14, 0], [0.07, 0.06], [0.09, 0.12], [0.24, 0.24], [0.27, 0.32], [0.22, 0.32]], 10, { hard: 0.4, high: 1.2 }); glowing(k, () => { k.of('glass').c.setRGB(2.1, 1.5, 1.08); k.turn(0, h + 0.38, 0, [[0.23, 0], [0, 0.05]], 10, { low: 1, high: 1 }); }); }
+    }); } });
+  });
+}
+
 // ---------- the gate ----------
 // A cat of pale stone, sitting up straight with its tail round its feet. Its eyes are lit.
 function watchcat(k) {
   k.of('block', 0xc4b3d2).turn(0, 0, 0, [[0.25, 0], [0.28, 0.1], [0.22, 0.32], [0.14, 0.5], [0.12, 0.56]], 9, { hard: 0.2, foot: 0.7 }).turn(0, 0.5, 0.03, [[0, 0], [0.13, 0.03], [0.19, 0.13], [0.17, 0.24], [0.09, 0.31], [0, 0.33]], 9, { hard: 0.2 }); for (const e of [-1, 1]) k.pipe([[e * 0.1, 0, 0.24], [e * 0.08, 0.2, 0.19], [e * 0.06, 0.42, 0.08]], [0.07, 0.055, 0.05], 5).cut([[e * 0.18, 0.7], [e * 0.17, 1.0], [e * 0.03, 0.8]], -0.02, 0.07, { c: 0.015, back: true });
   k.pipe([[0.2, 0.05, -0.12], [0.32, 0.05, 0.06], [0.24, 0.05, 0.25], [0.04, 0.05, 0.31]], [0.06, 0.055, 0.05, 0.03], 5); k.fine(() => { k.of('gold', INK.gold).turn(0, 0.49, 0.01, [[0.13, 0], [0.155, 0.03], [0.13, 0.06]], 9, { hard: 2 }); k.of('glass').c.setRGB(1.95, 1.8, 1.2); for (const e of [-1, 1]) k.block(e * 0.075, 0.66, 0.195, 0.05, 0.045, 0.02, { c: 0, faces: 'f', low: 1, high: 1 }); });
 }
-const glowing = (k, fn) => { const b = k.b; b.lit = true; b.of('glass'); fn(b); b.lit = false; b.of('plain'); };
 function gate(k) {
   for (const s of [-1, 1]) k.at(s * 4.7, 0, -18, 0, () => {
     // A round tower: battered foot, laid stone, two mouldings, a ring of brackets, and a tall hat of cheese that kicks out at the brim.
@@ -166,13 +270,9 @@ function gate(k) {
   // The wall over the arch, up to a walk between the towers.
   const T1 = 6.0; k.of('wall', INK.stone); for (let i = 0; i < n; i++) { const [ax, ay] = at(i, 0.7), [bx, by] = at(i + 1, 0.7); if (abs(ax + bx) / 2 > 3.6) continue; k.flat([ax, ay, zf - 0.1], [bx, by, zf - 0.1], [bx, T1, zf - 0.1], [ax, T1, zf - 0.1], [0, 0, 1], [0.8, 0.8, 1, 1]); }
   k.of('flag', INK.stone).flat([-3.6, T1, zf], [3.6, T1, zf], [3.6, T1, zf - 1.6], [-3.6, T1, zf - 1.6], [0, 1, 0]); k.of('block'); k.vary(INK.pale, 0.03).block(0, T1 - 0.02, zf - 0.02, 6.9, 0.18, 0.34, { c: 0.045, faces: 'udf' }); for (let i = 0; i < 11; i++) k.vary(INK.stone, 0.1).block((i - 5) * 0.6, T1 - 0.22, zf, 0.2, 0.24, 0.24, { c: 0.04, faces: 'lrdf' });
-  for (let i = 0; i < 6; i++) { const x = (i - 2.5) * 1.08; if (i === 2 || i === 3) continue; k.vary(INK.stone, 0.08).block(x, T1 + 0.36, zf - 0.12, 0.68, 0.58, 0.4, { c: 0.045, faces: 'lrbf' }); k.vary(INK.pale, 0.06).block(x, T1 + 0.7, zf - 0.12, 0.82, 0.14, 0.54, { c: 0.05 }); }
-  // Over the keystone: a great gilded wheel of cheese with a bite taken out, crowned, between two carved scrolls.
-  k.at(0, T1 + 0.72, zf + 0.08, 0, () => {
-    k.of('block', INK.pale).block(0, -0.5, -0.12, 2.1, 0.32, 0.5, { c: 0.06 }); k.at(0, 0.32, 0, 0, () => { k.of('gold', INK.gold).turn(0, -0.1, 0, [[0.86, 0], [0.94, 0.06], [0.94, 0.16], [0.86, 0.22], [0.78, 0.22]], 22, { hard: 0.5, low: 1 }); k.of('rind', 0xffb52e).turn(0, -0.1, 0, [[0.8, 0.2], [0, 0.25]], 22, { low: 1.1, high: 1.1 }); for (const [x, y, r] of [[-0.3, 0.2, 0.17], [0.32, 0.28, 0.13], [0.12, -0.28, 0.2], [-0.42, -0.24, 0.1], [0.5, -0.12, 0.1]]) { k.of('plain', 0x8a4310).turn(x, 0.15, -y, [[r, 0], [0, 0.002]], 11, { low: 1.25, high: 0.55 }); k.of('rind', 0xffc65c).turn(x, 0.14, -y, [[r * 1.22, 0], [r * 1.08, 0.028], [r * 0.96, 0.012]], 11, { hard: 0.2, low: 1, high: 1.1 }); } }, PI / 2);
-    k.of('gold', INK.gold); for (const [x, h] of [[-0.42, 0.34], [-0.21, 0.46], [0, 0.6], [0.21, 0.46], [0.42, 0.34]]) { k.cut([[x - 0.12, 1.22], [x + 0.12, 1.22], [x, 1.22 + h]], 0, 0.1, { c: 0.02, back: true }); k.turn(x, 1.2 + h, 0.05, [[0, 0], [0.055, 0.05], [0, 0.11]], 6); } k.block(0, 1.2, 0.05, 1.1, 0.14, 0.16, { c: 0.03 }); k.of('wax', 0xe3173d).block(0, 1.2, 0.14, 0.12, 0.12, 0.06, { c: 0.02, rz: PI / 4 });
-  });
-  for (const s of [-1, 1]) k.at(s * 1.62, T1 + 0.77, zf - 0.1, s * -0.28, () => watchcat(k));
+  for (let i = 0; i < 6; i++) { const x = (i - 2.5) * 1.08; if (i && i < 5) continue; k.vary(INK.stone, 0.08).block(x, T1 + 0.36, zf - 0.12, 0.68, 0.58, 0.4, { c: 0.045, faces: 'lrbf' }); k.vary(INK.pale, 0.06).block(x, T1 + 0.7, zf - 0.12, 0.82, 0.14, 0.54, { c: 0.05 }); }
+  // Over the arch stands the town clock, between two stone cats who have seen every hour of it.
+  clockhouse(k); for (const s of [-1, 1]) k.at(s * 2.7, T1 + 0.77, zf - 0.1, s * -0.28, () => watchcat(k));
   // A portcullis, drawn up: only its teeth hang in the arch. Then the two doors, thrown open, and a lamp on a chain.
   k.of('iron', INK.iron); for (let i = 0; i < 9; i++) { const x = (i - 4) * 0.66, top = Y + B * Math.sqrt(max(0, 1 - (x / A) ** 2)); k.pipe([[x, top + 0.2, zf - 1.2], [x, top - 0.78, zf - 1.2], [x, top - 1.0, zf - 1.2]], [0.05, 0.05, 0.005], 4); if (i < 8) for (const d of [0.25, 0.6]) { const x1 = x + 0.66, t1 = Y + B * Math.sqrt(max(0, 1 - (x1 / A) ** 2)); k.pipe([[x, top - d, zf - 1.2], [x1, t1 - d, zf - 1.2]], 0.035, 4); } }
   for (const s of [-1, 1]) k.at(s * 2.98, 0, -17.05, s * -PI / 2 + s * 0.12, () => {
@@ -184,47 +284,49 @@ function gate(k) {
   k.fine(() => { for (let i = 0; i < 6; i++) { const q = i * PI / 3, s = sin(q), c = cos(q); k.pipe([[s * 0.17, 3.4, zf - 0.55 + c * 0.17], [s * 0.24, 3.9, zf - 0.55 + c * 0.24]], 0.018, 3); } k.of('gold', INK.gold).turn(0, 3.2, zf - 0.55, [[0, 0], [0.05, 0.06], [0.04, 0.12]], 6); k.of('glass').c.setRGB(1.95, 1.68, 1.26); k.turn(0, 3.4, zf - 0.55, [[0.13, 0], [0.2, 0.5]], 6, { low: 1, high: 1 }); });
 }
 
-// ---------- the clock tower, with Sir Tommy keeping watch ----------
-function clock(k) {
-  const a = 1.7; k.at(16, 0, 15.5, 0, () => {
-    k.of('block').vary(INK.stone, 0.03).block(0, 0.22, 0, 3.9, 0.44, 3.9, { c: 0.08, faces: 'lruf', foot: 0.5 }); k.body(-a, a, -a, a, 0.4, 7.7, { lean: 0.12, foot: 0.6, head: 0.7, sides: 'lrf' }); k.of('block'); for (const s of [-1, 1]) k.quoins(s * a, a, s, 1, 0.44, 7.6, { h: 0.45, long: 0.8, short: 0.48, c: 0.04, proud: 0.07 }); k.quoins(-a, -a, -1, -1, 0.44, 7.6, { h: 0.6, long: 0.8, short: 0.48, c: 0.04, proud: 0.07 });
-    k.of('block', INK.pale); k.block(0, 4.1, 0, 3.72, 0.17, 3.72, { c: 0.045, faces: 'lrudf' }).block(0, 7.72, 0, 3.9, 0.2, 3.9, { c: 0.05, faces: 'lrudf' }).block(0, 8.02, 0, 4.3, 0.42, 4.3, { c: 0.08, faces: 'lrudbf' }); for (const [ry] of [[0], [-PI / 2]]) k.at(0, 0, 0, ry, () => { for (let i = 0; i < 7; i++) k.vary(INK.stone, 0.08).block((i - 3) * 0.56, 7.5, a + 0.1, 0.22, 0.32, 0.26, { c: 0.045, faces: 'lrdf' }); });
-    // Its two faces, over the square and over the street.
-    for (const ry of [0, -PI / 2]) k.at(sin(ry) * a, 5.95, cos(ry) * a, ry, () => {
-      k.at(0, 0, 0, 0, () => { k.of('block', INK.pale).turn(0, 0, 0, [[1.3, 0], [1.3, 0.12], [1.16, 0.17]], 24, { hard: 0.9 }); k.of('gold', INK.gold).turn(0, 0, 0, [[1.16, 0.16], [1.08, 0.2], [1.02, 0.14]], 24, { hard: 0.6 }); }, PI / 2);
-      glowing(k, () => { const c = k.c.clone(); k.of('glass'); k.c.setRGB(1.95, 1.72, 1.34); k.at(0, 0, 0, 0, () => k.turn(0, 0, 0, [[1.04, 0.13], [0, 0.135]], 24, { low: 1, high: 1 }), PI / 2); k.c.copy(c); });
-      k.fine(() => { k.of('iron', 0x24123a); for (let i = 0; i < 12; i++) { const q = i * PI / 6; k.block(sin(q) * 0.84, cos(q) * 0.84, 0.16, i % 3 ? 0.05 : 0.1, i % 3 ? 0.14 : 0.24, 0.03, { c: 0, faces: 'lrudf', rz: -q }); } for (const [q, l, t] of [[0.35, 0.72, 0.07], [-2.05, 0.5, 0.1]]) k.block(sin(q) * l * 0.42, cos(q) * l * 0.42, 0.2, t, l, 0.03, { c: 0, faces: 'lrudf', rz: -q }); k.of('gold', INK.gold).block(0, 0, 0.22, 0.16, 0.16, 0.05, { c: 0.02, rz: PI / 4 }); });
-    });
-    k.at(0, 0, a, 0, () => { k.window(0, 2.9, 0.6, 0.86, { stone: true, shut: [0, 0], frame: 0x55313a }); k.door(-0.0, 0.92, 1.5, { hood: false, color: 0x2f6470 }); }); k.at(-a, 0, 0, -PI / 2, () => { k.window(0, 2.5, 0.6, 0.86, { stone: true, shut: [0, 0], frame: 0x55313a }); ivy(k, 0.5, 0.2, 1.2, 2.6, 70); });
-    // The open top: four piers, a rail, a bell, and a roof in four slopes.
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { k.of('block'); k.vary(INK.stone, 0.05).block(sx * 1.62, 9.6, sz * 1.62, 0.5, 2.8, 0.5, { c: 0.06, faces: 'lrbf' }); k.vary(INK.pale, 0.05).block(sx * 1.62, 10.92, sz * 1.62, 0.66, 0.2, 0.66, { c: 0.05 }); k.block(sx * 1.62, 8.32, sz * 1.62, 0.64, 0.2, 0.64, { c: 0.05 }); }
-    for (const [x, z, w, d] of [[0, 1.66, 2.8, 0.1], [-1.66, 0, 0.1, 2.8]]) { k.of('beam', INK.oak).block(x, 8.92, z, w, 0.1, d + 0.04, { c: 0.02 }); k.of('post', INK.oak); for (let i = 0; i < 6; i++) { const f = (i - 2.5) * 0.44; k.block(w > d ? f : x, 8.56, w > d ? z : f, 0.08, 0.66, 0.08, { c: 0, faces: 'lrbf' }); } }
-    k.of('beam', INK.oak).block(0, 11.0, 0, 3.9, 0.22, 3.9, { c: 0.04, faces: 'lrdbf' }); k.of('brass', INK.brass).turn(0.45, 9.75, -0.3, [[0.5, 0], [0.42, 0.12], [0.3, 0.4], [0.26, 0.62], [0.12, 0.74], [0, 0.76]], 12); k.of('iron', INK.iron).pipe([[0.45, 10.4, -0.3], [0.45, 11, -0.3]], 0.03, 4);
-    const E = 2.36; for (let s = 0; s < 4; s++) k.at(0, 0, 0, s * PI / 2, () => { const f = v => E * (1 - v) ** 1.2; k.of('roof').sheet(3, 5, (u, v) => [(u * 2 - 1) * f(v), 11.05 + 1.95 * v, f(v)], (u, v) => [(u * 2 - 1) * f(v) / 0.44 + s * 13 + 40, v * 7, 0.35, 0.75 + 0.25 * v]); k.of('beam', 0x35202c).flat([-E, 11.02, E], [E, 11.02, E], [1.5, 11.04, 1.5], [-1.5, 11.04, 1.5], [0, -1, 0], 0.5); });
-    k.of('gold', INK.gold).turn(0, 12.94, 0, [[0.12, 0], [0.08, 0.08], [0.15, 0.18], [0.09, 0.3], [0.03, 0.38], [0, 0.6]], 8);
-  });
-  const t = [15.2, 8.25, 15.6]; k.b.join(createCharacter('tommy').body, ...t); glowing(k, b => b.add(G.small, 0xffe48a, t[0] - 0.5, t[1] + 0.9, t[2] + 0.4, 0.16));
-}
-
 // ---------- the market, the stores and the rest of the street furniture ----------
+// A hole in a cut face of cheese, r wide, looking along z.
+const hole = (k, x, y, z, r) => k.at(x, y, z, 0, () => k.of('plain', 0x8a4310).turn(0, 0, 0, [[r, 0], [0, 0.002]], 7, { low: 1.25, high: 0.45 }), PI / 2);
 // A wedge of cheese lying on its side, cut face up, with holes in it.
 function wedge(k, x, y, z, r, h, ry, color = 0xffc64a) {
-  k.at(x, y, z, ry, () => k.at(0, 0, 0, 0, () => { k.of('rind', color).cut([[0, 0], [r, -r * 0.36], [r * 1.07, 0], [r, r * 0.36]], 0, h, { c: 0.02 }); k.fine(() => { k.of('plain', 0xb06a12); for (const [u, v, q] of [[0.45, 0.02, 0.055], [0.72, 0.14, 0.07], [0.76, -0.14, 0.045]]) k.turn(u * r, 0, 0, [[0, 0]], 3); }); }, -PI / 2)); k.fine(() => { k.of('plain', 0xa8620f); for (const [u, v, q] of [[0.42, 0.02, 0.1], [0.74, 0.15, 0.13], [0.8, -0.14, 0.09]]) k.at(x, y + h + 0.004, z, ry, () => k.turn(u * r, 0, v * r, [[q * r, 0], [0, -0.012]], 7, { low: 1, high: 0.6 })); });
+  k.at(x, y, z, ry, () => k.at(0, 0, 0, 0, () => k.of('rind', color).cut([[0, 0], [r, -r * 0.36], [r * 1.07, 0], [r, r * 0.36]], 0, h, { c: 0.02 }), -PI / 2)); k.fine(() => { k.of('plain', 0xa8620f); for (const [u, v, q] of [[0.42, 0.02, 0.1], [0.74, 0.15, 0.13], [0.8, -0.14, 0.09]]) k.at(x, y + h + 0.004, z, ry, () => k.turn(u * r, 0, v * r, [[q * r, 0], [0, -0.012]], 7, { low: 1, high: 0.6 })); });
+}
+// A wheel of cheese with a piece cut out of it, toward the south, so that its pale inside shows. inside: the colour of that. blue: veined with mould.
+function cutWheel(k, x, y, z, r, h, { color = INK.gold, band = 0xd9601a, inside = 0xffe39a, open = 1.15, from = -0.5, blue = false } = {}) {
+  const b = h * 0.18, to = from + open; k.of('rind').vary(color, 0.05).turn(x, y, z, [[r - b, 0], [r, b], [r, h - b], [r - b, h], [0, h + 0.003]], 11, { hard: 0.6, from: to, arc: PI * 2 - open, low: 0.8 }); k.of('wax', band); k.turn(x, y, z, [[r + 0.007, h * 0.34], [r + 0.01, h * 0.66]], 11, { from: to, arc: PI * 2 - open });
+  for (const [a, s] of [[from, 1], [to, -1]]) k.at(x, y, z, a + s * PI / 2, () => { const e = -s; k.of('rind', inside).flat([0, 0, 0], [e * r, 0, 0], [e * r, h, 0], [0, h, 0], [0, 0, 1]); for (const [u, v, q] of blue ? [[0.3, 0.3, 0.05], [0.6, 0.62, 0.06], [0.8, 0.3, 0.045], [0.45, 0.75, 0.04]] : [[0.34, 0.4, 0.09], [0.7, 0.62, 0.12], [0.78, 0.24, 0.07]]) { if (blue) k.of('plain', 0x3f6f9c).star(e * u * r, v * h, 0.004, 4, q * r * 0.6, q * r * 1.5, 0.001); else hole(k, e * u * r, v * h, 0.004, q * r); } });
+}
+// Small round cheeses in wax, piled up: three and one on top.
+const pile = (k, x, y, z, r, colors) => { for (const [i, [u, v, w]] of [[-0.95, 0, 0.5], [0.95, 0, 0.5], [0, 0, -0.9], [0, 1.45, 0.05]].entries()) k.of('wax', colors[i % colors.length]).turn(x + u * r, y + v * r, z + w * r, [[r * 0.45, 0], [r, r * 0.75], [r * 0.8, r * 1.5], [r * 0.12, r * 1.85], [0, r * 2.05]], 7, { hard: -1 }); };
+// A carved sign, looking along z, a good metre wide: a gilt rim, a painted board, a wedge of cheese in the round under Bella's crown, and a ribbon with a word on it.
+function sign(k, word, { cloth = INK.teal, round: disc = false } = {}) {
+  const shape = e => disc ? Array.from({ length: 16 }, (_, i) => [sin(i * PI / 8 + 0.2) * (0.5 + e), cos(i * PI / 8 + 0.2) * (0.5 + e)]) : [[-0.5 - e, 0.42 + e], [0.5 + e, 0.42 + e], [0.5 + e, -0.1], [0.32 + e, -0.4 - e * 0.5], [0, -0.54 - e], [-0.32 - e, -0.4 - e * 0.5], [-0.5 - e, -0.1]];
+  k.of('gilt', 0xc98320).cut(shape(0.055), -0.05, 0.075, { c: 0.022, back: true }); k.fine(() => {
+    k.of('beam', cloth).cut(shape(0), 0.025, 0.025, { c: 0.01 }); k.of('rind', 0xffbe3e).cut([[-0.33, -0.02], [0.33, -0.02], [0.33, 0.12], [0.07, 0.33]], 0.05, 0.11, { c: 0.03 }); k.of('rind', 0xc9541a).cut([[-0.34, -0.1], [0.34, -0.1], [0.34, -0.01], [-0.34, -0.01]], 0.05, 0.12, { c: 0.02 }); for (const [x, y, r] of [[0.02, 0.09, 0.055], [0.17, 0.17, 0.05], [0.24, 0.05, 0.032], [-0.15, 0.035, 0.03]]) hole(k, x, y, 0.163, r);
+    k.of('cloth', INK.cream).cut([[-0.55, -0.42], [0.55, -0.42], [0.57, -0.15], [-0.57, -0.15]], 0.055, 0.05, { c: 0.014 }); for (const s of [-1, 1]) k.paint(INK.cream, 0.7).cut([[s * 0.52, -0.47], [s * 0.74, -0.5], [s * 0.67, -0.36], [s * 0.74, -0.23], [s * 0.52, -0.21]], 0.03, 0.04, { c: 0.01 }); k.of('plain', 0x4a1030).text(word, 0, -0.375, 0.104, 0.18, { d: 0.018 });
+  }); k.crown(0, disc ? 0.5 : 0.44, 0, 0.19, 0.3, { n: 5 });
 }
 function stall(k) {
   k.at(-8.45, 0.86, 9.25, 0, () => {
     // The counter: boards, a moulded top and a lower shelf in front, where the camera can see what is for sale.
     k.of('post'); for (let i = 0; i < 9; i++) k.vary(INK.plank, 0.13).block((i - 4) * 0.295, 0.36, 0.98, 0.28, 0.72, 0.06, { c: 0.014, faces: 'lrf' }); for (const s of [-1, 1]) k.vary(INK.plank, 0.08).block(s * 1.32, 0.36, 0.45, 0.07, 0.72, 1.1, { c: 0.014, faces: 'lrf' });
     k.of('beam', 0x7a4a30).block(0, 0.75, 0.46, 2.82, 0.09, 1.2, { c: 0.028 }).block(0, 0.06, 1.0, 2.76, 0.12, 0.1, { c: 0.02, faces: 'lruf' }); k.of('cloth', INK.teal).flat([-0.62, 0.8, 0.1], [0.62, 0.8, 0.1], [0.62, 0.8, 1.07], [-0.62, 0.8, 1.07], [0, 1, 0]); for (let i = 0; i < 4; i++) k.paint(i % 2 ? INK.cream : INK.teal).cut([[-0.62 + i * 0.31, 0.8], [-0.31 + i * 0.31, 0.8], [-0.31 + i * 0.31, 0.58], [-0.465 + i * 0.31, 0.46], [-0.62 + i * 0.31, 0.58]], 1.07, 0.02, { c: 0 });
-    k.wheel(-1.0, 0.8, 0.72, 0.29, 0.19); k.wheel(-1.02, 0.99, 0.7, 0.25, 0.17, { color: 0xffc24a, band: 0xb3202f }); wedge(k, -0.42, 0.81, 0.86, 0.42, 0.17, 0.35); k.wheel(0.2, 0.81, 0.62, 0.27, 0.2, { color: 0xb3202f, band: 0x7d1424 }); wedge(k, 0.44, 0.81, 0.98, 0.38, 0.15, 0.9, 0xffe08a); k.wheel(1.0, 0.8, 0.7, 0.3, 0.2, { color: 0xffd470, band: 0xe0801a }); k.wheel(0.98, 1.0, 0.7, 0.2, 0.16);
+    // What is for sale, in two rows: the back one stands on a step, so that it shows over the front one.
+    k.of('beam', INK.oak).block(0, 0.87, 0.24, 2.7, 0.14, 0.44, { c: 0.02, faces: 'lruf' }); k.wheel(-1.05, 0.94, 0.24, 0.24, 0.17, { color: 0xffc24a, band: 0xb3202f }); k.wheel(-1.07, 1.11, 0.24, 0.2, 0.15); cutWheel(k, -0.5, 0.94, 0.2, 0.25, 0.22, { color: 0x9c2036, band: 0x7d1424, inside: 0xffe9b0 }); k.fine(() => pile(k, 0.06, 0.94, 0.24, 0.085, [0xb3202f, 0xe9b23a, 0x7d1424])); cutWheel(k, 0.55, 0.94, 0.22, 0.24, 0.2, { color: 0xe6dcc4, band: 0xb9b0a0, inside: 0xf4edd8, blue: true }); k.wheel(1.07, 0.94, 0.24, 0.25, 0.2, { color: 0xffd470, band: 0xe0801a });
+    k.wheel(-1.02, 0.8, 0.78, 0.29, 0.19); wedge(k, -0.6, 0.81, 0.9, 0.42, 0.17, 0.35); cutWheel(k, 0.14, 0.81, 0.74, 0.27, 0.19); wedge(k, 0.42, 0.81, 1.02, 0.38, 0.15, 0.9, 0xffe08a); k.wheel(1.02, 0.8, 0.76, 0.27, 0.19, { color: 0xb3202f, band: 0xffc24a }); k.fine(() => { k.of('iron', 0x9a93ad).block(-0.12, 0.825, 1.0, 0.3, 0.012, 0.05, { c: 0, faces: 'uf', ry: 0.5 }); });
     // Four posts, and a striped awning that sags between them, with a scalloped edge.
-    for (const s of [-1, 1]) for (const [z, h] of [[-0.85, 2.08], [0.42, 1.78]]) { k.of('post', INK.dark).turn(s * 1.36, 0, z, [[0.075, 0], [0.075, 0.18], [0.05, 0.24], [0.05, h - 0.12], [0.075, h - 0.06], [0.06, h]], 6, { hard: 0.5 }); k.of('gold', INK.gold).turn(s * 1.36, h, z, [[0.05, 0], [0.09, 0.07], [0.06, 0.15], [0, 0.2]], 6); }
-    const n = 9, W = 3.1, at = (i, drop = 0) => (u, v) => [-W / 2 + (i + u) * W / n, 1.66 + 0.46 * v - 0.09 * sin(v * PI) - 0.05 * sin((i + u) / n * PI) - drop, 0.66 - 1.72 * v]; for (let i = 0; i < n; i++) { k.of('cloth', i % 2 ? INK.cream : INK.teal).sheet(1, 4, at(i)); k.sheet(1, 1, at(i, 0.03), null, true); const x = -W / 2 + i * W / n, w = W / n; k.at(0, 1.66 - 0.05 * sin((i + 0.5) / n * PI), 0.655, 0, () => k.cut([[x, 0.02], [x + w, 0.02], [x + w, -0.13], [x + w * 0.76, -0.21], [x + w / 2, -0.235], [x + w * 0.24, -0.21], [x, -0.13]], 0, 0.02, { c: 0 }), 0.08); }
+    for (const s of [-1, 1]) for (const [z, h] of [[-0.85, 2.08], [0.42, 1.78]]) { k.of('post', INK.dark).turn(s * 1.36, 0, z, [[0.075, 0], [0.075, 0.18], [0.05, 0.24], [0.05, h - 0.12], [0.075, h - 0.06], [0.06, h]], 6, { hard: 0.5 }); k.of('gilt', INK.gold).turn(s * 1.36, h, z, [[0.05, 0], [0.09, 0.07], [0.06, 0.15], [0, 0.2]], 6); }
+    const n = 9, W = 3.1, at = (i, drop = 0) => (u, v) => [-W / 2 + (i + u) * W / n, 1.66 + 0.46 * v - 0.09 * sin(v * PI) - 0.05 * sin((i + u) / n * PI) - drop, 0.66 - 1.72 * v]; for (let i = 0; i < n; i++) { k.of('cloth', i % 2 ? INK.cream : INK.teal).sheet(1, 4, at(i)); k.fine(() => k.sheet(1, 1, at(i, 0.03), null, true)); const x = -W / 2 + i * W / n, w = W / n; k.at(0, 1.66 - 0.05 * sin((i + 0.5) / n * PI), 0.655, 0, () => k.cut([[x, 0.02], [x + w, 0.02], [x + w, -0.13], [x + w * 0.76, -0.21], [x + w / 2, -0.235], [x + w * 0.24, -0.21], [x, -0.13]], 0, 0.02, { c: 0 }), 0.08); }
     k.of('gilt', INK.gold).pipe([[-W / 2, 1.665, 0.67], [0, 1.615, 0.68], [W / 2, 1.665, 0.67]], 0.022, 4);
-    // Hung from the front pole: small round cheeses in red and gold wax.
-    for (let i = 0; i < 5; i++) { const x = (i - 2) * 0.52; k.of('iron', INK.iron).pipe([[x, 1.5, 0.4], [x, 1.34, 0.4]], 0.01, 3); k.of(i % 2 ? 'wax' : 'rind', i % 2 ? 0xb3202f : INK.gold).turn(x, 1.1, 0.4, [[0, 0], [0.1, 0.05], [0.12, 0.13], [0.07, 0.22], [0.02, 0.25]], 7, { hard: 0.2 }); }
+    // Over it the sign of the market, tilted back to be read from the street, on two iron stays.
+    k.at(0, 2.42, -0.98, 0, () => { const b = e => [[-1.12 - e, -0.27 - e], [1.12 + e, -0.27 - e], [1.24 + e, 0.02], [1.08 + e, 0.26 + e], [0.4, 0.38 + e], [-0.4, 0.38 + e], [-1.08 - e, 0.26 + e], [-1.24 - e, 0.02]]; k.of('gilt', 0xc98320).cut(b(0.05), -0.05, 0.075, { c: 0.02, back: true }); k.fine(() => { k.of('beam', 0x7c1f30).cut(b(0), 0.025, 0.025, { c: 0.01 }); k.of('gilt', 0xffc04a).text('CHEESE', 0, -0.16, 0.05, 0.36, { d: 0.05, t: 0.075 }); }); k.crown(0, 0.4, 0, 0.2, 0.3, { n: 5 }); }, -0.42); k.fine(() => { k.of('iron', INK.iron); for (const s of [-1, 1]) k.pipe([[s * 0.95, 2.0, -0.8], [s * 0.95, 2.3, -1.06]], 0.025, 4); });
+    // Lanterns on the front posts, and between them small round cheeses in red and gold wax.
+    k.fine(() => { k.of('iron', INK.iron); for (const s of [-1, 1]) k.pipe([[s * 1.38, 1.5, 0.44], [s * 1.56, 1.62, 0.6], [s * 1.72, 1.56, 0.74]], 0.02, 4); }); for (const s of [-1, 1]) k.lamp(s * 1.71, 1.56, 0.73, 0.5); k.lamp(0, 1.56, 0.52, 0.42);
+    for (const x of [-1.0, -0.66, -0.32, 0.32, 0.66, 1.0]) k.fine(() => { const i = Math.round(x * 3) & 1; k.of('iron', INK.iron).pipe([[x, 1.5, 0.4], [x, 1.34, 0.4]], 0.01, 3); k.of(i ? 'wax' : 'rind', i ? 0xb3202f : INK.gold).turn(x, 1.1, 0.4, [[0, 0], [0.1, 0.05], [0.12, 0.13], [0.07, 0.22], [0.02, 0.25]], 7, { hard: 0.2 }); });
+    // Two trays on the ground lean toward whoever walks by.
+    for (const [x, ry, c] of [[-0.78, 0.12, [0xffbe45, 0xe88a18, 0xffd98a]], [0.5, -0.1, [0xb3202f, 0xffc24a, 0x7d1424]]]) k.at(x, 0.02, 1.42, ry, () => { k.of('beam').vary(INK.plank, 0.08).block(0, 0.12, 0, 0.92, 0.2, 0.56, { c: 0.02, faces: 'lrufb' }); k.fine(() => { for (let i = 0; i < 6; i++) k.of(i % 3 ? 'rind' : 'wax', c[i % 3]).turn((i % 3 - 1) * 0.28, 0.2 + (i < 3 ? 0 : 0.05), i < 3 ? 0.13 : -0.13, [[0.09, 0], [0.125, 0.04], [0.11, 0.1], [0, 0.12]], 8, { hard: 0.3 }); }); }, 0.3);
   });
-  k.crate(-9.75, 0.86, 10.75, 0.5, 0.3); k.barrel(-6.85, 0.86, 10.45, 0.3, 0.62); k.wheel(-9.72, 1.36, 10.76, 0.23, 0.16); k.crate(-7.3, 0.86, 10.75, 0.42, -0.2, { color: 0x8a5636 });
+  k.crate(-9.75, 0.86, 10.75, 0.5, 0.3); k.barrel(-6.85, 0.86, 10.45, 0.3, 0.62); k.wheel(-9.72, 1.36, 10.76, 0.23, 0.16);
 }
 function goods(k) {
   // On the terrace over the cellar: casks, crates and cheese put up to age.
@@ -235,27 +337,25 @@ function goods(k) {
   for (let i = 0; i < 4; i++) for (const [y, n] of [[0.18, 2], [1.02, 1 + i % 2]]) for (let j = 0; j < n; j++) k.wheel(16.95, y + j * 0.34, -1.9 + i * 1.26, 0.52 - j * 0.03, 0.32, { color: [0xf8a220, 0xffbe45, 0xe88a18, 0xffcf6a][(i + j) % 4], band: (i + j) % 3 ? 0xd9601a : 0xa3202f, turn: i + j });
   // Crates in the corners of the yard and the square.
   for (const [x, z, s, t] of [[-14.8, -15.8, 1, 0.2], [-13.7, -16.2, 0.8, -0.15], [7, -15.9, 1.1, 0.2], [6, -16.4, 0.8, 0.35], [11, 20.2, 0.9, 0.2], [-15, 19.8, 1, 0.1]]) k.crate(x, 0, z, s, t); k.crate(-14.75, 1, -15.85, 0.66, 0.7, { color: 0x8a5636 }); k.wheel(7, 1.1, -15.9, 0.42, 0.26); k.wheel(-15, 1, 19.8, 0.4, 0.25); k.barrel(-15.05, 0, -14.6, 0.4, 0.86);
-  // The two cheese stores: market stands. A deck of planks on a stone kerb with low sides, a shelf of small cheeses along the back, and a sign on an iron arm.
+  // The two cheese stores: market stands. A deck of planks on a stone kerb with low sides, cheese in two rows along the back, a great carved sign on an iron arm, and lanterns.
   for (const [x, z] of STORES) k.at(x, 0, z, 0, () => {
-    const o = Math.sign(x), hole = (u, v, w, q) => k.of('plain', 0x8a4310).at(u, v, w, 0, () => k.turn(0, 0, 0, [[q, 0], [0, 0.002]], 8, { low: 1.2, high: 0.5 }), PI / 2);
+    const o = Math.sign(x);
     k.of('block'); for (const e of [-1, 1]) { for (let i = 0; i < 5; i++) k.vary(i % 2 ? INK.stone : INK.pale, 0.07).block(-1.4 + i * 0.7, 0.1, e * 1.13, 0.68, 0.2, 0.3, { c: 0.03, faces: e > 0 ? 'lrubf' : 'lrub', foot: 0.6 }); for (let i = 0; i < 3; i++) k.vary(i % 2 ? INK.pale : INK.stone, 0.07).block(e * 1.63, 0.1, (i - 1) * 0.66, 0.28, 0.2, 0.64, { c: 0.03, faces: 'lru', foot: 0.6 }); }
     k.of('beam'); for (let i = 0; i < 8; i++) k.vary(INK.plank, 0.14).block(-1.42 + i * 0.406, 0.235, 0, 0.386, 0.09, 2.3, { c: 0.018, faces: 'lrubf' });
-    for (const sx of [-1, 1]) { k.of('beam').vary(INK.oak, 0.08).block(sx * 1.66, 0.45, 0, 0.09, 0.26, 2.1, { c: 0.025, faces: 'lru' }); for (const sz of [-1, 1]) { k.of('post').vary(INK.oak, 0.08).block(sx * 1.66, 0.42, sz * 1.13, 0.18, 0.6, 0.18, { c: 0.028, faces: 'lrubf' }); k.fine(() => k.of('gilt', INK.gold).turn(sx * 1.66, 0.72, sz * 1.13, [[0.07, 0], [0.1, 0.05], [0.06, 0.12], [0, 0.16]], 7)); } }
-    // The shelf, a scalloped cloth hung over its edge, and what is on it.
-    k.of('beam').vary(INK.plank, 0.05).block(0, 0.62, -1.06, 3.16, 0.07, 0.4, { c: 0.016, faces: 'udbf' }); k.fine(() => { for (let i = 0; i < 9; i++) { const u = -1.4 + i * 0.35; k.of('cloth', i % 2 ? INK.cream : o < 0 ? INK.teal : INK.red).cut([[u - 0.172, 0.65], [u + 0.172, 0.65], [u + 0.172, 0.46], [u + 0.09, 0.39], [u, 0.365], [u - 0.09, 0.39], [u - 0.172, 0.46]], -0.862, 0.02, { c: 0.006 }); } });
-    k.fine(() => { for (const [u, r, h, c, band] of [[-1.3, 0.17, 0.15, 0xf8a220, 0xd9601a], [-0.86, 0.13, 0.2, 0xffd77a, 0xa3202f], [0.02, 0.18, 0.13, 0xe88a18, 0x7a3a10], [0.46, 0.13, 0.12, 0xa82038, 0x8a1428], [1.32, 0.17, 0.17, 0xffbe45, 0xd9601a]]) k.wheel(u, 0.655, -1.06, r, h, { color: c, band, n: 10, turn: u }); k.wheel(0.02, 0.785, -1.06, 0.13, 0.12, { n: 10, color: 0xffcf6a, band: 0xd9601a });
-      for (const [u, c] of [[-0.42, 0xffc53d], [0.9, 0xffd98a]]) { k.of('rind', c).at(u, 0.655, -1.0, 0.5, () => k.cut([[-0.2, 0], [0.18, 0], [0.18, 0.2]], -0.09, 0.18, { c: 0.018 })); } });
-    // The sign: a wedge of gold cheese on a painted shield.
-    const X = o * 1.66; k.of('iron', INK.iron).turn(X, 0.8, -1.13, [[0.055, 0], [0.04, 0.12], [0.034, 1.28], [0.05, 1.32]], 6); k.pipe([[X, 1.98, -1.13], [X - o * 0.3, 2.05, -1.13], [X - o * 0.95, 2.02, -1.13], [X - o * 1.03, 1.95, -1.13], [X - o * 0.97, 1.9, -1.13]], [0.03, 0.028, 0.024, 0.02, 0.012], 5); k.pipe([[X, 1.62, -1.13], [X - o * 0.14, 1.76, -1.13], [X - o * 0.36, 2.03, -1.13]], 0.018, 4); k.fine(() => k.of('gold', INK.gold).turn(X, 2.1, -1.13, [[0.05, 0], [0.08, 0.06], [0.03, 0.13], [0, 0.2]], 7));
-    k.at(X - o * 0.58, 1.6, -1.13, 0, () => { k.of('beam', o < 0 ? 0x15606c : 0x7c1f30).cut([[-0.36, 0.3], [0.36, 0.3], [0.36, -0.08], [0.22, -0.28], [0, -0.38], [-0.22, -0.28], [-0.36, -0.08]], -0.03, 0.06, { c: 0.018, back: true }); k.fine(() => { k.of('iron', INK.iron); for (const e of [-1, 1]) k.block(e * 0.28, 0.36, 0, 0.02, 0.14, 0.02, { c: 0, faces: 'lrf' }); k.of('gilt', INK.gold).cut([[-0.26, -0.12], [0.26, -0.12], [0.26, -0.03], [0.1, 0.2]], 0.03, 0.045, { c: 0.014 }); hole(0.02, -0.02, 0.078, 0.05); hole(0.14, 0.07, 0.078, 0.034); hole(0.18, -0.06, 0.078, 0.026); }); });
+    for (const sx of [-1, 1]) { k.of('beam').vary(INK.oak, 0.08).block(sx * 1.66, 0.45, 0, 0.09, 0.26, 2.1, { c: 0.025, faces: 'lru' }); for (const sz of [-1, 1]) { k.of('post').vary(INK.oak, 0.08).block(sx * 1.66, 0.42, sz * 1.13, 0.2, 0.62, 0.2, { c: 0.028, faces: 'lrubf' }); k.fine(() => k.of('gilt', INK.gold).turn(sx * 1.66, 0.73, sz * 1.13, [[0.07, 0], [0.105, 0.05], [0.06, 0.12], [0, 0.17]], 7)); } }
+    // The shelf, a step behind it, a scalloped cloth hung over the edge, and what is on them.
+    k.of('beam').vary(INK.plank, 0.05).block(0, 0.62, -1.02, 3.16, 0.07, 0.42, { c: 0.016, faces: 'udbf' }); k.vary(INK.oak, 0.05).block(0, 0.79, -1.2, 3.0, 0.28, 0.2, { c: 0.02, faces: 'lrubf' }); k.fine(() => { for (let i = 0; i < 9; i++) { const u = -1.4 + i * 0.35; k.of('cloth', i % 2 ? INK.cream : o < 0 ? INK.teal : INK.red).cut([[u - 0.172, 0.65], [u + 0.172, 0.65], [u + 0.172, 0.46], [u + 0.09, 0.39], [u, 0.365], [u - 0.09, 0.39], [u - 0.172, 0.46]], -0.812, 0.02, { c: 0.006 }); } });
+    k.fine(() => {
+      cutWheel(k, -1.22, 0.655, -0.98, 0.19, 0.17); k.wheel(-0.74, 0.655, -1.0, 0.15, 0.15, { color: 0xffd77a, band: 0xa3202f, n: 9 }); wedge(k, -0.48, 0.655, -0.86, 0.36, 0.13, 0.2, 0xffd05a); cutWheel(k, 0.22, 0.655, -0.98, 0.2, 0.16, { color: 0xa82038, band: 0x7d1424, inside: 0xffe9b0 }); k.wheel(0.68, 0.655, -1.0, 0.15, 0.13, { color: 0xe88a18, band: 0x7a3a10, n: 9 }); cutWheel(k, 1.18, 0.655, -0.98, 0.18, 0.17, { color: 0xe6dcc4, band: 0xb9b0a0, inside: 0xf4edd8, blue: true });
+      k.wheel(-1.12, 0.93, -1.2, 0.13, 0.13, { color: 0xb3202f, band: 0xffc24a, n: 8 }); pile(k, -0.56, 0.93, -1.2, 0.07, [0xe9b23a, 0xb3202f, 0xffcf6a]); k.wheel(-0.02, 0.93, -1.2, 0.14, 0.12, { n: 8 }); k.wheel(-0.02, 1.05, -1.2, 0.1, 0.1, { n: 8, color: 0xffcf6a, band: 0xd9601a }); pile(k, 0.54, 0.93, -1.2, 0.07, [0xb3202f, 0xe9b23a, 0x7d1424]);
+    });
+    // The arm: a post with a gilt top, a long scroll, and the sign tilted back to be read from the street. On the other side a crook with a second lantern.
+    const X = o * 1.66, Z = -1.13, S = X - o * 0.8; k.of('iron', INK.iron).turn(X, 0.72, Z, [[0.075, 0], [0.05, 0.14], [0.042, 1.7], [0.065, 1.76]], 6); k.pipe([[X, 2.34, Z], [X - o * 0.4, 2.46, Z], [X - o * 1.2, 2.44, Z], [X - o * 1.52, 2.34, Z], [X - o * 1.54, 2.2, Z], [X - o * 1.44, 2.17, Z]], [0.036, 0.034, 0.03, 0.026, 0.02, 0.012], 5);
+    k.fine(() => { k.pipe([[X, 1.86, Z], [X - o * 0.12, 2.12, Z], [X - o * 0.4, 2.42, Z]], 0.022, 4); k.pipe([[X, 1.55, Z], [X + o * 0.1, 1.7, Z], [X + o * 0.06, 1.84, Z]], 0.018, 4); k.of('gilt', INK.gold).turn(X, 2.44, Z, [[0.05, 0], [0.1, 0.07], [0.04, 0.16], [0, 0.26]], 7); k.of('iron', INK.iron); for (const e of [-0.36, 0.36]) k.pipe([[S + e, 2.43, Z], [S + e, 2.2, Z - 0.1]], 0.012, 3); });
+    k.at(S, 1.74, Z + 0.06, 0, () => sign(k, o < 0 ? 'BRIE' : 'GOUDA', { cloth: o < 0 ? 0x15606c : 0x7c1f30, round: o < 0 }), -0.4); k.lamp(X - o * 1.44, 2.18, Z, 0.52);
+    k.of('iron', INK.iron).turn(-X, 0.72, Z, [[0.065, 0], [0.042, 0.12], [0.034, 0.9]], 6); k.pipe([[-X, 1.6, Z], [-X + o * 0.03, 1.86, Z], [-X + o * 0.2, 1.98, Z], [-X + o * 0.36, 1.88, Z]], [0.034, 0.03, 0.024, 0.016], 5); k.lamp(-X + o * 0.35, 1.88, Z, 0.48);
   });
-  // The stand for the Great Wheel: two round steps, an inlaid ring, and carved chocks that hold it, turned the way the wheel stands.
-  k.at(HOME[0], 0, HOME[1], 0, () => {
-    k.of('block', INK.stone).turn(0, 0, 0, [[1.94, 0], [1.94, 0.09], [1.9, 0.12], [1.72, 0.12]], 24, { hard: 0.6, foot: 0.55 }); k.of('block', INK.pale).turn(0, 0, 0, [[1.72, 0.11], [1.72, 0.2], [1.68, 0.235], [1.5, 0.24]], 24, { hard: 0.6, foot: 0.6 }); k.of('gilt', 0x8a5210).turn(0, 0, 0, [[1.5, 0.235], [1.48, 0.262], [1.32, 0.262], [1.3, 0.235]], 24, { hard: 0.5, low: 1 }); k.of('flag', INK.warm).turn(0, 0, 0, [[1.31, 0.238], [0, 0.24]], 24, { low: 1, high: 1 });
-    k.of('gilt', INK.gold); for (let i = 0; i < 8; i++) { const a = i * PI / 4 + 0.6; k.at(0, 0.243, 0, a, () => k.flat([-0.12, 0, 0.72], [0, 0, 0.5], [0.12, 0, 0.72], [0, 0, 1.22], [0, 1, 0])); }
-    k.at(0, 0, 0, 0.6, () => { for (const s of [-1, 1]) for (const x of [-0.27, 0.27]) k.of('beam').vary(INK.oak, 0.08).at(x, 0, 0, PI / 2, () => k.cut([[-s * 0.42, 0.24], [-s * 1.12, 0.24], [-s * 1.12, 0.42], [-s * 0.98, 0.66], [-s * 0.86, 0.6], [-s * 0.62, 0.36]], -0.09, 0.18, { c: 0.028, back: true })); });
-    for (let i = 0; i < 8; i++) { const a = i * PI / 4 + 0.98; k.of('block').vary(INK.pale, 0.05).turn(sin(a) * 1.82, 0.1, cos(a) * 1.82, [[0.1, 0], [0.085, 0.05], [0.07, 0.24], [0.1, 0.29], [0.1, 0.34]], 6, { hard: 0.6 }); k.of('gold', INK.gold).turn(sin(a) * 1.82, 0.43, cos(a) * 1.82, [[0.05, 0], [0.09, 0.06], [0.06, 0.14], [0, 0.17]], 6); }
-  });
+  stand(k);
 }
 
 function rest(b) {
@@ -284,9 +384,11 @@ export class Town {
     // What fadeFor() in world.js thins out: the box to test, the outline that shows instead, and the house on its own.
     this.fade = HOUSES.map((spec, i) => { const b = new Builder(), f = house(b, ...spec, i); f.piece = still.add(b); scene.add(f.edges); return f; });
     const others = still.add(rest(new Builder())), land = new Builder(); new Kit(land).of('wild', 0x26493c).flat([-350, -0.06, 150], [350, -0.06, 150], [350, -0.06, -270], [-350, -0.06, -270], [0, 1, 0]); still.add(land, { casts: false });      // the land all round
-    // Houses from north to south, the land, then all the rest from south to north: what is too far up the picture to be seen is then at both ends.
-    trim(still.build(scene, 'town', paint)); inSight(still, [...HOUSES.map((h, i) => [this.fade[i].piece, h[2] + h[3]]).sort((a, b) => a[1] - b[1]).map(([i]) => [i, 0]), [others + 1, 0], [others, -1]]);
+    // The two sides of town, with the houses, are columns of their own: whoever walks up Main Street does not pay for the gardens behind them. The land shows in every picture.
+    trim(still.build(scene, 'town', paint)); inSight(still, [...this.fade.map(f => [f.piece, 0]), [others + 1, -1], [others, 1]], { edges: [-8, 8], above: !Kit.rich });
     this.fade.forEach((f, i) => { const mat = town(), m = f.ghost = new T.Mesh(still.piece(f.piece), mat); f.mats = [mat]; m.name = `house ${i}, see-through`; m.receiveShadow = true; m.visible = false; scene.add(m); });
+    // The moon is painted after everything solid, and used to be painted over it: nothing stood in front of it until the clock did. It is far away, so let it lose.
+    const moon = scene.getObjectByName('moon'); if (moon) moon.material.depthTest = true;
     this.banners = banners(); this.textures = [this.banners.material.map]; scene.add(this.banners);
   }
 }
