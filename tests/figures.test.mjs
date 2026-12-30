@@ -10,8 +10,8 @@ const T = await import('three');
 const { createCharacter, PIVOT } = await import('../src/characters.js');
 const cast = ['bella', 'indy', 'pom', 'grunt', 'zoomie', 'chonk'];
 
-function faceOf(name) {
-  const { head, hat } = createCharacter(name);
+function faceOf(name, distant = false) {
+  const { head, hat } = createCharacter(name, distant);
   // Both parts share a pivot. Only the camera side of each triangle counts.
   const meshes = [head, hat].filter(Boolean).map(g => new T.Mesh(g));
   return (x, y, z, yaw = 0, lift = 0) => {
@@ -173,4 +173,61 @@ test('expressions follow the pose and the game clock, preserving tint and hit fl
     assert.deepEqual(paint('bark', 7, 0xffffff, 1), [2, 2, 2]);
     assert.deepEqual(paint('bark', 7, 0xff0000), [1, 0, 0]);
   } finally { LIGHT.uTime.value = was; }
+});
+
+test('back rows keep both pupils, their smile and every moving joint in the same place', () => {
+  for (const name of ['grunt', 'zoomie']) {
+    const full = createCharacter(name), small = createCharacter(name, true), face = faceOf(name, true);
+    for (const x of [-0.15, 0.15]) {
+      const pupil = face(x, 0.253, 0.325, x, 0.23);
+      assert.equal(pupil.look.getZ(pupil.face.a), 1);
+    }
+    const mouth = face(0, 0.115, 0.36);
+    assert.equal(mouth.look.getZ(mouth.face.a), 249 / 255);
+    let n = 0, m = 0;
+    for (const [k, g] of Object.entries(full)) {
+      const h = small[k], a = g.userData.loose, b = h.userData.loose;
+      n += g.attributes.position.count;
+      m += h.attributes.position.count;
+      assert.deepEqual(b?.chains, a?.chains, name + ' ' + k);
+      if (b) {
+        assert.equal(b.of.length, h.attributes.position.count);
+        assert.equal(Math.max(...b.of), a.joints);
+      }
+    }
+    assert.ok(m < n / 2, name);
+  }
+});
+
+test('the phone changes body, shadow and worn helmet together with a margin for camera bob', async () => {
+  const { Troupe, poseOf } = await import('../src/actors.js');
+  const cats = new Troupe(new T.Scene(), 'grunt'), { stage, fill } = cats;
+  stage.dot = 24 / 1024;
+  stage.ink = false;
+  const camera = new T.PerspectiveCamera(Math.atan(0.5) * 360 / Math.PI, 1, 0.1, 90);
+  function at(distance, bare = false) {
+    cats.begin();
+    cats.push({ x: 0, z: 0, yaw: 0, bare }, poseOf('idle', 0));
+    if (bare) cats.helmet(0, 1, 0, 0, 0, 0, 1);
+    cats.end();
+    camera.position.set(0, 0.6, distance);
+    camera.updateMatrixWorld();
+    stage.ready(camera);
+    const b = cats.distant, far = fill.at[0] === b.body.first * fill.step;
+    const body = far ? b : cats, helmet = bare ? cats.hat : body.hat;
+    assert.equal(fill.n, body.body.n + helmet.n);
+    assert.equal(fill.at[body.body.n * 2], helmet.first * fill.step);
+    assert.equal(stage.shadows.moving.n, body.shadow.n);
+    return far;
+  }
+  assert.equal(at(6), false);
+  const bytes = stage.bytes();
+  assert.equal(at(9.5), false);
+  assert.equal(at(12), true);
+  assert.equal(at(9.5), true);
+  assert.equal(at(8), false);
+  assert.equal(at(14, true), true);
+  assert.equal(stage.bytes(), bytes, 'no new batch data on approach');
+  stage.dot = 24 / 2048;
+  assert.equal(at(20), false, 'desktop retains full shapes');
 });

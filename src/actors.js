@@ -106,6 +106,20 @@ export class Troupe {
     const body = keys.map((k, joint) => ({ k, geo: parts[k], joint })), dark = body.map(p => ({ ...p, shell: true })); this.body = untie(this.fill, this.fill.shape(body), body, first);
     // Every part throws its shadow from where it is: swinging paws, ears and tail too. Only the fine detail is left out.
     this.cast = () => { const { moving } = stage.shadows, list = stage.dot > COARSE ? dark.map(p => ({ ...p, geo: plainer(p.geo, min(WIDEST, stage.dot * CELL)) })) : dark; return untie(moving, moving.shape(list), list, first); };
+    // The phone's back rows use fewer rings and folds, with exactly the same
+    // joints. Pack both distances in the cats' single batch during warm-up.
+    if (name === 'grunt' || name === 'zoomie') this.prepareDistance = () => {
+      const small = createCharacter(name, true);
+      if (small === parts) return; // rigid model with its own geometry
+      const list = keys.map((k, joint) => ({ k, geo: small[k], joint }));
+      const shade = list.map(p => ({ ...p, geo: plainer(p.geo, WIDEST) }));
+      const { moving } = stage.shadows;
+      this.distant = {
+        body: untie(this.fill, this.fill.shape(list), list, first),
+        hat: this.fill.shape([{ geo: small.hat }]),
+        shadow: untie(moving, moving.shape(shade), shade, first),
+      };
+    };
     // Outlines use the plain shape, without eyes and trim, and only near cats get one. Legs and cats' tails go without. They are only made if somebody asks for ink.
     this.ink = () => {
       const l = stage.lines, list = dark.map(p => ({ ...p, width, color })).filter(p => !p.k.startsWith('leg') && !(p.k === 'tail' && cat)); this.line = untie(l, l.shape(list), list, first);
@@ -115,7 +129,7 @@ export class Troupe {
     const arm = g => max(reach(g), ...(g.userData.loose?.chains || []).map(c => { let l = 0; for (let i = 1; i < c.at.length; i++) l += hypot(...c.at[i].map((x, a) => x - c.at[i - 1][a])); return hypot(...c.at[0]) + l * 1.25 + 0.1; }));
     this.reach = max(...keys.map(k => v.fromArray(PIVOT[k]).setY(PIVOT[k][1] - MIDDLE).length() + arm(parts[k]) * (SWELLS[name] || 1))) + width;
     this.actor = null;             // whoever plays this part instead. It gets the same begin(), push() and end() calls, and nothing is drawn here
-    if (parts.hat) { this.hatCap = this.cap + (LOOSE[name] || 0); this.hatFirst = stage.room(this.hatCap); this.hatBalls = new Float32Array(this.hatCap * 4); this.hatReach = reach(parts.hat) + width; this.hat = this.fill.shape([{ geo: parts.hat }]); }
+    if (parts.hat) { this.hatCap = this.cap + (LOOSE[name] || 0); this.hatFirst = stage.room(this.hatCap); this.hatBalls = new Float32Array(this.hatCap * 4); this.wearers = []; this.hatReach = reach(parts.hat) + width; this.hat = this.fill.shape([{ geo: parts.hat }]); }
     stage.players.push(this);
   }
   // Made when it is first asked for: by then shadows.js has said how fine its map is.
@@ -157,7 +171,7 @@ export class Troupe {
     }
     stage.move(first + keys.length, root); const big = k * max(sq, 1 / sqrt(sq)) * max(long, thin);
     v.set(0, MIDDLE, 0).applyMatrix4(root).toArray(this.balls, this.n * 4); this.balls[this.n++ * 4 + 3] = this.reach * big;
-    if (this.hat && !r.bare) this.wear(this.hang('hat', pose.head), tone, this.hatReach * big);
+    if (this.hat && !r.bare) this.wear(this.hang('hat', pose.head), tone, this.hatReach * big, me);
   }
   // From the pose he was in to the one he is asked for. Everything between here and the next picture is worked out in `pose` itself.
   fade(me, pose) {
@@ -190,7 +204,7 @@ export class Troupe {
   }
   // Where a part ends up when it turns about its joint. A fourth number is how much larger it is than life.
   hang(k, a = ZERO) { const o = PIVOT[k]; part.compose(v.set(o[0], o[1], o[2]), q.setFromEuler(e.set(a[0], a[1], a[2], 'YXZ')), one.setScalar(a[3] || 1)); return tmp.multiplyMatrices(root, part); }
-  wear(m, tint, r) { const i = this.hats++, b = this.hatBalls; this.stage.move(this.hatFirst + i, m, tint); v.setFromMatrixPosition(m).toArray(b, i * 4); b[i * 4 + 3] = r; }
+  wear(m, tint, r, wearer = null) { const i = this.hats++, b = this.hatBalls; this.wearers[i] = wearer; this.stage.move(this.hatFirst + i, m, tint); v.setFromMatrixPosition(m).toArray(b, i * 4); b[i * 4 + 3] = r; }
   // A helmet that has come off, turning about its own middle.
   helmet(x, y, z, rx, ry, rz, k) {
     if (!this.hat || this.hats >= this.hatCap) return;
@@ -201,11 +215,32 @@ export class Troupe {
   // For the stage, once for every picture. Whoever is out of the picture is not drawn, but his shadow can still reach into it: shadows.js knows whether it does.
   draw({ lines, shadows, ink }) {
     const { stage, fill, balls: b, hatBalls: h } = this; if (ink && !this.line) this.ink();
+    const phone = stage.dot > COARSE && !ink;
+    if (phone && this.prepareDistance) { this.prepareDistance(); this.prepareDistance = null; }
+    const far = phone && this.distant, l = stage.lens.elements;
+    // Project one local metre, allowing for the taller portrait frame. Two
+    // thresholds keep the shape steady while a cat bobs along the boundary.
+    const vertical = far && hypot(l[1], l[5], l[9]);
+    const unit = far && 0.5 * sqrt(vertical * max(vertical, hypot(l[0], l[4], l[8]))) / this.reach;
     for (let i = 0; i < this.n; i++) {
-      const joint = this.first + i * this.step, o = i * 4, seen = stage.sees(b[o], b[o + 1], b[o + 2], b[o + 3]); if (seen || !stage.falls || stage.falls(b[o], b[o + 1], b[o + 2], b[o + 3])) shadows.moving.put(this.shadow, joint); if (!seen) continue;
-      fill.put(this.body, joint); if (ink && i < this.cut) lines.put(this.line, joint);
+      const joint = this.first + i * this.step, o = i * 4, x = b[o], y = b[o + 1], z = b[o + 2], r = b[o + 3];
+      const seen = stage.sees(x, y, z, r), me = this.last[i];
+      if (far) {
+        const depth = x * l[3] + y * l[7] + z * l[11] + l[15];
+        const threshold = me.fresh ? 0.107 : me.distant ? 0.115 : 0.1;
+        me.distant = r * unit < depth * threshold;
+      }
+      const shape = far && me.distant ? far : this;
+      if (seen || !stage.falls || stage.falls(x, y, z, r)) shadows.moving.put(shape.shadow, joint);
+      if (!seen) continue;
+      fill.put(shape.body, joint); if (ink && i < this.cut) lines.put(this.line, joint);
     }
-    for (let i = 0; i < this.hats; i++) { const joint = this.hatFirst + i, o = i * 4; if (!stage.sees(h[o], h[o + 1], h[o + 2], h[o + 3])) continue; fill.put(this.hat, joint); if (ink && i < this.hatCut) lines.put(this.hatLine, joint); }
+    for (let i = 0; i < this.hats; i++) {
+      const joint = this.hatFirst + i, o = i * 4;
+      if (!stage.sees(h[o], h[o + 1], h[o + 2], h[o + 3])) continue;
+      fill.put(far && this.wearers[i]?.distant ? far.hat : this.hat, joint);
+      if (ink && i < this.hatCut) lines.put(this.hatLine, joint);
+    }
   }
 }
 
