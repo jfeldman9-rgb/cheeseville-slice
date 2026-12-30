@@ -65,7 +65,10 @@ vec3 eyeColor(vec2 p, vec3 iris, vec3 n, vec3 viewDir) {
   vec3 c = mix(white, ink, disc(q * vec2(1.04, .96), .88, px));
   c = mix(c, pigment, disc(q * vec2(1.04, .96), .82, px));
   vec3 pupil = vec3(.013, .008, .021) + vec3(.065, .064, .108) * smoothstep(.05, .63, q.y);
-  c = mix(c, pupil, disc(q - vec2(0., .105), .62, px));
+  vec2 centre = q - vec2(0., .105);
+  // The cats keep a tall oval pupil, even under the green racing goggles.
+  if (abs(uHero - .2) < .01) centre *= vec2(1.29, .96);
+  c = mix(c, pupil, disc(centre, .62, px));
   c += vec3(.055, .074, .12) * smoothstep(.24, .53, p.y) * disc(q, .76, px);
   vec2 spot = q - vec2(-.27, .34);
   c = mix(c, vec3(1.42), disc(spot, .205, px));
