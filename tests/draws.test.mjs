@@ -11,7 +11,7 @@ const pen = new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) =>
 globalThis.document = { createElement: () => ({ getContext: () => pen }) };
 
 const T = await import('three'), { Builder, G, STUFF, withLook } = await import('../src/geom.js'), { Stage, Fixed, PIECE, STILL_SHADE, MOVING_SHADE } = await import('../src/batch.js');
-const { World } = await import('../src/world.js'), { SHADED_WHEELS } = await import('../src/props.js'), { Troupe, poseOf, LOOSE } = await import('../src/actors.js'), { createCharacter, ASSET_MANIFEST, FACTORIES, PIVOT } = await import('../src/characters.js'), { SPOTS, SPOT } = await import('../src/config.js');
+const { World } = await import('../src/world.js'), { SHADED_WHEELS } = await import('../src/props.js'), { Troupe, poseOf, LOOSE } = await import('../src/actors.js'), { createCharacter, ASSET_MANIFEST, FACTORIES, PIVOT } = await import('../src/characters.js'), { SPOTS, SPOT } = await import('../src/config.js'), { LIGHT } = await import('../src/light.js');
 
 const near = (a, b, d = 1e-4, say = '') => assert.ok(Math.abs(a - b) <= d, `${say} ${a} is not ${b}`), plain = () => new T.MeshToonMaterial({ vertexColors: true });
 const at = (x, y, z, turn = 0, k = 1) => new T.Matrix4().compose(new T.Vector3(x, y, z), new T.Quaternion().setFromEuler(new T.Euler(turn, turn / 2, 0)), new T.Vector3(k, k, k));
@@ -99,15 +99,44 @@ test('any material that can draw an InstancedMesh can draw a Medley', () => {
 
 test('every part of every character lands where its pose puts it', () => {
   for (const name of CAST) {
-    const scene = new T.Scene(), who = new Troupe(scene, name), parts = createCharacter(name), pose = poseOf('run', 0.37), root = at(3, 0.2, -5, 0, 1.3); who.begin(); if (who.cap > 1) who.push({ x: 0, z: 0, yaw: 1 }, poseOf('idle', 0)); who.push({ x: 3, y: 0.2, z: -5, yaw: 0, scale: 1.3 }, pose, 0xff8040); who.end(); look(scene, eye(3, -5));
-    const all = corners(who.fill, who.stage), step = who.keys.length + 1, last = who.first + (who.n - 1) * step; let mine = all.filter(c => c.copy === last), i = 0; assert.equal(who.keys.length + (parts.hat ? 1 : 0), Object.keys(parts).length);
+    const scene = new T.Scene(), who = new Troupe(scene, name), parts = createCharacter(name), pose = poseOf('run', 0.37), root = at(3, 0.2, -5, 0, 1.3); who.begin(); if (who.cap > 1) who.push({ x: 0, z: 0, yaw: 1 }, poseOf('idle', 0)); who.push({ x: 3, y: 0.2, z: -5, yaw: 0, scale: 1.3 }, poseOf('run', 0.37), 0xff8040); who.end(); look(scene, eye(3, -5));
+    const all = corners(who.fill, who.stage), { step } = who, last = who.first + (who.n - 1) * step; let mine = all.filter(c => c.copy === last), i = 0; assert.equal(who.keys.length + (parts.hat ? 1 : 0), Object.keys(parts).length);
     for (const k of who.keys) {
-      const m = root.clone().multiply(new T.Matrix4().compose(new T.Vector3(...PIVOT[k]), new T.Quaternion().setFromEuler(new T.Euler(...(pose[k] || [0, 0, 0]).slice(0, 3), 'YXZ')), new T.Vector3(1, 1, 1))), from = parts[k].attributes.position, real = [];
-      for (let j = 0; j < from.count; j += 3) { const t = [0, 1, 2].map(c => new T.Vector3().fromBufferAttribute(from, j + c)); if (!t[0].equals(t[1]) || !t[0].equals(t[2])) real.push(...t); }
-      for (let j = 0; j < real.length; j += 17) { const want = real[j].applyMatrix4(m), got = mine[i + j]; for (const a of [0, 1, 2]) near(got.p[a], want.getComponent(a), 1e-3, `${name} ${k}`); near(got.tint[1], new T.Color(0xff8040).g); assert.equal(got.shaded, 1); } i += real.length;
+      const m = root.clone().multiply(new T.Matrix4().compose(new T.Vector3(...PIVOT[k]), new T.Quaternion().setFromEuler(new T.Euler(...(pose[k] || [0, 0, 0]).slice(0, 3), 'YXZ')), new T.Vector3(1, 1, 1))), from = parts[k].attributes.position, real = [], held = [], loose = parts[k].userData.loose, chain = loose?.chains.find(c => c.kind === 'held');
+      for (let j = 0; j < from.count; j += 3) { const t = [0, 1, 2].map(c => new T.Vector3().fromBufferAttribute(from, j + c)); if (!t[0].equals(t[1]) || !t[0].equals(t[2])) { real.push(...t); held.push(...[0, 1, 2].map(c => !!chain && loose.of[j + c] > 0)); } }
+      // Capes, tails and ears start out where the pose puts them, because their springs are at rest. What is held is where the paw is, and turns by `gear` from there.
+      const grip = chain && new T.Vector3(...chain.at[0]), in_ = grip?.clone().applyMatrix4(m), g = pose.gear, bearing = grip && root.clone().setPosition(in_).multiply(new T.Matrix4().compose(new T.Vector3(), new T.Quaternion().setFromEuler(new T.Euler(g[0], g[1] * chain.side, -g[2] * chain.side, 'YXZ')), new T.Vector3().setScalar(g[3] || 1)));
+      for (let j = 0; j < real.length; j += 17) { const want = held[j] ? real[j].sub(grip).applyMatrix4(bearing) : real[j].applyMatrix4(m), got = mine[i + j]; for (const a of [0, 1, 2]) near(got.p[a], want.getComponent(a), 1e-3, `${name} ${k}`); near(got.tint[1], new T.Color(0xff8040).g); assert.equal(got.shaded, 1); } i += real.length;
     }
     assert.equal(i, mine.length, `${name}: nothing extra`); assert.equal(who.hats, parts.hat ? who.n : 0); assert.equal(who.stage.shadows.moving.n, who.n * who.shadow.n);
   }
+});
+
+// Somebody alone on a street, moved by at(seconds), with the game's clock. Returns where the end of his cape or tail was in every frame.
+function run(name, frames, at, dt = 1 / 60, watch = 'cape') {
+  const scene = new T.Scene(), who = new Troupe(scene, name), { first, chains } = who.loose[watch], tail = chains[0].at, tip = tail.at(-1), out = [];
+  for (let i = 0; i < frames; i++) { const r = at(i * dt); LIGHT.uTime.value = i * dt; who.begin(); const p = poseOf(r.kind || 'idle', i * dt); who.push({ x: 0, z: 0, yaw: 0, ...r }, p); who.end(); const m = new T.Matrix4(), j = (who.first + first + tail.length - 3) * 16, d = who.stage.data; m.set(...d.slice(j, j + 12), 0, 0, 0, 1); out.push(tip.clone().applyMatrix4(m)); }
+  return { out, who };
+}
+
+test('capes and tails trail behind a run, swing past when he stops, and settle', () => {
+  for (const [name, part] of [['bella', 'cape'], ['bella', 'tail'], ['grunt', 'tail'], ['pom', 'cape'], ['indy', 'tail'], ['zoomie', 'cape']]) {
+    const stop = 0.8, go = t => ({ x: 0, z: Math.min(t, stop) * 6, kind: 'idle' }), still = run(name, 150, () => ({}), 1 / 60, part).out, { out } = run(name, 150, go, 1 / 60, part), off = out.map((p, i) => p.z - go(i / 60).z - still[i].z);          // against the same one standing still, because his pose moves too
+    const running = off[47], after = Math.max(...off.slice(49, 90)), end = off.at(-1); assert.ok(running < -0.06, `${name} ${part}: trails ${running.toFixed(3)} m`); assert.ok(after > running + 0.1, `${name} ${part}: comes forward again to ${after.toFixed(3)}`); assert.ok(Math.abs(end) < 0.06, `${name} ${part}: settles, ${end.toFixed(3)} m off`); assert.ok(off.every(v => Math.abs(v) < 1.6), 'never further than its own length');
+  }
+});
+
+test('springs do the same at 30 frames a second as at 120, stand still when the game does, and never blow up', () => {
+  const go = t => ({ x: Math.sin(t * 3) * 2, z: t * 5, yaw: t * 4, kind: 'march' }), end = [30, 60, 120].map(f => run('bella', Math.round(f * 1.5) + 1, go, 1 / f).out.at(-1)); assert.ok(end[0].distanceTo(end[2]) < 0.12, `30 and 120 are ${end[0].distanceTo(end[2]).toFixed(3)} m apart`); assert.ok(end[1].distanceTo(end[2]) < 0.06);
+  const { who } = run('bella', 40, go), at = () => [...who.stage.data], was = at(); who.begin(); who.push({ ...go(39 / 60) }, poseOf('march', 39 / 60)); who.end(); const now = at(); assert.ok(was.every((v, i) => Math.abs(v - now[i]) < 1e-6), 'nothing moves while the clock stands still');
+  for (const [name, part] of [['chonk', 'tail'], ['zoomie', 'cape'], ['bella', 'cape']]) { const { out } = run(name, 400, t => ({ x: Math.sin(t * 40) * 1.2, z: Math.cos(t * 31) * 1.2, y: Math.abs(Math.sin(t * 9)) * 2, yaw: t * 30, pitch: t * 11, kind: 'flail' }), 1 / 20, part); assert.ok(out.every(p => p.toArray().every(v => Number.isFinite(v) && Math.abs(v) < 8)), `${name} ${part} under the worst shaking`); }
+  // Someone who appears far away starts at rest: his cape does not come flying after him.
+  const { out } = run('grunt', 40, t => t < 0.3 ? { x: 0, z: 0 } : { x: 9, z: -14 }); const rest = run('grunt', 1, () => ({ x: 9, z: -14 })).out[0]; assert.ok(out[18].distanceTo(rest) < 0.35, `${out[18].distanceTo(rest).toFixed(2)} m off`);
+});
+
+test('every paw and every body is noted down for the shade on the ground', () => {
+  const scene = new T.Scene(), who = new Troupe(scene, 'pom'); who.begin(); who.push({ x: 2, z: 3, yaw: 0, scale: 1.5 }, poseOf('idle', 0)); who.push({ x: 4, z: 3, y: 0.5, yaw: 0 }, poseOf('march', 0.2)); who.end(); assert.deepEqual([who.stood, who.walked], [2, 4]); assert.deepEqual([...who.prints.slice(0, 8)], [2, 0, 3, 1.5, 4, 0.5, 3, 1]);
+  for (let i = 0; i < 2; i++) { near(who.feet[i * 3], 2, 0.35); assert.ok(who.feet[i * 3 + 1] < 0.12, 'a standing paw is on the ground'); } assert.ok(who.feet[7] > 0.4 && who.feet[10] > 0.4, 'a jumping one is not');
 });
 
 test('a loaded model takes the place of its stand-in', () => {
@@ -168,8 +197,15 @@ test('traps are built once, change colour without building anything, and answer 
   W.setItem('street', def, { type: 'net', age: 1, spent: true }); W.setItem('street', def, { type: 'net', age: 0 }); const now = W.setItem('street', def, { type: 'net', age: 1 }); assert.equal(paint.used, used, 'nothing to build in the middle of a night');
   gun.turret.rotation.y = Math.PI / 2; now.web.visible = false; frame({}, eye(6, 13)); assert.ok(Math.max(...of(gun, 'turret').map(c => c.p[0])) > SPOT.gunEast.x + 1.25, 'the barrel points east'); frame({}, view); assert.ok(of(now, 'web').every(c => c.p.every(v => v === 0)), 'a hidden part has no size'); assert.ok(of(now, 'body').some(c => c.p[1] > 0.8));
   assert.equal(W.setItem('street', def, null), null); assert.equal(W.setItem('nowhere', def, null), null); const sketch = W.setItem('street', def, { type: 'gouda', age: 0, chalk: true }); frame({}, view); assert.ok(sketch.group.parent === scene && sketch.turret && chalk.mesh.visible); assert.equal(paint.used, used); W.setItem('street', def, null); frame({}, view); assert.ok(!chalk.mesh.visible && !sketch.group.parent);
-  // Every kind in every place and colour stays small: it is all kept in memory for good.
-  for (const s of SPOTS) for (const type of ['net', 'wall', 'swiss', 'gouda']) for (const age of [0, 1, 2]) for (const spent of [false, true]) W.setItem(s.id, s, { type, age, spent }); frame({}, view); assert.ok(W.stage.bytes() < 8 * 1048576, `${W.stage.bytes()} bytes`); assert.ok(W.stage.bytes() > paint.used * paint.step * 16);
+});
+
+test('every shape there can be fits in 8 MiB as the game ships, and the old ink lines cost extra only when asked for', () => {
+  const { W, frame } = street(), view = eye(0, 9), { stage } = W, { paint } = W.traps, MiB = 1048576, held = m => m.used * m.step * 16;
+  stage.ink = false;                    // as view.js leaves it, unless the address says ?ink=1
+  // Every kind in every place and colour: it is all kept in memory for good.
+  for (const s of SPOTS) for (const type of ['net', 'wall', 'swiss', 'gouda']) for (const age of [0, 1, 2]) for (const spent of [false, true]) W.setItem(s.id, s, { type, age, spent }); frame({}, view); const plain = stage.bytes();
+  assert.ok(plain < 8 * MiB, `${plain} bytes`); assert.ok(plain > held(paint)); assert.ok(['bella', 'indy', 'pom', 'cats'].reduce((n, k) => n + held(stage.paints[k]), held(stage.shadows.moving)) < 5 * MiB, 'the plan gives characters 5');
+  stage.ink = true; frame({}, view); assert.ok(stage.bytes() > plain && stage.bytes() < 8.5 * MiB, `${stage.bytes()} bytes with ink`); const all = stage.bytes(); frame({}, view); assert.equal(stage.bytes(), all, 'and they are made once');
 });
 
 test('what other files reach for in the world is where it always was', () => {

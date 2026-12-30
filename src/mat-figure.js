@@ -59,7 +59,7 @@ const BODY = `
   float wrap = mix(.08, .3, soft_), day = clamp((nl + wrap) / (1. + wrap), 0., 1.); day = mix(day, day * day * (3. - 2. * day), .7);
   vec3 body = alb * (1. - me * .84), key = moon * 2.35 * sh * day * mix(.6, 1., ao), fill = sky * mix(.15, .5, up) * shut, warm = lampc * lit * smoothstep(-.35, 1., nk) * 2.7 / (1. + 1.9 * lum(alb)) * mix(.5, 1., ao);
   // The lit street throws lantern light back up under chins, arms and capes.
-  vec3 bounce = lampc * (.05 + .5 * lit) * (1. - up) * mix(.35, 1., ao); warm *= mix(1., .62, uHero * fur);
+  vec3 bounce = lampc * (.05 + .5 * lit) * (1. - up) * mix(.35, 1., ao); warm *= mix(1., .4, uHero * fur); bounce *= mix(1., .55, uHero * fur);
   c = body * (key + fill + warm + bounce);
   // Gold is gold from every side, also from behind, where all it could mirror is the night.
   c += alb * me * (sky * (.25 + .6 * up) + moon * (.25 + .5 * sh) + lampc * .3 * lit) * mix(vec3(1.), vec3(1.25, 1.02, .72), step(alb.b * 1.6, alb.r)) * mix(.5, 1., ao);
@@ -74,16 +74,18 @@ const BODY = `
   float away = 1. - nv; c += soft_ * away * away * away * (alb * 1.5 + .02) * (sky * up + moon * sh) * shut;
   vec3 glint = f0 * uShine * shine(max(dot(n, h), 0.), max(dot(l, h), 0.), rough) * max(nl, 0.) * sh * 1.5 + f0 * lampc * shine(max(dot(n, hl), 0.), max(dot(lamp.xyz, hl), 0.), rough) * max(nk, 0.) * lit * 2.8;
   if (sm > .5) glint += mirror(reflect(-v, n), rough, .35 + .65 * min(1., lit)) * bend(f0, nv, sm) * mix(.3, 1., shut) * 1.35 * (1. - soft_);
-  // The moon's edge: thin, only on its own side, never underneath. On the other side a warm one toward the nearest flame, and what is left turns dark, so that nobody melts into the stones.
-  float edge = smoothstep(mix(.54, .58, uHero), mix(.78, .78, uHero), away) * (.4 + .6 * open_) * mix(.3, 1., ao), side = smoothstep(-.15, .5, dot(n, normalize(vec3(l.x * .9, .55, -.6)))) * smoothstep(-.6, .1, n.y), flame = smoothstep(.05, .7, nk) * lit;
-  c *= 1. - .5 * smoothstep(.45, .85, away) * (1. - side) * (1. - min(1., flame)) * soft_;
-  c += mix(uRim, vec3(.72, .84, 1.), .45) * edge * side * uRimK * mix(1.2, 2.3, uHero) * mix(.5, 1., both) * (1. - .6 * k);
-  c += lampc * edge * flame * mix(.9, 1.5, uHero);
+  // The edge decides whether somebody reads. Dark heroes get a bright, hard line from the moon, a warm one toward the nearest flame, and go darker everywhere else, so that they
+  // stand out from lit and from dark stone alike. Light fighters stay light right up to their outline, on every side, and the pool of shade that shadows.js lays round them does the rest.
+  float edge = smoothstep(mix(.6, .52, uHero), mix(.74, .67, uHero), away) * (.4 + .6 * open_) * mix(.3, 1., ao), side = smoothstep(-.15, .5, dot(n, normalize(vec3(l.x * .9, .55, -.6)))) * smoothstep(-.6, .1, n.y), flame = smoothstep(.05, .7, nk) * lit, pale = 1. - smoothstep(.12, .6, uHero);
+  c *= 1. - mix(.1, .62, 1. - pale) * smoothstep(.42, .8, away) * (1. - side) * (1. - min(1., flame)) * soft_;
+  c += (alb * .8 + .05) * pale * soft_ * smoothstep(.4, .78, away) * (sky * .75 + moon * .55) * mix(.45, 1., ao);
+  c += mix(uRim, vec3(.72, .84, 1.), .45) * edge * side * uRimK * mix(1.5, 3.4, uHero) * mix(.55, 1., both) * (1. - .6 * k);
+  c += lampc * edge * flame * mix(1., 1.8, uHero);
   // Fur, cloth and bright edges stay under the glow, or they lay a haze over whoever wears them. Gold and steel may still glint.
   c = below(c + alb * vLook.x * 1.4) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
   c = mix(c, vec3(1.7), vHit * .92);`;
 
-const LIFT = { bella: 1.02, indy: 0.92, pom: 1.3, cat: 1.42 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };
+const LIFT = { bella: 1.02, indy: 0.96, pom: 1.46, cat: 1.46 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };
 // Daisy's side is edged in violet, and brighter, because they come out of the dark. Friends keep the moon's own blue.
 const EDGE = { cat: 0xb06bff }, GLEAM = { cat: 1.6 };
 // name: bella, indy, pom, or any cat. grain: metres in one unit of a model's own corners. fur: what a model's fur is multiplied by, for one that comes in neutral grey.

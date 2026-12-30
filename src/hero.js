@@ -9,14 +9,14 @@
 import * as T from 'three';
 import { figure } from './mat-figure.js';
 import { withLook } from './geom.js';
-import { ASKED, BLOW } from './actors.js';
+import { ASKED, BLOW, NODE, sway } from './actors.js';
 import { ASSET_MANIFEST, wanted, loadModel, survey, hitAt } from './assets.js';
 
-const { min, max, floor, sin, abs, exp } = Math, ENTRY = ASSET_MANIFEST.chr_bella;
+const { min, max, floor, sin } = Math, ENTRY = ASSET_MANIFEST.chr_bella;
 const LIFE = 1.57;               // the scale view.js draws the built Bella at. The model is `tall` metres then, and follows when the view asks for more or less
 const FADE = 0.08;               // seconds to pass from one clip to the next. Swings do not wait for it
 const SPIN = { swipeR: 'crown_combo_1', swipeL: 'crown_combo_2', butt: 'crown_combo_3' };
-const M = new T.Matrix4(), M2 = new T.Matrix4(), Q = new T.Quaternion(), Q2 = new T.Quaternion(), V = new T.Vector3(), UP = new T.Vector3(0, 1, 0), wrap = a => Math.atan2(sin(a), Math.cos(a));
+const M = new T.Matrix4(), M2 = new T.Matrix4(), Q = new T.Quaternion(), Q2 = new T.Quaternion(), V = new T.Vector3(), FROM = new T.Vector3(), TO = new T.Vector3(), AHEAD = new T.Vector3();
 
 // Which clip, and which moment of it. kind, t and x are what poseOf() was asked for; now is everything else that matters.
 // Pure numbers, so tests can check the timing without a picture.
@@ -64,6 +64,8 @@ export class Puppet {
     // The mixer tells clips apart by id only, and tools/shots.mjs, where every roll of the dice is the same, gives them all one. So they get their names.
     this.mixer = new T.AnimationMixer(rig); this.clips = new Map(); for (const [name, clip] of s.clips) { clip.uuid = name; const a = this.mixer.clipAction(clip); a.play(); a.paused = true; a.weight = 0; this.clips.set(name, a); }
     this.length = n => this.clips.get(n).getClip().duration; this.now = null; this.unit = new T.Vector3().setFromMatrixScale(M.copy(this.mesh.skeleton.boneInverses[0])).x;
+    // Her loose joints, in chains from the root of each to its tip. Every joint points along its own y, to where the next one sits; the last is as long as the one before it.
+    let n = 0; this.chains = (entry.spring || []).map(({ bones, long = 0.2, ...spring }) => ({ spring, links: bones.map(b => this.bones[b]).filter(Boolean).map((o, i, l) => ({ o, long: l[i + 1]?.position.y || (i ? o.position.y : long), at: n++ * NODE, was: new T.Quaternion() })) })); this.nodes = new Float32Array(n * NODE); this.loose = false;
     // However tall it was made and wherever its feet are, it stands `tall` metres high on the ground.
     this.pose('idle', 0, true); const b = this.bounds(); this.scale = entry.tall / (b.max - b.min); this.lift = -b.min; rig.position.y += this.lift; rig.updateMatrixWorld(true); this.made = b.max - b.min;
   }
@@ -71,6 +73,16 @@ export class Puppet {
   pose(name, time, snap = false, fade = 1) {
     const to = this.clips.get(name), k = snap || !this.now ? 1 : fade, was = to.weight, is = min(1, was + k), left = was < 1 ? (1 - is) / (1 - was) : 0; for (const a of this.clips.values()) if (a !== to) a.weight = a.weight * left < 0.001 ? 0 : a.weight * left;
     to.weight = is; to.time = time; this.now = name; this.mixer.update(0);
+  }
+  // Cape, tail and bow follow the clip on springs. The clips already move all of them, so this only adds what a clip cannot know: that she has just turned, stopped or been
+  // thrown. The mixer leaves a joint alone while its clip stands still, so what was added has to be taken off again before the next pose, or it would pile up.
+  settle() { if (!this.loose) return; for (const { links } of this.chains) for (const { o, was } of links) o.quaternion.copy(was); this.loose = false; }
+  swing(dt, t, snap) {
+    AHEAD.setFromMatrixColumn(this.group.matrixWorld, 2).normalize(); this.loose = true;
+    for (const { spring, links } of this.chains) for (const { o, long, at, was } of links) {
+      was.copy(o.quaternion); FROM.setFromMatrixPosition(o.matrixWorld); TO.set(0, long, 0).applyMatrix4(o.matrixWorld); sway(this.nodes, at, FROM, TO, AHEAD, spring, dt, t, snap, Q2);
+      o.parent.getWorldQuaternion(Q); o.quaternion.premultiply(Q).premultiply(Q2).premultiply(Q.invert()); o.updateMatrixWorld(true);
+    }
   }
   // The lowest and the highest corner, in the model's own metres.
   bounds() {
@@ -80,7 +92,7 @@ export class Puppet {
 }
 
 export class Hero {
-  constructor(view) { this.view = view; this.state = 'off'; this.mesh = null; this.ouch = 9; this.on = false; this.r = {}; this.turn = 0; this.swing = 0; if (wanted(ENTRY)) this.load(); }
+  constructor(view) { this.view = view; this.state = 'off'; this.mesh = null; this.ouch = 9; this.on = false; this.r = {}; this.clock = 0; if (wanted(ENTRY)) this.load(); }
   async load() {
     const { view } = this; this.state = 'loading';
     try {
@@ -104,13 +116,11 @@ export class Hero {
   frame(dt, sim) {
     if (this.state === 'ready' && !sim) this.enter(); if (this.state !== 'on') return; const { mesh: group, puppet: p, r, view } = this, b = sim?.bella; this.ouch += dt; if (b?.strike > 0) this.ouch = 9;
     if (this.fresh && !this.on) { this.fresh--; group.visible = true; group.position.set(view.look.x, -60, view.look.z); group.updateMatrixWorld(true); view.shadows.near.shadow.needsUpdate = true; return; }
-    group.visible = this.on; if (!this.on) return; this.fresh = 0;
+    group.visible = this.on; if (!this.on) { this.away = true; return; } this.fresh = 0; this.clock += dt; p.settle();
     const [name, time, snap] = clipFor(this.kind, this.t, this.x, p.length, { ouch: this.ouch, curl: b?.curl, bark: b ? 1.4 - b.barkCool : undefined, show: view.mode === 'window' ? view.mood === 'dawn' ? 'dawn' : 'window' : null }); p.pose(name, time, snap, dt / FADE);
     // She turns with the step she is on; the clip does the rest of the turning, leaning and hopping. Only the wheel she rides lifts her.
     const yaw = b?.vy_ ?? r.yaw, k = p.scale * r.scale / LIFE, ride = this.kind === 'ride', sq = this.kind === 'dizzy' ? 1 : 1 + (r.sq - 1) * 0.6; group.position.set(r.x, ride ? r.y : 0, r.z); group.rotation.set(0, yaw, 0); group.scale.set(k / Math.sqrt(sq), k * sq, k / Math.sqrt(sq)); group.updateMatrixWorld(true);
-    // Cape and tail trail a little behind when she turns. The clips already move them, so this stays small.
-    const rate = dt > 0 ? wrap(yaw - this.turn) / dt : 0, { bones, most } = p.entry.spring; this.turn = yaw; this.swing += (max(-most, min(most, -rate * 0.03)) - this.swing) * (1 - exp(-dt * 11));
-    if (abs(this.swing) > 0.002) for (const n of bones) { const o = p.bones[n]; if (!o) continue; o.parent.getWorldQuaternion(Q); Q2.setFromAxisAngle(UP, this.swing); o.quaternion.premultiply(Q).premultiply(Q2).premultiply(Q.invert()); o.updateMatrixWorld(true); }
+    p.swing(dt, this.clock, this.away); this.away = false;
     this.paint.color.set(this.tint); this.paint.userData.uniforms.uHit.value = r.flash;
   }
   quality(step) {}

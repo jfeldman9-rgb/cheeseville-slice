@@ -1,8 +1,8 @@
 // Draws and poses the characters built in characters.js. A whole character is one shape hung from joints (see batch.js),
 // so 28 cats cost the same draw calls as one. A finished model can take a character's part: see `actor` below and hero.js.
 import * as T from 'three';
-import { Stage } from './batch.js';
-import { figure } from './paint.js';
+import { Stage, PIECE } from './batch.js';
+import { figure, LIGHT } from './paint.js';
 import { FACTORIES, PIVOT, createCharacter } from './characters.js';
 
 const root = new T.Matrix4(), outer = new T.Matrix4(), part = new T.Matrix4(), tmp = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), s = new T.Vector3(1, 1, 1), one = new T.Vector3(1, 1, 1), tone = new T.Color();
@@ -10,45 +10,129 @@ const ZERO = [0, 0, 0], MIDDLE = 0.6;                         // every part swin
 const SWELLS = { bella: 1.5 };                                  // her paws and crown grow as they strike
 const LINE = { bella: 0.034, indy: 0.026 };                    // how far outlines stand off, in metres; everyone else has 0.022
 export const LOOSE = { grunt: 24, zoomie: 8, chonk: 3 };       // helmets that can lie about in the street
+const FADE = 0.09;                                              // seconds from one pose to the next. A swing never waits for it
 
-const { max, sqrt } = Math, reach = g => { if (!g.boundingSphere) g.computeBoundingSphere(); return g.boundingSphere.center.length() + g.boundingSphere.radius; };
+const { max, min, abs, sqrt, hypot, ceil, floor, sin } = Math, reach = g => { if (!g.boundingSphere) g.computeBoundingSphere(); return g.boundingSphere.center.length() + g.boundingSphere.radius; };
+
+// ---------- springs ----------
+// Capes, tails and big ears have a joint for every link, so they curl like cloth and fur instead of swinging like boards, and their shadows curl with them.
+// The end of each link is a weight on a spring that pulls it to where the pose would put it. So it lags when he turns, swings past when he stops, and trails
+// the faster he goes, because the air holds it back. Bella's finished model uses the same springs, much weaker: see hero.js.
+//   pull: how stiff     rest: how soon it settles     air: how far it trails     flap: how much it flutters in the wind of a run
+//   most: how far one link may bend, in radians       fore: how far it may swing the way he faces, so that a cape stays out of his back
+export const SPRINGS = {
+  cape: { pull: 150, rest: 4.2, air: 3.4, flap: 1, most: 0.62, fore: 0.05 },
+  tail: { pull: 105, rest: 5, air: 2.4, flap: 0.5, most: 0.7, fore: 9 },
+  scarf: { pull: 62, rest: 2.6, air: 3.6, flap: 1.9, most: 0.85, fore: 0.1 },
+  ear: { pull: 260, rest: 5, air: 4.6, flap: 0.5, most: 0.42, fore: 9 },
+};
+export const NODE = 9;               // numbers a link keeps: where its end is, how fast that goes, and where the pose wanted it last time
+const D0 = new T.Vector3(), D1 = new T.Vector3(), OFF = new T.Vector3();
+// n, o: a link's numbers and where they start. from: its joint, to: where the pose wants its end, ahead: the way he faces, all in the world. snap: he was not here before.
+// Leaves in `turn` how far the link has to turn about its joint.
+export function sway(n, o, from, to, ahead, spring, dt, t, snap, turn) {
+  if (snap || abs(to.x - n[o + 6]) + abs(to.y - n[o + 7]) + abs(to.z - n[o + 8]) > 2.5) for (let a = 0; a < 3; a++) { n[o + a] = n[o + 6 + a] = to.getComponent(a); n[o + 3 + a] = 0; }
+  const { pull, rest, air, flap, most, fore } = spring, long = from.distanceTo(to), steps = dt > 0 ? min(9, ceil(dt * 90)) : 0, h = steps ? dt / steps : 0;
+  // Small steps keep it steady when a frame is slow, and the goal moves along with them.
+  if (steps) {
+    const gx = (to.x - n[o + 6]) / dt, gz = (to.z - n[o + 8]) / dt, gust = flap * (0.35 + min(7, hypot(gx, gz))) * 2.3 * sin(t * 15 + o * 0.61);
+    for (let i = 1; i <= steps; i++) for (let a = 0; a < 3; a++) {
+      const was = n[o + 6 + a], go = to.getComponent(a) - was, side = a === 0 ? ahead.z : a === 2 ? -ahead.x : 0;
+      n[o + 3 + a] += ((was + go * i / steps - n[o + a]) * pull - (n[o + 3 + a] - go / dt) * rest - n[o + 3 + a] * air + side * gust) * h; n[o + a] += n[o + 3 + a] * h;
+    }
+    for (let a = 0; a < 3; a++) n[o + 6 + a] = to.getComponent(a);
+  }
+  OFF.set(n[o] - to.x, n[o + 1] - to.y, n[o + 2] - to.z); const into = OFF.dot(ahead) - fore * long, far = most * long; let hit = false;
+  if (into > 0) { OFF.addScaledVector(ahead, -into); hit = true; } const l = OFF.length(); if (l > far) { OFF.multiplyScalar(far / l); hit = true; } if (to.y + OFF.y < 0.03) OFF.y = 0.03 - to.y;
+  n[o] = to.x + OFF.x; n[o + 1] = to.y + OFF.y; n[o + 2] = to.z + OFF.z; if (hit) for (let a = 3; a < 6; a++) n[o + a] *= 0.8;
+  return turn.setFromUnitVectors(D0.subVectors(to, from).normalize(), D1.subVectors(to, from).add(OFF).normalize());
+}
+// batch.js hangs a whole part from one joint. This moves the corners of its loose links over to joints of their own.
+function untie(medley, shape, parts, first) {
+  const { step, full } = medley, d = medley.data, w = full ? 12 : 4, all = PIECE * 3; let c = 0;
+  for (const { k, geo, joint, shell } of parts) {
+    const n = shell && geo.userData.shell || (geo.index || geo.attributes.position).count, of = geo.userData.loose?.of;
+    for (let i = 0; i < n; i++, c++) if (of) d[((shape.first + floor(c / all)) * step + 1) * 4 + c % all * w + 3] = of[i] ? first[k] + of[i] - 1 : joint;
+  }
+  return shape;
+}
 
 export class Troupe {
   constructor(scene, name) {
     const spec = FACTORIES[name], parts = createCharacter(name), stage = this.stage = Stage.of(scene), keys = this.keys = Object.keys(parts).filter(k => k !== 'hat'), cat = !!LOOSE[name], width = LINE[name] || 0.022, color = spec.rim;
     // Every cat wears the same kind of paint, so all of them go out in one draw.
-    this.n = this.hats = 0; this.cap = spec.cap; this.fill = stage.paint(cat ? 'cats' : name, () => figure(name));
-    // Each copy has a joint for every part, then one for the character as a whole. Helmets come off, so they have joints of their own.
-    this.step = keys.length + 1; this.first = stage.room(this.cap * this.step); this.balls = new Float32Array(this.cap * 4); this.cut = this.hatCut = Infinity;
-    this.body = this.fill.shape(keys.map((k, joint) => ({ geo: parts[k], joint })));
-    // Outlines use the plain shape, without eyes and trim, and only near cats get one. Legs and cats' tails go without.
-    this.line = stage.lines.shape(keys.map((k, joint) => ({ k, geo: parts[k], joint, shell: true, width, color })).filter(p => !p.k.startsWith('leg') && !(p.k === 'tail' && cat)));
+    this.name = name; this.n = this.hats = 0; this.cap = spec.cap; this.fill = stage.paint(cat ? 'cats' : name, () => figure(name));
+    // Each copy has a joint for every part, one for the character as a whole, then one for every loose link. Helmets come off, so they have joints of their own.
+    this.step = keys.length + 1; const first = {}; this.loose = {}; let ends = 0;
+    for (const k of keys) { const l = parts[k].userData.loose; if (!l) continue; first[k] = this.step; this.step += l.joints; this.loose[k] = { first: first[k], chains: l.chains.map(c => ({ ...c, at: c.at.map(p => new T.Vector3(...p)), node: (ends += c.at.length - 1) - c.at.length + 1 })) }; }
+    this.first = stage.room(this.cap * this.step); this.balls = new Float32Array(this.cap * 4); this.cut = this.hatCut = Infinity;
+    // What everyone's springs and fades were doing a moment ago. See find().
+    this.dt = this.was = this.frame = 0; this.memory = Array.from({ length: this.cap }, (_, id) => ({ id, phase: id * 1.7, x: 0, z: 0, frame: -9, node: new Float32Array(ends * NODE), kind: '', shown: new Float32Array(FADED.length * 4), from: new Float32Array(FADED.length * 4), k: 1 })); this.last = [];
+    // Where everyone stands, for the shade on the ground: x, height, z, size. Then both feet: x, height, z. shadows.js reads these.
+    this.prints = new Float32Array(this.cap * 4); this.feet = new Float32Array(this.cap * 6); this.stood = this.walked = 0;
+    const body = keys.map((k, joint) => ({ k, geo: parts[k], joint })), dark = body.map(p => ({ ...p, shell: true })); this.body = untie(this.fill, this.fill.shape(body), body, first);
     // Every part throws its shadow from where it is: swinging paws, ears and tail too. Only the fine detail is left out.
-    this.shadow = stage.shadows.moving.shape(keys.map((k, joint) => ({ geo: parts[k], joint, shell: true })));
-    this.reach = max(...keys.map(k => v.fromArray(PIVOT[k]).setY(PIVOT[k][1] - MIDDLE).length() + reach(parts[k]) * (SWELLS[name] || 1))) + width;
+    const { moving } = stage.shadows; this.shadow = untie(moving, moving.shape(dark), dark, first);
+    // Outlines use the plain shape, without eyes and trim, and only near cats get one. Legs and cats' tails go without. They are only made if somebody asks for ink.
+    this.ink = () => {
+      const l = stage.lines, list = dark.map(p => ({ ...p, width, color })).filter(p => !p.k.startsWith('leg') && !(p.k === 'tail' && cat)); this.line = untie(l, l.shape(list), list, first);
+      if (parts.hat) this.hatLine = l.shape([{ geo: parts.hat, shell: true, width, color }]);
+    };
+    // A link can reach a little further than the part does at rest: as far as its joint, and from there as far as its furthest corner.
+    const arm = g => max(reach(g), ...(g.userData.loose?.chains || []).map(c => { let l = 0; for (let i = 1; i < c.at.length; i++) l += hypot(...c.at[i].map((x, a) => x - c.at[i - 1][a])); return hypot(...c.at[0]) + l * 1.25 + 0.1; }));
+    this.reach = max(...keys.map(k => v.fromArray(PIVOT[k]).setY(PIVOT[k][1] - MIDDLE).length() + arm(parts[k]) * (SWELLS[name] || 1))) + width;
     this.actor = null;             // whoever plays this part instead. It gets the same begin(), push() and end() calls, and nothing is drawn here
-    if (parts.hat) {
-      this.hatCap = this.cap + (LOOSE[name] || 0); this.hatFirst = stage.room(this.hatCap); this.hatBalls = new Float32Array(this.hatCap * 4); this.hatReach = reach(parts.hat) + width;
-      this.hat = this.fill.shape([{ geo: parts.hat }]); this.hatLine = stage.lines.shape([{ geo: parts.hat, shell: true, width, color }]);
-    }
+    if (parts.hat) { this.hatCap = this.cap + (LOOSE[name] || 0); this.hatFirst = stage.room(this.hatCap); this.hatBalls = new Float32Array(this.hatCap * 4); this.hatReach = reach(parts.hat) + width; this.hat = this.fill.shape([{ geo: parts.hat }]); }
     stage.players.push(this);
   }
-  begin() { this.n = this.hats = 0; this.cut = this.hatCut = Infinity; this.actor?.begin(); }
+  // view.js sets the clock in the middle of a frame, so the springs run one frame behind it. When the game stands still, so do they.
+  begin() { const now = LIGHT.uTime.value; this.dt = max(0, min(0.1, now - this.was)); this.was = now; this.frame++; this.n = this.hats = this.stood = this.walked = 0; this.cut = this.hatCut = Infinity; this.actor?.begin(); }
   // Everyone pushed after this is far away and goes without an outline.
   split() { this.cut = this.n; this.hatCut = this.hats; }
+  // Springs have to know who was who a moment ago, and nobody says. So he is whoever stood nearest, and most often whoever came at this place in the row.
+  find(x, z) {
+    const was = this.frame - 1, d = m => m.frame === was ? hypot(m.x - x, m.z - z) : Infinity, M = this.memory; let best = this.last[this.n]; if (!best || d(best) > 0.3) { let near = 1.6; best = null; for (const m of M) { const l = d(m); if (l < near) { near = l; best = m; } } }
+    const known = !!best; if (!best) for (const m of M) if (m.frame !== this.frame && (!best || m.frame < best.frame)) best = m;
+    best.fresh = !known; best.x = x; best.z = z; best.frame = this.frame; return this.last[this.n] = best;
+  }
   // r: x y z yaw scale, optional pitch/roll/sq (squash)/bare (no helmet). pose: part -> [rx, ry, rz]
   // way, lean, long: which way a blow or a flight goes, how far he tips along it, and how much he stretches along it.
   // flash: 0 to 1, turns him white. A pose that moves the whole body itself (pose.whole) takes the place of r's pitch and height.
   push(r, pose, tint = 0xffffff) {
-    if (this.actor) return this.actor.push(r, pose, tint); if (this.n >= this.cap) return;
-    const own = pose.whole?.[3] ? pose.whole : null, dash = own ? own[2] : 0, sq = r.sq || 1, k = r.scale || 1, long = r.long || 1, thin = 1 / sqrt(long), w = r.way || 0, { keys, stage } = this, first = this.first + this.n * this.step;
-    q.setFromEuler(e.set(own ? own[0] : r.pitch || 0, r.yaw - w, r.roll || 0, 'YXZ')); root.compose(v.set(0, 0, 0), q, s.set(k / sqrt(sq), k * sq, k / sqrt(sq)));
+    if (this.stood < this.cap) { const p = this.prints, i = this.stood++ * 4; p[i] = r.x; p[i + 1] = r.y || 0; p[i + 2] = r.z; p[i + 3] = r.scale || 1; }
+    if (this.actor) return this.actor.push(r, pose, tint); if (this.n >= this.cap) return; const me = this.find(r.x, r.z); ACTS[this.name]?.(pose, ASKED, me.id); this.fade(me, pose);
+    const own = pose.whole?.[3] ? pose.whole : null, tip = own || !pose.tilt ? ZERO : pose.tilt, dash = own ? own[2] : 0, sq = r.sq || 1, k = r.scale || 1, long = r.long || 1, thin = 1 / sqrt(long), w = r.way || 0, { keys, stage } = this, first = this.first + this.n * this.step;
+    q.setFromEuler(e.set(own ? own[0] : (r.pitch || 0) + tip[0], r.yaw - w + tip[1], (r.roll || 0) + tip[2], 'YXZ')); root.compose(v.set(0, 0, 0), q, s.set(k / sqrt(sq), k * sq, k / sqrt(sq)));
     q.setFromEuler(e.set(r.lean || 0, w, 0, 'YXZ')); root.premultiply(outer.compose(v.set(r.x + Math.sin(r.yaw) * dash, own ? own[1] : r.y || 0, r.z + Math.cos(r.yaw) * dash), q, s.set(thin, thin, long))); s.set(1, 1, 1);
     tone.set(tint); if (r.flash) tone.setRGB(1 + r.flash, 1 + r.flash, 1 + r.flash);
-    for (let i = 0; i < keys.length; i++) stage.move(first + i, this.hang(keys[i], pose[keys[i]]), tone);
+    AHEAD.setFromMatrixColumn(root, 2).normalize();
+    for (let i = 0; i < keys.length; i++) {
+      const m = this.hang(keys[i], pose[keys[i]]), l = this.loose[keys[i]]; if (l) this.dangle(l, m, me, pose, first, i); else stage.move(first + i, m, tone);
+      if (keys[i] === 'legL' || keys[i] === 'legR') v.set(0, -0.17, 0.05).applyMatrix4(m).toArray(this.feet, this.walked++ * 3);
+    }
     stage.move(first + keys.length, root); const big = k * max(sq, 1 / sqrt(sq)) * max(long, thin);
     v.set(0, MIDDLE, 0).applyMatrix4(root).toArray(this.balls, this.n * 4); this.balls[this.n++ * 4 + 3] = this.reach * big;
     if (this.hat && !r.bare) this.wear(this.hang('hat', pose.head), tone, this.hatReach * big);
+  }
+  // From the pose he was in to the one he is asked for. Everything between here and the next picture is worked out in `pose` itself.
+  fade(me, pose) {
+    if (me.kind !== ASKED.kind) { me.k = me.fresh || BLOW[ASKED.kind] ? 1 : 0; me.kind = ASKED.kind; me.from.set(me.shown); } else if (me.fresh) me.k = 1; me.k = min(1, me.k + this.dt / FADE); const k = me.k * me.k * (3 - 2 * me.k); let i = 0;
+    for (const n of FADED) { const a = pose[n]; for (let j = 0; j < 4; j++, i++) { const to = j < 3 || n === 'tilt' || n === 'ears' ? a?.[j] || 0 : a?.[3] || 1; me.shown[i] = k < 1 ? me.from[i] + (to - me.from[i]) * k : to; if (a && k < 1) a[j] = me.shown[i]; } }
+  }
+  // A part with loose links. m: where the pose alone puts it. Each link starts from where the one before it ended up.
+  dangle({ first: at, chains }, m, me, pose, first, own) {
+    const { stage, dt, was } = this; if (!chains[0].own) stage.move(first + own, m, tone); let joint = first + at;
+    for (const c of chains) {
+      M.copy(m);
+      // What is held goes where the paw goes, but keeps its own bearing: a spear stays upright however the arm swings. It may also be put away.
+      if (c.kind === 'held') { const a = pose.gear || ZERO, p = c.at[0]; FROM.copy(p).applyMatrix4(m); M.copy(root).setPosition(FROM); part.compose(v.set(0, 0, 0), q.setFromEuler(e.set(a[0], a[1] * c.side, -a[2] * c.side, 'YXZ')), one.setScalar(a[3] || 1)); M.multiply(part).multiply(part.makeTranslation(-p.x, -p.y, -p.z)); stage.move(joint++, M, tone); continue; }
+      // Ears are laid back or pricked before the wind gets them.
+      if (c.kind === 'ear') { const a = pose.ears || ZERO, p = c.at[0]; part.compose(p, q.setFromEuler(e.set(a[0], a[1] * c.side, -a[2] * c.side, 'YXZ')), one.setScalar(1)); M.multiply(part).multiply(part.makeTranslation(-p.x, -p.y, -p.z)); }
+      for (let i = 0; i < c.at.length - 1; i++) {
+        FROM.copy(c.at[i]).applyMatrix4(M); TO.copy(c.at[i + 1]).applyMatrix4(M); sway(me.node, (c.node + i) * NODE, FROM, TO, AHEAD, SPRINGS[c.kind], dt, was + me.phase, me.fresh, TURN);
+        part.makeRotationFromQuaternion(TURN); v.copy(FROM).applyQuaternion(TURN); part.setPosition(FROM.x - v.x, FROM.y - v.y, FROM.z - v.z); M.premultiply(part); stage.move(c.own && !i ? first + own : joint++, M, tone);
+      }
+    }
   }
   // Where a part ends up when it turns about its joint. A fourth number is how much larger it is than life.
   hang(k, a = ZERO) { const o = PIVOT[k]; part.compose(v.set(o[0], o[1], o[2]), q.setFromEuler(e.set(a[0], a[1], a[2], 'YXZ')), one.setScalar(a[3] || 1)); return tmp.multiplyMatrices(root, part); }
@@ -62,7 +146,7 @@ export class Troupe {
   end() { this.actor?.end(); }
   // For the stage, once for every picture. Whoever is out of the picture is not drawn, but his shadow can still reach into it.
   draw({ lines, shadows, ink }) {
-    const { stage, fill, balls: b, hatBalls: h } = this;
+    const { stage, fill, balls: b, hatBalls: h } = this; if (ink && !this.line) this.ink();
     for (let i = 0; i < this.n; i++) {
       const joint = this.first + i * this.step, o = i * 4; shadows.moving.put(this.shadow, joint); if (!stage.sees(b[o], b[o + 1], b[o + 2], b[o + 3])) continue;
       fill.put(this.body, joint); if (ink && i < this.cut) lines.put(this.line, joint);
@@ -71,11 +155,14 @@ export class Troupe {
   }
 }
 
+// ---------- poses ----------
 // Standard poses. t is a running clock, offset per character. Every call writes into the same few numbers, so drawing
 // a whole street of cats makes no garbage; use the result before asking for another.
 //
-// `whole` is the body as a whole: [pitch, height, how far forward, 1 to use it]. ASKED is what was last asked for, for a model that has clips of its own.
-const P = Object.fromEntries([...Object.keys(PIVOT), 'whole'].map(k => [k, [0, 0, 0, 0]])), S = Math.sin, clamp01 = v => Math.min(1, Math.max(0, v)), ease = v => v * v * (3 - 2 * v);
+// `whole` is the body as a whole: [pitch, height, how far forward, 1 to use it]. `tilt` leans it from the feet, on top of whatever view.js does: [pitch, yaw, roll].
+// `gear` is how he holds what is in his paw: [tipped forward, turned outward, leaned outward, size], from his body, not his arm. PUT_AWAY as its size hides it. `ears`: [forward, turned, outward]. ASKED is what was last asked for, for a model that has clips of its own.
+const P = Object.fromEntries([...Object.keys(PIVOT), 'whole', 'tilt', 'gear', 'ears'].map(k => [k, [0, 0, 0, 0]])), S = Math.sin, clamp01 = v => Math.min(1, Math.max(0, v)), ease = v => v * v * (3 - 2 * v), PUT_AWAY = 0.001;
+const FADED = [...Object.keys(PIVOT).filter(k => k !== 'hat'), 'tilt', 'gear', 'ears'], AHEAD = new T.Vector3(), FROM = new T.Vector3(), TO = new T.Vector3(), TURN = new T.Quaternion(), M = new T.Matrix4();
 export const ASKED = { kind: 'idle', t: 0, x: 0 };
 // The simulation lands every blow 5 steps after the swing starts: a third of the way through a swipe and a fifth of the way through the headbutt.
 // The poses below, and hero.js, put the hit on exactly those moments.
@@ -118,3 +205,49 @@ export function poseOf(kind, t, x = 0) {
   }
   return P;
 }
+
+// How each of them does it. The poses above are the same for everybody; these make a soldier out of one and a sprinter out of the next.
+// p: the pose, to be changed in place. kind, t, x: what was asked for. id: always the same number for the same one, so that no two move quite alike.
+const put = (a, x, y, z, k) => { a[0] = x; a[1] = y; a[2] = z; if (k !== undefined) a[3] = k; }, step = t => { const f = t - Math.floor(t); return Math.exp(-f * 6); };
+const busy = { reach: 1, bagged: 1, treading: 1, wiggle: 1, lick: 1 }, carrying = (p, kind) => kind !== 'up' && p.armL[0] < -2.7 && p.armR[0] < -2.7;
+const ACTS = {
+  // A queen's walk: her shoulders turn against her steps, and she stands with her chest out and her arms off her sides.
+  bella(p, { kind, t }) {
+    if (kind === 'march') { const l = S(t * Math.PI * 2), hit = step(t); put(p.armL, -l * 0.85 - 0.1, 0, 0.42); put(p.armR, l * 0.85 - 0.1, 0, -0.42); put(p.tilt, 0.05 + 0.05 * hit, l * 0.13, l * 0.045); p.head[1] = -l * 0.1; p.head[2] = -l * 0.05; put(p.ears, -0.12 - 0.1 * hit, 0, 0.1); }
+    else if (kind === 'idle') { put(p.armL, 0.22 + S(t * 2) * 0.05, 0, 0.5 + S(t * 2.2) * 0.03); put(p.armR, 0.22 + S(t * 2) * 0.05, 0, -0.5 - S(t * 2.2) * 0.03); put(p.tilt, -0.045, S(t * 0.9) * 0.05, S(t * 1.1) * 0.02); put(p.legL, 0, 0.25, 0.1); put(p.legR, 0, -0.25, -0.1); }
+    else if (kind === 'bark') { put(p.armL, 0.95, 0, 0.95); put(p.armR, 0.95, 0, -0.95); put(p.legL, -0.2, 0.3, 0.16); put(p.legR, -0.2, -0.3, -0.16); put(p.ears, -0.5, 0, 0.35); }
+  },
+  // Sword up, ears back when he runs and pricked when he listens.
+  indy(p, { kind, t, x }) {
+    if (kind === 'march') { const l = S(t * Math.PI * 2), hit = step(t); put(p.armR, -0.5 + l * 0.22, 0.25, -0.62); put(p.gear, -0.95 - l * 0.12, 0.5, 0); put(p.armL, -l * 1.05, 0, 0.36); put(p.legL, l, 0, 0); put(p.legR, -l, 0, 0); put(p.tilt, 0.22, l * 0.12, l * 0.05); p.head[0] = -0.16 + 0.12 * hit; put(p.ears, -0.55 - 0.12 * hit, 0, 0.14); }
+    else if (kind === 'idle') { put(p.armR, -0.72 + S(t * 2) * 0.05, 0.1, -0.42); put(p.gear, -1.0 + S(t * 2) * 0.04, 0.55, 0); put(p.armL, 0.2, 0, 0.48); put(p.tilt, -0.03, -0.12 + S(t * 0.9) * 0.05, 0); put(p.legL, -0.14, 0.3, 0.08); put(p.legR, 0.1, -0.2, -0.06); put(p.ears, 0.04 + S(t * 1.7) * 0.05, S(t * 0.8) * 0.2, max(0, S(t * 0.63)) ** 12 * 0.3); }
+    else if (kind === 'slash') { put(p.armR, -2.5 + x * 3.1, 0.6 - x * 1.1, -0.35); put(p.gear, -1.5 + x * 2.2, 0.7 - x * 1.3, 0); put(p.armL, 0.7, 0, 0.7); put(p.tilt, 0.12 + 0.2 * x, 0.5 - x, 0); put(p.legL, -0.55, 0, 0); put(p.legR, 0.6, 0, 0); put(p.ears, -0.6, 0, 0.1); }
+    else if (kind === 'up') put(p.gear, -1.45 + S(t * 9) * 0.12, 0.2, 0); else put(p.gear, -0.6, 0.4, 0);
+  },
+  // Small, proud, and always holding the light up.
+  pom(p, { kind, t }, id) {
+    if (kind === 'march') { const l = S(t * Math.PI * 2), hit = step(t); put(p.armL, -1.12 + 0.1 * hit, -0.1, 0.22); put(p.gear, 0.12 * hit - 0.12, 0.12, S(t * Math.PI * 2 - 0.9) * 0.2); put(p.armR, l * 0.95, 0, -0.42); put(p.legL, l * 1.05, 0, 0); put(p.legR, -l * 1.05, 0, 0); put(p.tilt, 0.07, l * 0.1, l * 0.085); p.head[0] = -0.1 + 0.2 * hit; }
+    else if (kind === 'idle') { put(p.armL, -0.95 + S(t * 1.9 + id) * 0.05, 0, 0.26); put(p.gear, S(t * 1.9 + id - 0.6) * 0.06 - 0.1, 0.15, S(t * 1.3 + id) * 0.09); put(p.armR, 0.16, 0, -0.5); put(p.tilt, -0.06, 0, S(t * 1.6 + id) * 0.035); put(p.legL, 0, 0.3, 0.05); put(p.legR, 0, -0.3, -0.05); p.head[1] = S(t * 0.7 + id * 1.9) * 0.4; put(p.tail, 0, S(t * 7 + id) * 0.45, 0); }
+    else if (busy[kind] || kind === 'up') p.gear[3] = kind === 'up' ? 1 : PUT_AWAY; if (kind === 'up') put(p.gear, -0.5, 0, 0);
+  },
+  // A soldier with a spear, who would much rather be asleep.
+  grunt(p, { kind, t }, id) {
+    if (busy[kind] || carrying(p, kind)) { p.gear[3] = PUT_AWAY; put(p.ears, -0.2, 0, 0.1); return; }
+    if (kind === 'march') { const l = S(t * Math.PI * 2), hit = step(t), low = 0.1 * S(id * 2.3); put(p.armR, -0.78 - 0.12 * hit, 0.12, -0.4); put(p.gear, 0.3 + low + 0.1 * hit, 0, 0.2); put(p.armL, -l * 0.9 - 0.15, 0, 0.45); put(p.legL, l * 0.95, 0, 0); put(p.legR, -l * 0.95, 0, 0); put(p.tilt, 0.17 + 0.05 * hit, l * 0.13, l * 0.07); p.head[0] = -0.06 + 0.24 * hit; p.head[1] = S(t * 0.8 + id * 1.7) * 0.22 - l * 0.08; }
+    else if (kind === 'idle') { put(p.armR, -0.5, 0, -0.42); put(p.gear, -0.08, 0, 0.13 + S(t * 1.4 + id) * 0.04); put(p.tilt, 0.08, 0, 0); p.head[1] = S(t * 1.6 + id) * 0.55; p.head[0] = 0.12 + S(t * 5 + id) * 0.05; }
+    else if (kind === 'up') { put(p.armR, -2.5 + S(t * 22) * 0.12, 0, -0.35); put(p.gear, 0.25 + S(t * 22) * 0.16, 0, 0.45); put(p.armL, -2.3, 0, 0.75); put(p.tilt, -0.12, 0.3, 0); put(p.legL, -0.4, 0, 0.1); put(p.legR, 0.45, 0, -0.1); }
+    else if (kind === 'flail') put(p.gear, S(t * 11) * 1.4, 0, 0.9); else if (kind === 'dizzy') put(p.gear, 0.1, 0, 0.5 + S(t * 5) * 0.12);
+  },
+  // Flat out: leaning into it, arms and ears swept back.
+  zoomie(p, { kind, t }, id) {
+    if (kind === 'march' && !carrying(p, kind)) { const l = S(t * Math.PI * 2), hit = step(t); put(p.armL, 1.25 + l * 0.14, 0, 0.55); put(p.armR, 1.25 - l * 0.14, 0, -0.55); put(p.legL, l * 1.3, 0, 0); put(p.legR, -l * 1.3, 0, 0); put(p.tilt, 0.5 + 0.05 * hit, l * 0.12, l * 0.08); put(p.head, -0.42 + 0.1 * hit, -l * 0.08, 0); put(p.ears, -0.7, 0, 0.12); put(p.tail, -0.5, S(t * Math.PI) * 0.5, 0); put(p.cape, 0.12, 0, S(t * Math.PI) * 0.1); }
+    else if (kind === 'idle') { put(p.tilt, 0.16, 0, S(t * 9 + id) * 0.02); put(p.armL, 0.5, 0, 0.6); put(p.armR, 0.5, 0, -0.6); p.head[1] = S(t * 3.4 + id) * 0.6; put(p.ears, S(t * 4 + id) * 0.12, 0, 0.1); }
+    else if (kind === 'up') { put(p.armL, -2.2 + S(t * 25) * 0.2, 0, 0.8); put(p.armR, -2.2 - S(t * 25) * 0.2, 0, -0.8); put(p.tilt, -0.1, 0, 0); put(p.ears, -0.5, 0, 0.2); }
+  },
+  // All that weight goes from one foot to the other, behind the shield.
+  chonk(p, { kind, t }) {
+    if (carrying(p, kind) || busy[kind]) return;
+    if (kind === 'march') { const w = S(t * Math.PI), hit = step(t); put(p.tilt, 0.05 + 0.05 * hit, w * 0.12, w * 0.13); put(p.armL, -0.55 - 0.08 * hit, 0.25, 0.22); put(p.armR, w * 0.6 - 0.1, 0, -0.42); put(p.legL, w * 0.75, 0, 0); put(p.legR, -w * 0.75, 0, 0); put(p.head, -0.05 + 0.2 * hit, -w * 0.12, -w * 0.09); }
+    else if (kind === 'idle') { put(p.armL, -0.5, 0.2, 0.2); put(p.armR, 0.1, 0, -0.42); }
+  },
+};
