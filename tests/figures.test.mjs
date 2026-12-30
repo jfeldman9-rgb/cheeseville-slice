@@ -65,6 +65,22 @@ test('the tip of every wagging tail follows its last joint', () => {
   }
 });
 
+test('Bella shows a ruby in both camera directions and still fits below the shop signs', () => {
+  const { head } = createCharacter('bella'), p = head.attributes.position;
+  let top = 0;
+  for (let i = 0; i < p.count; i++) top = Math.max(top, p.getY(i));
+  assert.ok((top + 0.6) * 1.57 < 2.23);
+  for (const side of [-1, 1]) {
+    const ray = new T.Raycaster(new T.Vector3(0, 0.602, side), new T.Vector3(0, 0, -side));
+    const hit = ray.intersectObject(new T.Mesh(head))[0];
+    assert.ok(hit && side * hit.point.z > 0.24);
+    for (const i of [hit.face.a, hit.face.b, hit.face.c]) {
+      const c = head.attributes.color;
+      assert.ok(c.getX(i) > 2 * c.getY(i) && c.getX(i) > c.getZ(i));
+    }
+  }
+});
+
 test('expressions follow the pose and the game clock, preserving tint and hit flashes', async () => {
   const { Troupe, poseOf } = await import('../src/actors.js'), { LIGHT } = await import('../src/light.js');
   const bella = new Troupe(new T.Scene(), 'bella'), was = LIGHT.uTime.value;

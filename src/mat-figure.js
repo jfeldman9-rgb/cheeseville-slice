@@ -158,6 +158,20 @@ const BODY = `
   float away = 1. - nv; c += soft_ * away * away * away * (alb * 1.5 + .02) * (sky * up + moon * sh) * shut;
   vec3 glint = f0 * uShine * shine(max(dot(n, h), 0.), max(dot(l, h), 0.), rough) * max(nl, 0.) * sh * 1.5 + f0 * lampc * shine(max(dot(n, hl), 0.), max(dot(lamp.xyz, hl), 0.), rough) * max(nk, 0.) * lit * 2.8;
   if (sm > .5) glint += mirror(reflect(-v, n), rough, .35 + .65 * min(1., lit)) * bend(f0, nv, sm) * mix(.3, 1., shut) * 1.35 * (1. - soft_);
+  // Cast metal picks up a broken band of warm windows below a cool sky.
+  // Soften both banks of the reflection as a buckle shrinks on screen.
+  if (vLook.y > .45) {
+    vec3 r = reflect(-v, n);
+    float y = r.y + .085 * r.x, px = min(.33, fwidth(y));
+    float skyline = smoothstep(-.13 - px, .08 + px, y);
+    float windows = (1. - smoothstep(.02, .17 + px, abs(y + .2))) * (.5 + .5 * r.x);
+    float gold = smoothstep(.11, .46, alb.r - alb.b);
+    float softbox = pow(max(0., dot(r, vec3(-.49, .65, .58))), 14.);
+    c *= mix(.63, .97, skyline);
+    vec3 metal = mix(vec3(.68, .82, 1.), vec3(1., .84, .48), gold);
+    glint += (.54 * windows * vec3(1., .75, .45) + .52 * softbox * metal)
+      * (alb * .64 + .36) * (.28 + .72 * ao);
+  }
   // The edge decides whether somebody reads, and what he stands on decides which edge that is. on_: 1 on bright stone, 0 in the shade. On bright stone everybody is closed by a dark line, and the moon
   // only touches what faces it. In the shade the line turns bright, for dark heroes all the way round, and their black fur holds a little more of the sky, so that they are lighter than the ground there.
   float on_ = smoothstep(.55, 1.1, lum(uShade + uMoon * townShadow()) * open_ * stage(vWP.xz) + 1.6 * lit) * (1. - k);

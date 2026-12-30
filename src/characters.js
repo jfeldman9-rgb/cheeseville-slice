@@ -175,7 +175,7 @@ function fluff(b, layers, { root, tip, shine = 0, steps = 6 }) {
     b.join(skin(steps, [0, 0.33, 0.63, 0.86, 1], (u, v) => {
       const a = TAU * u, t = sin(a), w = wide * (1 - v ** 2) * (0.85 + 0.21 * sin(v * PI));
       const h = mix(at, lift, v) - 0.064 * sin(v * PI);
-      return [s * mix(0.233, end, v), h + t * w, 0.08 - v * depth + cos(a) * w * 1.3];
+      return [s * mix(0.233, end, v), h + t * w, 0.018 + v * (0.062 - depth) + cos(a) * w * 1.18];
     }, (p, n, u, v) => {
       const crest = 0.5 + 0.5 * sin(u * TAU);
       return [mix3(A, B, v ** 1.36 * (0.4 + crest * 0.6)), 0.71 + 0.29 * crest,
@@ -282,12 +282,12 @@ function brow(b, s, color, { y = 0.385, x = 0.1, long = 0.12, wide = 0.05, rise 
 // a little stamped wheel keep it legible even in the shadow under her bow.
 function plaster(b) {
   const at = (x, y, h) => {
-    const { at, out } = spot(-46 + (0.8 * x - 0.6 * y) * 185, -28 + (0.6 * x + 0.8 * y) * 172);
+    const { at, out } = spot(-43 + (0.8 * x - 0.6 * y) * 185, -26 + (0.6 * x + 0.8 * y) * 172);
     return add(at, out, h);
   };
   b.fine = true;
   b.join(skin(12, [0, 0.74, 0.79, 1], (u, v) => {
-    const a = (u + 1 / 24) * TAU, x = sin(a) * 0.043 + Math.sign(sin(a)) * 0.048;
+    const a = (u + 1 / 24) * TAU, x = sin(a) * 0.043 + Math.sign(sin(a)) * 0.044;
     return at(x * v, cos(a) * 0.043 * v, mix(0.016, 0.007, v ** 3));
   }, (p, n, u, v) => [lin(v < 0.77 ? 0xffdaaf : v < 0.9 ? 0xb05736 : 0xe7a264), 1, 'hide', 0.29], { flip: true }));
   b.join(skin(9, [0, 0.64, 1], (u, v) => at(sin(u * TAU) * v * 0.025, cos(u * TAU) * v * 0.025, 0.021),
@@ -395,23 +395,89 @@ function tail(b, { path, wide, fur, tip, steps = 7, rows = 8, bands = null, curl
 }
 
 // ---------- what they wear ----------
-// One band of gold that rises into points, inside and out, with rubies set in it. A crown, not a ring of cones.
-// Light and shade are painted on: a pale ridge up the middle of each point, deep gold in the valleys, a bright rim on the band. So it looks like cut metal from every side.
-function crown(b, y, jewel, { r = 0.2, points = 8, tall = 0.17, x = 0, z = 0.0 } = {}) {
-  const Y = lin(0xffd24e), D = lin(0xcc720c), I = lin(0xc0690c), J = lin(0xf7ab2a), ridge = u => 1 - abs(((u * points + 0.5) % 1) - 0.5) * 2, top = u => { const k = abs(((u * points + 0.5) % 1) - 0.5) * 2; return mix(0.2, 1, 1 - (1 - (1 - k)) ** 1.25); }, n = points * 2;
-  const wall = (o, inside) => b.join(skin(n, [0, 0.3, 0.32, 1], (u, v) => { const h = v < 0.31 ? v / 0.31 * 0.062 : 0.062 + (v - 0.32) / 0.68 * (tall * top(u)), R = r + (v < 0.31 ? 0.014 * sin(v / 0.31 * PI) : 0) + h * 0.3 + o; return [x + sin(u * TAU) * R, y + h, z + cos(u * TAU) * R]; }, (p, m, u, v) => { const k = v < 0.31 ? (v < 0.1 ? 0.3 : 1) : v < 0.4 ? 0.12 + 0.5 * ridge(u) : 0.35 + 0.65 * ridge(u); return [mix3(inside ? I : D, inside ? J : Y, k), inside ? 0.7 : 1, 'gold']; }, { flip: !inside }));
-  wall(0, false); wall(-0.016, true); b.fine = true;
-  for (let i = 0; i < points; i++) { const a = i / points * TAU, R = r + (0.062 + tall) * 0.3; b.join(egg(6, 3, [x + sin(a) * R, y + 0.072 + tall, z + cos(a) * R], [0.034, 0.034, 0.034], (q, m) => [mix3(D, Y, soft(-0.9, 0.5, m[1])), 1], { made: 'gold' })); }
-  for (let i = 0; i < points; i++) { const a = i / points * TAU, k = i ? 0.024 : 0.05, R = r + 0.022, Yy = i ? 0.034 : 0.05; if (!i) b.join(egg(12, 3, [x, y + Yy, z + R + 0.002], [0.068, 0.068, 0.02], plain(0xffdf73), { made: 'gold' })); b.join(egg(i ? 5 : 9, i ? 3 : 4, [x + sin(a) * (R + (i ? 0 : 0.012)), y + Yy, z + cos(a) * (R + (i ? 0 : 0.012))], [k, k, k * 0.8], plain(jewel), { made: 'gem' })); } b.fine = false;
+// A faceted stone and its bevel, viewed along [sin(a), 0, cos(a)]. The table
+// catches the sky. The lower facets let light back out through the colour.
+function jewel(b, [x, y, z], a, r, color, { sides = 8, rim = GOLD, tall = 1.1 } = {}) {
+  const gem = lin(color), edge = lin(rim);
+  const facet = (px, py, pz) => [x + r * (cos(a) * px + sin(a) * pz), y + r * tall * py, z + r * (cos(a) * pz - sin(a) * px)];
+  const mount = (u, v, depth) => facet(v * sin(u * TAU), v * cos(u * TAU), depth);
+  b.join(skin(sides, [0.685, 0.88, 1], (u, v) => mount(u, v, v === 1 ? -0.18 : v > 0.8 ? 0.13 : 0.23),
+    (p, n, u, v) => [v === 1 ? mix3(edge, lin(0x91340c), 0.62) : mix3(edge, lin(0xfff6af), v > 0.8 ? 0.14 : 0.8), 1],
+    { made: 'gold', flip: true }));
+  b.join(skin(sides, [0, 0.41, 0.735], (u, v) => mount(u, v, v > 0.5 ? 0.191 : 0.5 - v * 0.18), (p, n, u, v) => {
+    const table = v < 0.5, bottom = -cos(u * TAU);
+    const k = table ? 0.78 : 0.16 + 0.74 * soft(-0.32, 0.9, bottom);
+    const c = mix3(lin(0x320823), gem, k);
+    const glimmer = table && v && u > 0.8 ? 0.38 : 0.14 * v * max(0, bottom);
+    return [mix3(c, lin(0xffe6d4), glimmer), 1, 'gem', 0.28 + glimmer * 0.56];
+  }, { flip: true }));
+  if (r > 0.045) b.join(skin(8, 1, (u, v) => {
+    const k = (round(u * 8) % 2 ? 0.052 : 0.18) * v;
+    return facet(-0.251 + k * sin(u * TAU), 0.224 + k * cos(u * TAU), 0.493);
+  }, plain(0xfff3dd), { made: 'glint', flip: true }));
 }
-// A ribbon tied by an ear: two plump loops, a knot and two short tails.
-function bow(b, [x, y, z], color, k = 1) {
-  const R = lin(color), D = mix3(R, lin(0x3a0416), 0.6), L = mix3(R, [1, 0.7, 0.72], 0.3), at = p => [x + p[0] * k, y + p[1] * k, z + p[2] * k];
-  for (const s of [-1, 1]) {
-    b.join(skin(7, 4, (u, v) => { const a = u * TAU, w = 0.062 * sin(PI * min(1, 0.1 + v * 0.82)) ** 0.7; return at([s * (0.012 + 0.125 * v), sin(a) * w + 0.03 * v * v, cos(a) * w * 0.5]); }, (p, n, u, v) => [mix3(D, mix3(R, L, soft(0.2, 0.9, n[1])), soft(0, 0.45, v)), mix(0.45, 1, soft(0, 0.4, v))], { made: 'cloth' }));
-    b.join(lock(at([s * 0.01, -0.015, 0.01]), [s * 0.55, -1, 0.1], [0, 0.1, 1], 0.105 * k, 0.06 * k, { root: D, tip: R, steps: 2, deep: 0.2, made: 'cloth' }));
+
+// The inside, outside and cut edges meet in one strip. Alternating the heights
+// leaves daylight between the points, including from the rear chase camera.
+function crown(b, y, stone, { r = 0.2, points = 8, tall = 0.17 } = {}) {
+  const gold = lin(0xffbe26), light = lin(0xffeb92), deep = lin(0xa64006);
+  const top = u => {
+    const i = round(u * points), ridge = 1 - 2 * abs(u * points - i);
+    return 0.076 + tall * mix(0.06, i % 2 ? 0.61 : 0.92, ridge ** 1.8);
+  };
+  const radius = h => r + 0.26 * h;
+  b.join(skin(points * 4, 3, (u, v) => {
+    const h = v === 0 ? 0.05 : v === 1 ? 0.008 : top(u);
+    const R = radius(h) + (v < 0.5 ? 0.009 : -0.014);
+    return [sin(u * TAU) * R, y + h, cos(u * TAU) * R];
+  }, (p, n, u, v) => {
+    const ridge = 0.5 + 0.5 * cos(u * points * TAU), inner = v > 0.5;
+    const c = mix3(deep, gold, inner ? 0.46 : 0.27 + 0.73 * ridge);
+    return [mix3(c, light, v === 0 || v === 1 ? 0.02 : 0.16 + 0.55 * ridge), inner ? 0.66 : 1];
+  }, { made: 'gold', flip: true }));
+  const rows = [[-0.003, -0.027], [0, 0], [0.022, 0.009], [0.028, 0.02], [0.023, 0.034], [0.027, 0.069], [0.014, 0.079]];
+  const band = [lin(0x4a180c), deep, gold, light, deep, gold, light];
+  b.join(turned(2 * points, rows.map(([R, h]) => [r + R, y + h]),
+    (p, n, u, v) => [band[round(v * (band.length - 1))], 1], { made: 'gold', flip: true }));
+  b.fine = true;
+  for (let i = 0; i < points; i++) {
+    const u = i / points, a = u * TAU, h = top(u), R = radius(h), k = i % 2 ? 0.021 : 0.031;
+    b.join(egg(5, 3, [sin(a) * R, y + h + 0.005, cos(a) * R], [k, k * 1.1, k], (p, n) =>
+      [mix3(deep, light, soft(-0.94, 0.57, n[1])), 1], { made: 'gold' }));
+    const axis = i === 0 || i === points / 2, seat = r + 0.032;
+    const center = [sin(a) * seat, y + (axis ? 0.067 : 0.046), cos(a) * seat];
+    if (axis) jewel(b, center, a, 0.064, stone, { tall: 1.06 });
+    else b.join(skin(6, 1, (u, v) => {
+      const w = sin(u * TAU) * 0.02 * v, R = seat + 0.011 - v * 0.014;
+      return [sin(a) * R + cos(a) * w, center[1] + cos(u * TAU) * 0.019 * v, cos(a) * R - sin(a) * w];
+    }, (p, n, u, v) => [mix3(lin(stone), lin(0xffad74), v ? 0 : 0.41), 1], { made: 'gem', flip: true }));
   }
-  b.join(egg(7, 5, at([0, 0, 0.012]), [0.03 * k, 0.034 * k, 0.03 * k], (p, n) => [mix3(R, L, soft(0, 0.8, n[1])), 1], { made: 'cloth' }));
+  b.fine = false;
+}
+// The satin loops pinch into a knot, with two short notched ribbon ends.
+function bow(b, [x, y, z], color, k = 1) {
+  const R = lin(color), D = mix3(R, lin(0x410720), 0.73), L = lin(0xff90a5);
+  const at = (a, h, d) => [x + k * (0.97 * a + h * 0.24), y + k * (0.97 * h - 0.24 * a), z + k * (d + 0.23 * a)];
+  for (const s of [-1, 1]) {
+    b.join(skin(8, [0, 0.21, 0.61, 0.87, 1], (u, v) => {
+      const a = u * TAU, w = (v === 1 ? 0 : 0.023 + 0.052 * sin(PI * v * 0.66));
+      const tuck = 1 - 0.5 * cos(a * 3) * (1 - v);
+      return at(s * (0.006 + 0.129 * v), w * sin(a) + 0.024 * v, w * 0.5 * cos(a) * tuck);
+    }, (p, n, u, v) => {
+      const fold = sin(3 * u * TAU) ** 2;
+      const c = mix3(D, R, soft(0, 0.66, v + 0.25 * fold));
+      return [mix3(c, L, 0.46 * soft(0.23, 0.84, n[1]) * v), mix(0.58, 1, soft(0, 0.5, v))];
+    }, { made: 'cloth' }));
+    for (const side of [-1, 1]) b.join(skin(2, 2, (u, v) => {
+      const notch = v === 1 && u === 0.5 ? 0.028 : 0;
+      return at(s * (0.061 * v + 0.007) + (u - 0.5) * (0.039 + v * 0.04),
+        -v * 0.12 + notch, 0.025 * sin(v * PI) - 0.01 + 0.008 * sin(u * PI));
+    }, (p, n, u, v) => [mix3(D, R, v * 0.78 + 0.18 * sin(u * PI)), 1],
+    { made: 'cloth', closed: false, flip: side < 0 }));
+  }
+  b.join(egg(8, 4, at(0, 0, 0.012), [0.034 * k, 0.039 * k, 0.031 * k],
+    (p, n) => [mix3(R, L, soft(0, 0.9, n[1]) * 0.46), 1], { made: 'cloth' }));
+  b.join(egg(5, 3, at(0, 0, 0.039), [0.017, 0.019, 0.012], plain(GOLD), { made: 'gold' }));
 }
 // A polished dome, a studded leather band, a gold strip over the top and a badge in front.
 function helmet(b, { shell, band, gem, badge = 'gem', plume = null, cups = null, crowd, wide = 0.385 }) {
@@ -504,7 +570,7 @@ function bella() {
     { root: FUR, tip: 0x796899, shine: 0.58 });
   for (const s of [-1, 1]) { ear(h, s, { x: 0.232, y: 0.43, wide: 0.118, tall: 0.27, tilt: 0.34, inner: 0xd9708f, fur: FUR, tip: 0x5b507a, rows: 5 }); eye(h, s, { iris: 0xffa51f, r: 0.112, gap: 0.158 }); brow(h, s, 0x6f6292, { y: 0.394, x: 0.093, long: 0.14, rise: -0.07 }); h.join(lock([s * 0.17, 0.47, 0.06], [s * 0.5, 1, 0.1], [0, 0, 1], 0.09, 0.07, { ...f, steps: 2 })); }
   muzzle(h, { fur: 0x807090 }); crown(h, 0.535, 0xe3173d, { r: 0.205, tall: 0.18 });
-  bow(h, [-0.275, 0.53, 0.09], 0xf01f49, 1.05);
+  bow(h, [-0.286, 0.544, 0.126], 0xf01f49, 1.05);
   plaster(h);
   for (const [k, s] of [['armL', 1], ['armR', -1]]) limb(p[k], { fur: FUR, paw: GREY, s }); for (const k of ['legL', 'legR']) leg(p[k], { fur: FUR, paw: GREY });
   tail(p.tail, { path: [[-0.02, -0.03, -0.02], [-0.204, -0.04, -0.185], [-0.387, 0.055, -0.209],
