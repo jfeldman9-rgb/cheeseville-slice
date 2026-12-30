@@ -34,7 +34,7 @@ export class Shadows {
       Object.assign(s.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 90 }); s.camera.updateProjectionMatrix();
     }
     this.sizes = sizes; this.pools = []; this.spare = []; this.reach = REACH_NEAR; this.was = new T.Vector3(1e3, 0, 0); this.sign = ''; this.age = 9; this.late = false; this.n = 0; this.movers = []; this.at = [new T.Vector3(), new T.Vector3(), new T.Vector3(), new T.Vector3()];
-    this.blobs(scene); this.stage = Stage.of(scene); this.stage.falls = this.falls.bind(this);          // actors.js asks
+    this.blobs(scene); this.stage = Stage.of(scene); this.stage.falls = this.falls.bind(this); this.stage.dot = 2 * REACH_NEAR / sizes.figures;          // actors.js asks for both. dot: metres to a dot of the fighters' map
   }
   // Whether the shadow of whoever is in this ball can be in the picture. It lies somewhere between him and where the moon throws it on the street, and only the fighters' map holds it, so
   // a cat round the corner need not be drawn into that. NEXT, in metres: on a low step the map is used for one more picture, and the camera has moved on by then.

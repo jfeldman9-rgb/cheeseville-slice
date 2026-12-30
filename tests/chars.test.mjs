@@ -104,3 +104,22 @@ test('a cat says where his eyes are, and nobody with stars round his head does',
   const [x, y, z, sx, , , fx, fz] = cats.eyes; assert.ok(Math.abs(x - 2) < 0.12 && y > 0.8 && y < 1.5 && z > -5 + 0.25 && z < -5 + 0.75, `${[x, y, z]}`); assert.ok(Math.abs(sx - 0.18) < 0.02, 'as far apart as he is big'); assert.ok(fz > 0.95 && Math.abs(fx) < 0.2, 'he looks along his way'); assert.ok(cats.eyes[14] > 0.9, 'and so does the next'); cats.begin(); assert.equal(cats.awake, 0);
   assert.equal(new Troupe(new T.Scene(), 'bella').eyes, null, 'heroes keep theirs to themselves');
 });
+
+test('on a small map everybody throws a plainer shadow, and its outline stays', async () => {
+  const { Stage, PIECE } = await import('../src/batch.js'), R = 110, DOT = 24 / 1024, all = PIECE * 3;
+  const cast = (name, dot) => { const scene = new T.Scene(), stage = Stage.of(scene); stage.dot = dot; const who = new Troupe(scene, name); return { stage, who, map: who.stage.shadows.moving, n: who.shadow.corners }; };
+  // What the map holds of him, dot by dot: the far side of everything.
+  const held = ({ stage, who, map, n }, yaw) => {
+    who.begin(); who.push({ x: 0, z: 0, yaw }, poseOf('idle', 0)); who.end(); const out = new Uint8Array(R * R), d = map.data, m = stage.data, at = Array.from({ length: n }, (_, c) => {
+      const o = ((who.shadow.first + Math.floor(c / all)) * map.step + 1) * 4 + c % all * 4, j = (who.first + d[o + 3]) * 16, [x, y, z] = [0, 1, 2].map(r => m[j + r * 4] * d[o] + m[j + r * 4 + 1] * d[o + 1] + m[j + r * 4 + 2] * d[o + 2] + m[j + r * 4 + 3]); return [x / DOT + R / 2, (y * 0.6 - z * 0.8) / DOT + R / 3]; });
+    for (let i = 0; i < n; i += 3) {
+      const [a, b, c] = at.slice(i, i + 3), D = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); if (D > -1e-9) continue;
+      for (let y = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]))); y < Math.min(R, Math.max(a[1], b[1], c[1]) + 1); y++) for (let x = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]))); x < Math.min(R, Math.max(a[0], b[0], c[0]) + 1); x++) {
+        const X = x + 0.5 - a[0], Y = y + 0.5 - a[1], u = (X * (c[1] - a[1]) - Y * (c[0] - a[0])) / D, w = ((b[0] - a[0]) * Y - (b[1] - a[1]) * X) / D; if (u >= 0 && w >= 0 && u + w <= 1) out[y * R + x] = 1; }
+    } return out;
+  };
+  for (const name of Object.keys(FACTORIES)) {
+    const full = cast(name), plain = cast(name, DOT); assert.equal(cast(name, DOT / 2).n, full.n, `${name}: a fine map holds all of him`); assert.ok(plain.n < full.n * 0.8, `${name}: ${plain.n / 3} triangles of ${full.n / 3}`);
+    let area = 0, off = 0; for (let i = 0; i < 6; i++) { const a = held(full, i * 1.05), b = held(plain, i * 1.05); for (let k = 0; k < a.length; k++) { area += a[k]; off += a[k] !== b[k]; } } assert.ok(area > 6 * 600, `${name}: ${area}`); assert.ok(off < area * 0.06, `${name}: ${(off / area * 100).toFixed(1)}% of his shadow is off`);
+  }
+});
