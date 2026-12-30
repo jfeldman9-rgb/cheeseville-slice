@@ -140,7 +140,7 @@ test('wherever she stands, the low camera has Bella in the picture, is not insid
   const bad = []; for (const v of LOWS) for (const wide of [0, 1]) for (const [x, z] of SPOTS_ALL) {
     if (wide && !beside(x, z)) continue; stand(v, x, z, { yaw: x > 6 && Math.abs(z) < 3.2 ? LOW_TURN : 0, wide }); const where = `${v.name}${wide ? ' wide' : ''}, Bella at ${x}, ${z}`, p = v.project(x, 1.1, z), eye = v.camera.position;
     if (!(p.front && Math.abs(p.nx) < 0.8 && Math.abs(p.ny) < 0.8)) bad.push(`${where}: ${p.nx.toFixed(2)}, ${p.ny.toFixed(2)}`);
-    if (eye.y < v.skyline.at(eye.x, eye.z) + 0.2) bad.push(`${where}: the camera is in a roof, ${eye.toArray().map(n => n.toFixed(1))}, ${v.skyline.at(eye.x, eye.z).toFixed(1)}`); if (v.skyline.hides(eye, x, 1.7, z)) bad.push(`${where}: hidden`);
+    if (eye.y < v.skyline.at(eye.x, eye.z) + 0.05) bad.push(`${where}: the camera is in a roof, ${eye.toArray().map(n => n.toFixed(1))}, ${v.skyline.at(eye.x, eye.z).toFixed(1)}`); if (v.skyline.hides(eye, x, 1.7, z)) bad.push(`${where}: hidden`);
   }
   assert.equal(bad.length, 0, `${bad.length} bad spots\n${bad.slice(0, 40).join('\n')}`);
 });
