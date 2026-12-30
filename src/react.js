@@ -44,7 +44,7 @@ export const REACT = {
     },
     sound: 'strike', cam: (c, e) => { if (!e.n) return c.kick(e.dx, e.dz, 0.02); c.kick(e.dx, e.dz, e.big ? 0.5 : e.third ? 0.42 : 0.15 + 0.04 * e.combo); },
   },
-  bark: { fx: (f, e) => { f.mark('bark', e.x, e.z, 7.2, 0xfff0b8, 0.5, { angle: e.face, a: 1, y: 0.5 }); f.burst({ ...e, x: e.x + e.dx, z: e.z + e.dz }, 'puff', 6, 0xf0e2ff, { v: 6, up: 0.9, y: 0.9, size: 0.45, spread: 0.6, life: 0.5 }); }, sound: 'bark', cam: (c, e) => c.kick(-e.dx, -e.dz, 0.24) },
+  bark: { fx: (f, e) => { f.mark('bark', e.x, e.z, 7.2, 0xfff0b8, 0.55, { angle: e.face, a: 1, y: 0.5 }); f.boom(e.x, e.z, e.dx, e.dz); }, sound: 'bark', cam: (c, e) => { c.kick(-e.dx, -e.dz, 0.4); c.glance(-0.22); c.rumble(0.07, 0.28, e); } },
   roll: { fx: (f, e) => { f.burst({ x: e.x, z: e.z, dx: -e.dx, dz: -e.dz }, 'puff', 7, DUST, { v: 3, up: 1.2, y: 0.2, size: 0.5, spread: 0.7 }); f.burst(e, 'crumb', 5, CHEDDAR, { v: 3, up: 4, y: 0.4, size: 0.12 }); }, sound: 'roll', cam: (c, e) => c.kick(e.dx, e.dz, 0.22) },
   bowl: { fx: (f, e) => { f.burst(e, 'puff', 6, DUST, { v: 3, up: 1.2, y: 0.2, size: 0.5, spread: Math.PI, life: 0.5 }); f.burst(e, 'crumb', 7, CHEDDAR, { v: 4, up: 4, y: 0.5, size: 0.12 }); }, sound: 'bowl', cam: c => c.kick(0, 1, 0.08) },
   bounce: { fx: (f, e) => { f.burst({ x: e.x, z: e.z, dx: e.dx, dz: e.dz }, 'crumb', 7, CHEDDAR, { v: 4, up: 4, y: 0.4, size: 0.13, spread: 1.2 }); if (e.by === 'gun') f.splat(e.x, e.z, 0.7 * some(0.7), { dx: e.dx, dz: e.dz, fling: 0.5 }); }, sound: 'bounce', cam: (c, e) => c.kick(e.dx, e.dz, 0.14, e) },
@@ -68,7 +68,7 @@ export const REACT = {
   // ---------- traps ----------
   creak: { fx: (f, e) => { f.mark('ring', e.x, e.z, 2.2, WHITE, 0.38, { a: 0.55 }); f.burst(e, 'drop', 3, MOZZ, { v: 1.2, up: 2.4, y: 0.2, size: 0.08 }); }, sound: 'creak', cam: nod(0.03) },
   net: {
-    fx: (f, e) => { f.net(e.x, e.z); f.bagged(e.ids); f.splat(e.x, e.z, 2.1, { mozz: 1 }); f.splat(e.x + some(1) - 1, e.z + some(1) - 1, 1.1, { mozz: 1 }); f.mark('ring', e.x, e.z, 3.6, 0xfff0c0, 0.4); f.burst({ x: e.x, z: e.z }, 'drop', 16, MOZZ, { v: 5, up: 6, y: 0.4, size: 0.15, life: 0.8 }); f.flash(e.x, e.z, 5, 0.8, 0.3); if (e.n >= 4) f.lens(1); },
+    fx: (f, e) => { f.net(e.x, e.z); f.bagged(e.ids); f.splat(e.x, e.z, 2.1, { mozz: 1, web: true }); f.splat(e.x + some(1) - 1, e.z + some(1) - 1, 1, { mozz: 1 }); f.mark('ring', e.x, e.z, 3.6, 0xfff0c0, 0.4); f.burst({ x: e.x, z: e.z }, 'drop', 16, MOZZ, { v: 5, up: 6, y: 0.4, size: 0.15, life: 0.8 }); f.flash(e.x, e.z, 5, 0.8, 0.3); if (e.n >= 4) f.lens(1); },
     sound: 'net', cam: (c, e) => { c.dip(0.12 + 0.03 * e.n, e); c.glance(0.35, e); },
   },
   rearm: { fx: (f, e) => { f.mark('ring', e.x, e.z, 2.4, 0xffe17a, 0.6); f.ringOf(e.x, e.z, 1.7, 'spark', 8, GOLD, { v: 0.3, up: 2, size: 0.2, life: 0.6 }); }, sound: 'rearm', cam: nod(0.03) },
@@ -84,13 +84,13 @@ export const REACT = {
   },
 
   // ---------- the turning town ----------
-  now: { fx: f => { f.ringOf(0, 0, 6.4, 'puff', 18, DUST, { v: 0.8, up: 1.2, size: 0.5 }); f.mark('dust', 0, 0, 6.6, DUST, 0.5, { a: 0.6 }); }, sound: 'now', cam: c => c.glance(0.25) },
-  knock: { fx: (f, e) => { f.mark('ring', e.x, e.z, 2 + e.n, GOLD, 0.4); f.burst(e, 'spark', 7, 0xffe08a, { v: 2.6, up: 4, y: 0.4, size: 0.26, life: 0.4 }); f.flash(e.x, e.z, 5 + e.n * 2, 1, 0.3); f.ringOf(0, 0, 6.3, 'puff', 8, DUST, { v: 0.4, up: 1.6, size: 0.35 }); }, sound: 'knock', cam: c => c.dip(0.2) },
-  turn: { fx: f => { f.ringOf(0, 0, 6.35, 'puff', 20, DUST, { v: 0.6, up: 2.2, size: 0.55, life: 0.9 }); f.flash(0, 0, 8, 0.6, 1.4); }, sound: 'turn', cam: c => c.rumble(0.1, 1.5) },
-  clunk: { fx: (f, e) => { for (const a of [1, 3, 5, 7]) { const x = Math.cos(a * Math.PI / 4) * 6.4, z = Math.sin(a * Math.PI / 4) * 6.4; f.burst({ x, z }, 'spark', 5, 0xffd36a, { v: 3, up: 4, y: 0.2, size: 0.28, life: 0.4 }); } f.ringOf(0, 0, 6.4, 'puff', 14, DUST, { v: 1.6, up: 1.4, size: 0.5 }); f.flash(0, 0, 8, 0.5, 0.25); }, sound: 'clunk', cam: (c, e) => { c.dip(0.16 + 0.07 * e.n); c.rumble(0.16, 0.18); } },
-  turned: { fx: f => { f.mark('ring', 0, 0, 8.4, GOLD, 0.6); f.ringOf(0, 0, 6.5, 'puff', 16, DUST, { v: 2.4, up: 1, size: 0.6 }); }, sound: 'turned', cam: c => c.dip(0.34) },
+  now: { fx: f => { f.forge(0.3, 1.2, 0.25); f.mark('dust', 0, 0, 7.4, DUST, 0.7, { a: 0.7 }); }, sound: 'now', cam: c => { c.glance(0.3); c.rumble(0.035, 1); } },
+  knock: { fx: (f, e) => { f.forge(0.42 + 0.26 * e.n, 1.2, 0.4 + 0.25 * e.n); f.wave(0.35 + 0.2 * e.n, 9); f.mark('ring', e.x, e.z, 2 + e.n, GOLD, 0.4); f.burst(e, 'spark', 7, 0xffe08a, { v: 2.6, up: 4, y: 0.4, size: 0.26, life: 0.4 }); f.flash(e.x, e.z, 5 + e.n * 2, 1, 0.3); }, sound: 'knock', cam: (c, e) => { c.dip(0.26 + 0.08 * e.n); c.rumble(0.09 + 0.05 * e.n, 0.4); } },
+  turn: { fx: f => { f.forge(1, 1.7, 0.5); f.flash(0, 0, 8, 0.6, 1.4); f.mark('dust', 0, 0, 8.4, DUST, 0.7, { a: 0.8 }); }, sound: 'turn', cam: c => { c.rumble(0.15, 1.6); c.glance(-0.25); } },
+  clunk: { fx: (f, e) => { f.forge(e.n < 3 ? 1 : 0, 0.8, 0.55 + 0.1 * e.n); f.wave(0.5 + 0.12 * e.n, 11); f.flash(0, 0, 8, 0.5, 0.25); }, sound: 'clunk', cam: (c, e) => { c.dip(0.26 + 0.09 * e.n); c.rumble(0.2 + 0.04 * e.n, 0.26); } },
+  turned: { fx: f => { f.forge(0, 0, 1.15); f.wave(1.35, 15); f.mark('ring', 0, 0, 10.5, GOLD, 0.7); f.mark('dust', 0, 0, 11, DUST, 0.9, { a: 0.9 }); }, sound: 'turned', cam: c => { c.dip(0.5); c.glance(-0.4); c.rumble(0.26, 0.5); } },
   snap: { fx: f => f.mark('ring', 0, 0, 10, 0xfff0c0, 0.5, { a: 0.5 }), sound: 'snap', cam: c => c.glance(0.2) },
-  rewind: { fx: f => f.ringOf(0, 0, 6.35, 'puff', 12, DUST, { v: 0.5, up: 1.4, size: 0.42 }), sound: 'rewind', cam: c => c.rumble(0.05, 1) },
+  rewind: { fx: f => { f.forge(0.35, 1.3, 0.2); f.ringOf(0, 0, 6.6, 'dust', 14, DUST, { v: 0.8, up: 1, size: 0.55, life: 1.1 }); }, sound: 'rewind', cam: c => c.rumble(0.07, 1) },
 
   // ---------- light ----------
   snuff: { fx: (f, e) => f.burst(e, 'puff', 4, SMOKE, { v: 0.4, up: 2, y: 2.7, size: 0.32, life: 1.2 }), sound: 'snuff', cam: nod(0.015) },

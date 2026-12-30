@@ -2,11 +2,12 @@
 import * as T from 'three';
 import { Builder, G, GOLD, BRASS, ROOF2, GAP } from './geom.js';
 import { street } from './paint.js';
+import { SHOW } from './mat-street.js';
 import { Fixed } from './batch.js';
 import { things } from './props.js';
 import { ARC_HALF, ARC_R } from './config.js';
 
-const { PI, sin, cos, hypot, min, max } = Math, COG_AT = 7.62, PITS = [1, 3, 5, 7].map(k => k * PI / 4), M = new T.Matrix4(), RIM = 0.045;
+const { PI, sin, cos, hypot, min, max } = Math, COG_AT = 7.62, PITS = [1, 3, 5, 7].map(k => k * PI / 4), M = new T.Matrix4(), RIM = 0.045, HOT = new T.Color(), BIG = new T.Vector3();
 const dice = (a, b = 0) => { const v = sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); }, rgb = hex => new T.Color(hex).toArray(), polar = (r, a) => [r * sin(a), r * cos(a)];
 // The same three stones as in mat-street.js: slate, violet grey and worn pale. t runs from 0 to 1.
 const quarry = t => [[0.07, 0.165, 0.325], [0.054, 0.116, 0.243], [0.108, 0.214, 0.335]].map(([a, b, c]) => { const m = a + (b - a) * min(1, t * 2); return m + (c - m) * max(0, t * 2 - 1); });
@@ -81,11 +82,14 @@ export class Court {
     c.of('worn'); block(c, rgb(0x9a5f14), round(0, 0, 0.33, 15), 0.04, 0.05, 0.155); c.of('gilt'); block(c, rgb(GOLD), round(0, 0, 0.19, 10), 0.04, 0.15, 0.21); c.of('polished'); for (let i = 0; i < 5; i++) { const [x, z] = polar(0.83, (i + 0.5) * 2 * PI / 5); block(c, rgb(GOLD), round(x, z, 0.05, 6), 0.018, 0.13, 0.156, { low: 0.4 }); }
     this.paint = things(stage); this.cog = this.paint.shape([{ geo: c.build() }]); this.cogs = stage.room(PITS.length); this.stage = stage; stage.players.push(this); this.turn(0);
   }
-  turn(angle) {
-    if (this.angle === angle) return; this.angle = angle; this.group.rotation.y = angle;
-    PITS.forEach((p, i) => this.stage.move(this.cogs + i, M.makeRotationY(-angle * 36 / 13 + p + i * 0.24).setPosition(cos(p) * COG_AT, 0, sin(p) * COG_AT)));
+  turn(angle) { if (this.angle === angle) return; this.angle = angle; this.group.rotation.y = angle; this.place(); }
+  // While the town turns, the court lifts a hand's breadth off its bed and trembles, and its four cogs climb out of their pits, red hot. Then everything drops back into its lock.
+  place() {
+    const [heat, grind] = SHOW.sForge.value, up = heat * heat * (3 - 2 * min(1, heat)), quake = grind * 0.006; this.hot = heat; this.group.position.y = 0.035 * min(1, up) + quake * sin(this.angle * 190);
+    HOT.setRGB(1 + 0.4 * up, 1 + 0.08 * up, 1 - 0.3 * min(1, up)); PITS.forEach((p, i) => this.stage.move(this.cogs + i, M.makeRotationY(-this.angle * 36 / 13 + p + i * 0.24).scale(BIG.setScalar(1 + 0.1 * min(1.2, up))).setPosition(cos(p) * COG_AT, 0.17 * min(1.2, up) + 2 * quake * sin(this.angle * 170 + i * 2), sin(p) * COG_AT), HOT));
   }
   draw(stage) {
+    if (SHOW.sForge.value[0] !== this.hot) { this.place(); this.group.updateMatrixWorld(); }
     stage.move(this.joint, this.group.matrixWorld); stage.shadows.moving.put(this.dark, this.joint);
     for (let i = 0; i < PITS.length; i++) if (stage.sees(cos(PITS[i]) * COG_AT, 0, sin(PITS[i]) * COG_AT, 1.4)) this.paint.put(this.cog, this.cogs + i);
   }

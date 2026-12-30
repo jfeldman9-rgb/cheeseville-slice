@@ -5,11 +5,12 @@
 // so it reads on pale stone and on dark. All marks go out in one draw.
 import * as T from 'three';
 import { LIGHT } from './paint.js';
+import { SHOW, GAP_R } from './mat-street.js';
 import { COURT_R, NET_REARM } from './config.js';
 import { BARK_HALF } from './sim.js';
 import { TEAM, Pool, QUAY } from './sprites.js';
 
-const { sin, cos, min, max, PI, hypot, atan2, random, ceil } = Math;
+const { sin, cos, min, max, abs, exp, sign, PI, hypot, atan2, random, ceil } = Math;
 export const MARKS = 46, MAP_W = 1024, MAP_H = 1365;
 const KEPT = 14;                     // the last places are for marks that stay: Bella's ring, the bark's target and one for every trap
 const quad = new T.PlaneGeometry(2, 2), C = new T.Color();
@@ -21,8 +22,9 @@ function pool(n, base, fours) { const g = new T.InstancedBufferGeometry(); g.ind
 // ring: spreads. warn: a blow is coming, it lands when the fill reaches the edge. bark: the cone it covers. hold: round Bella. dust: torn ring of dust.
 // target: brackets round whoever the bark picked. trap: how near a cat must come; it grows back while the trap does, and closes in when it goes off.
 // crack: the street splits under a heavy blow, glows, and cools. (arc is a swipe through the air, which trails.js draws.)
-export const MARK = { ring: 0, warn: 1, bark: 2, arc: 3, hold: 4, dust: 5, target: 6, trap: 7, crack: 8 };
-const BANDS = 20;                    // the shader draws the shapes pixel by pixel, so few slices are still perfectly round
+// Two stand up from the street. rise: a curtain of light out of the gap round the court, in shafts that turn with it. hoop: a ring of pressed air that flies ahead of a bark.
+export const MARK = { ring: 0, warn: 1, bark: 2, arc: 3, hold: 4, dust: 5, target: 6, trap: 7, crack: 8, rise: 9, hoop: 10 };
+const BANDS = 32;                    // the shader draws the shapes pixel by pixel, so few slices are still perfectly round
 // A flat band, not a square: nothing is drawn in the empty middle of a ring. position.x goes round, position.y is 0 inside and 1 outside.
 function band() { const p = [], ix = []; for (let i = 0; i <= BANDS; i++) p.push(i / BANDS, 0, 0, i / BANDS, 1, 0); for (let i = 0; i < BANDS; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); return new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(p, 3)).setIndex(ix); }
 const MARK_V = `
@@ -30,6 +32,15 @@ attribute vec4 a0, a1, a2, a3; uniform float uTime; varying vec3 vP; varying vec
 void main() {
   float f = (uTime - a0.w) / a1.w, kind = a3.x; vK = vec4(kind, f, a3.z, a3.w); vC = a2; if (f < 0. || f >= 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
   float e = 1. - pow(1. - f, 3.), lo = 0., hi = 1.09, th = position.x * 6.2831853; if (kind < .5) { lo = max(0., .15 + .82 * e - .4); hi = .2 + .84 * e; } else if (kind > 1.5 && kind < 2.5) { th = (position.x * 2. - 1.) * ${(BARK_HALF + 0.03).toFixed(3)}; hi = min(1.04, .1 + .98 * e); } else if (kind > 3.5 && kind < 4.5) lo = .74; else if (kind > 4.5 && kind < 5.5) lo = .4; else if (kind > 5.5 && kind < 6.5) lo = .62; else if (kind > 6.5 && kind < 7.5) lo = a3.w > 0. ? 0. : .82;
+  if (kind > 8.5) {
+    vec3 at; if (kind < 9.5) {                                    // a1: radius, height, how far it leans out. A sheet of light looks thicker where you see along it
+      vec3 out_ = vec3(sin(th), 0., cos(th)); at = a0.xyz + out_ * a1.x * (1. + a1.z * position.y) + vec3(0., a1.y * position.y, 0.); vP = vec3(th, position.y, min(2.3, .62 / max(.16, abs(dot(out_, normalize(cameraPosition - at))))));
+    } else {                                                      // a1: how far it flies, how wide it gets, how thick. A round tube of air, always turned to face you
+      float go = 1. - pow(1. - f, 2.1), R = a1.y * (.14 + .86 * go); vec3 fwd = vec3(sin(a3.y), 0., cos(a3.y)), right = vec3(fwd.z, 0., -fwd.x), up = vec3(0., 1., 0.); at = a0.xyz + fwd * (a1.x * (.1 + .9 * go) - R * .3 * (cos(th) * .5 + .5)) + (right * sin(th) + up * cos(th)) * R;
+      at += normalize(cross(right * cos(th) - up * sin(th), cameraPosition - at)) * (position.y * 2. - 1.) * a1.z * (.45 + .75 * go); vP = vec3(th, position.y * 2. - 1., 1.);
+    }
+    gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.); return;
+  }
   vec2 q = vec2(sin(th), cos(th)) * mix(lo, hi, position.y); vP.xy = q; q *= a1.x; float s = sin(a3.y), c = cos(a3.y); vP.z = ${QUAY} - (a0.z - s * q.x + c * q.y);
   gl_Position = projectionMatrix * viewMatrix * vec4(a0.x + c * q.x + s * q.y, a0.y, a0.z - s * q.x + c * q.y, 1.);
 }`;
@@ -57,6 +68,12 @@ void main() {
     float R = .5 + .47 * e, rag = texture2D(tGrain, vec2(turn * 4., r * .6 - f * .4)).r, soft = max(0., 1. - abs(r - R) / (.3 - .1 * f)); lay(c * .85, soft * smoothstep(.3 + f * .4, .6 + f * .3, rag + soft * .3) * (1. - f) * .75 * vC.a);
   } else if (kind < 6.5) {
     float q = abs(fract(turn * 4. + uTime * .16) - .5), on = smoothstep(.2, .2 + px * 2., q), tip = max(0., 1. - abs(r - .76) / .12) * .055 / max(r, .1); lay(ink, bar(r, .93, .085, px) * on * .75); lay(c * 1.3, bar(r, .93, .05, px) * on); lay(c * 1.3, (1. - smoothstep(tip - px, tip, q * 1.57)) * step(.64, r) * step(r, .88)); o *= vC.a;
+  } else if (kind > 9.5) {                                      // air pressed so hard that it shows: a pale skin, wisps inside, a bright line where it bends the light
+    float x = vP.y, wisp = texture2D(tGrain, vec2(vP.x * .4775, x * .14 + f * .45 + vK.z)).r, fine = texture2D(tGrain, vec2(vP.x * .955, x * .22 - f * .7 + vK.z)).b, skin = 1. - x * x, line = pow(max(0., 1. - abs(abs(x) - .7) / .26), 2.), gone = smoothstep(1., .35, f) * smoothstep(0., .07, f);
+    float k = (skin * (.12 + .62 * smoothstep(.4, .68, wisp)) + line * (.3 + .9 * smoothstep(.3, .7, fine))) * gone * smoothstep(1. - f * .2, .35 - f * .3, 1. - wisp - .1) * vC.a; vec3 hot = mix(c, vec3(.86, 1., 1.), .25 + .6 * line) * (1. + 2.4 * exp(-f * 7.)); o = vec4(hot * k, k * .42);
+  } else if (kind > 8.5) {                                      // p: how hot, q: how far the court has turned
+    float up = vP.y, at = vP.x * .15915494 - vK.w, shaft = smoothstep(.38, .64, texture2D(tGrain, vec2(at * 5., .37)).r), motes = texture2D(tGrain, vec2(at * 11., up * .42 - uTime * .21)).r, teeth = .5 + .5 * sin(at * 226.195), foot = exp(-up * 11.);
+    float k = vK.z * vC.a * vP.z * .55 * (pow(1. - up, 2.2) * (.1 + .95 * shaft) * (.45 + 1.1 * motes) + foot * (.7 + .8 * teeth)); o = vec4(mix(vec3(1., .33, .045), vec3(1., .68, .26), min(1., foot + shaft * .35 * (1. - up))) * k, k * .1);
   } else if (kind > 7.5) {                                      // nine cracks that shoot out: a molten heart, a deep red edge and a dark rim, then only the dark is left
     float open_ = smoothstep(0., .08, f), warp = (texture2D(tGrain, vP.xy * .55 + vK.z * 7.).r - .5) * .7 + (texture2D(tGrain, vP.xy * 1.9 - vK.z * 3.).r - .5) * .5 * min(1., .3 / max(r, .05)), a = turn * 9. + warp * smoothstep(.05, .4, r) + 9., id = mod(floor(a), 9.), h = fract(sin(id * 12.9 + vK.z * 61.) * 437.58), len = (.5 + .47 * h) * open_;
     float d = abs(fract(a) - .5 - (h - .5) * .4) * .698 * r, wide = .085 * pow(max(0., 1. - r / max(len, .01)), .8) * (.55 + .45 * h) + .004, in_ = step(r, len), heat = exp(-f * 2.6) * (1. - .45 * min(1., r / max(len, .01))), old = 1. - smoothstep(.6, 1., f), q = d / wide, soft = px / wide;
@@ -86,16 +103,22 @@ const STAMP_F = `
 varying vec2 vP; varying vec4 vA; varying vec2 vW;
 void main() {
   float rr = length(vW); if (vA.w > .5 ? rr > ${COURT_R.toFixed(2)} : vA.w < .4 && rr < ${COURT_R.toFixed(2)}) discard;
-  float s = vA.x, throw_ = vA.z; vec2 p = vP; p.y -= throw_ * .12; float a = atan(p.x, p.y), r = length(p * vec2(1. + throw_ * .22, 1. - throw_ * .18));
-  float R = .56 + .11 * sin(a * 3. + s) + .08 * sin(a * 5. + s * 2.3) + .05 * sin(a * 9. + s * 3.7), h = 1. - smoothstep(R * .42, R * 1.3, r);
-  for (int i = 0; i < 5; i++) { float f = float(i), an = (fract(sin(s * 7.1 + f * 3.3) * 43.7) - .5) * mix(6.2, 1.5, throw_), d = .82 + .55 * fract(sin(s * 3.7 + f * 5.1) * 91.3), q = .07 + .1 * fract(sin(s + f * 9.7) * 17.9);
-    vec2 c = vec2(sin(an), cos(an)) * d; h = max(h, .95 * (1. - smoothstep(q * .5, q * 1.5, length((p - c) * vec2(1., 1. - .3 * throw_))))); }
+  float s = vA.x, throw_ = min(vA.z, 1.), h; vec2 p = vP;
+  if (vA.z > 1.5) {                                             // a net, as it fell: a puddle, nine slack strings with a drop at the end of each, and two torn rings between them
+    float r = length(p), a = atan(p.x, p.y) + .2 * sin(r * 4.4 + s) * r, q = (a * .15915494 + 1.) * 9., id = mod(floor(q), 9.), n = fract(sin(id * 12.9 + s) * 437.58), d = abs(fract(q) - .5 - (n - .5) * .44) * .698 * r, len = .82 + .62 * n, wide = (.06 + .03 * n) * (1. - .4 * r / len);
+    h = 1. - smoothstep(.12, .46, r + .05 * sin(a * 5. + s)); h = max(h, (1. - smoothstep(wide * .3, wide * 1.75, d)) * (1. - smoothstep(len - .04, len + .04, r))); h = max(h, 1. - smoothstep(.05, .19, length(vec2(d, r - len))));
+    for (int i = 0; i < 2; i++) { float f = float(i), R = .56 + .44 * f + .07 * sin(a * 3. + s * (1.3 + f)) + .04 * sin(a * 7. + s); h = max(h, (1. - smoothstep(.022, .1, abs(r - R))) * smoothstep(.12, .2, abs(fract(a * .4775 + s + f * .37) - .5))); }
+  } else {                                                      // a fat puddle. Strings of it shoot out, pull thin and end in drops, mostly the way it was thrown
+    p.y -= throw_ * .1; float a = atan(p.x, p.y), r = length(p * vec2(1. + throw_ * .2, 1. - throw_ * .16)), R = .46 + .07 * sin(a * 3. + s) + .045 * sin(a * 5. + s * 2.3) + .03 * sin(a * 8. + s * 3.7); h = 1. - smoothstep(R * .42, R * 1.3, r);
+    for (int i = 0; i < 9; i++) { float f = float(i), u = fract(sin(s * 7.1 + f * 3.3) * 43.7), w = fract(sin(s * 3.7 + f * 5.1) * 91.3), an = mix((f + u * .85) * .698, (u - .5) * 2.3, throw_ * step(3., f)), len = mix(.6, 1.36, w * w) * (1. + .12 * throw_), fat = .055 + .075 * fract(sin(s + f * 9.7) * 17.9); vec2 d = vec2(sin(an), cos(an)); float t = clamp(dot(p, d) / len, 0., 1.), neck = mix(.17, .028, smoothstep(.1, .72, t));
+      float arm = (1. - smoothstep(neck * .5, neck * 1.7, length(p - d * len * t))) * step(w, .82), drop = 1. - smoothstep(fat * .5, fat * 1.65, length(p - d * len)); arm = max(arm * .9, drop); h = h + arm - h * arm; }
+  }
   h *= .8; gl_FragColor = vec4(h, h * vA.y, 0., 1.);
 }`;
 
 export class Effects {
   constructor(scene, renderer) {
-    this.scene = scene; this.renderer = renderer; this.time = 0; this.u = { value: 0 }; this.lights = []; this.calm = 1; this.sprites = this.trails = null;       // those two sign in themselves
+    this.scene = scene; this.renderer = renderer; this.time = 0; this.u = { value: 0 }; this.lights = []; this.flashes = []; this.calm = 1; this.sprites = this.trails = null;       // those two sign in themselves
     const uniforms = { uTime: this.u, uBox: LIGHT.uBox, tGrain: LIGHT.tGrain };
     // a0: x y z born   a1: radius, -, -, life   a2: colour, strength   a3: kind, angle, and for a trap how far it has grown back and how far it has closed
     this.marks = pool(MARKS, band(), 4); this.marks.n = MARKS - KEPT; this.kept = {}; this.places = new Map(); this.markUntil = 0;
@@ -105,6 +128,9 @@ export class Effects {
     this.stamps = pool(24, quad, 2); this.stampScene = new T.Scene(); this.stampCam = new T.Camera(); this.queue = [];
     const sm = new T.Mesh(this.stamps.geo, new T.ShaderMaterial({ vertexShader: STAMP_V, fragmentShader: STAMP_F, uniforms, depthTest: false, depthWrite: false, transparent: true, blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.OneFactor })); sm.frustumCulled = false; this.stampScene.add(sm);
     this.courtAngle = 0; this.splats = 0; this.fused = {}; this.wipe();
+    // The turning court: how hot its gap is and should be, a flare on top of that, how fast it goes round. rim: eight lights that stand in the gap, so that everyone near it is lit from there.
+    this.hot = { heat: 0, want: 0, until: 0, kick: 0, spin: 0, grind: 0 }; this.gold = { r: 0, k: 0, v: 0 }; this.front = { r: 0, k: 0, t: 9, x: 0, z: 0 };
+    this.rim = Array.from({ length: 8 }, (_, i) => ({ x: sin((i + 0.5) * PI / 4) * 6.7, z: cos((i + 0.5) * PI / 4) * 6.7, r: 3.3, k: 0 }));
   }
   // ---------- bits ----------
   // A handful thrown out in all directions, or mostly along (dx, dz). shape: crumb, drop, star, puff, spark or tuft, see KIND in sprites.js.
@@ -123,12 +149,13 @@ export class Effects {
     if (kind === 'warn') color = TEAM.foe; if (kind === 'bark') { color = TEAM.teal; r = 6.7; y = 0.16; }
     const i = this.marks.next(); this.lay(i, x, y, z, this.time, r, life, color, a, MARK[kind], angle, kind === 'crack' ? random() : 0, 0); this.markUntil = max(this.markUntil, this.time + life); return i;
   }
-  lay(i, x, y, z, born, r, life, color, a, kind, angle, p, q) { C.set(color); this.marks.put(i, x, y, z, born, r, 0, 0, life, C.r, C.g, C.b, a, kind, angle, p, q); }
+  // h and w: two more sizes, for the marks that stand up.
+  lay(i, x, y, z, born, r, life, color, a, kind, angle, p, q, h = 0, w = 0) { C.set(color); this.marks.put(i, x, y, z, born, r, h, w, life, C.r, C.g, C.b, a, kind, angle, p, q); }
   // Marks that stay as long as something is true. The last few places are theirs, so a busy fight never overwrites them.
-  keep(name, on, x, z, r, color, a = 0.7, kind = name === 'target' ? 'target' : 'hold', p = 0, q = 0) {
+  keep(name, on, x, z, r, color, a = 0.7, kind = name === 'target' ? 'target' : 'hold', p = 0, q = 0, h = 0, w = 0) {
     if (!on) { if (this.kept[name]) { this.marks.off(this.places.get(name)); this.kept[name] = false; } return; }
     let i = this.places.get(name); if (i === undefined) { if (this.places.size >= KEPT) return; this.places.set(name, i = MARKS - 1 - this.places.size); }
-    this.lay(i, x, 0.15, z, this.time - 1, r, 1e6, name === 'target' ? 0xff4d8a : color, a, MARK[kind], 0, p, q); this.kept[name] = true;
+    this.lay(i, x, h ? 0.03 : 0.15, z, this.time - 1, r, 1e6, name === 'target' ? 0xff4d8a : color, a, MARK[kind], 0, p, q, h, w); this.kept[name] = true;
   }
   // Every net and Swiss floor shows how near a cat must come. It dims once it has gone off and draws itself again as it grows back.
   traps(sim) {
@@ -142,9 +169,30 @@ export class Effects {
   }
   net(x, z) { this.trails?.net(x, z); }
 
+  // ---------- the great moments ----------
+  // The town turns. want: how hot the gap round the court gets, for how many seconds. kick: a flare on top, which dies away. A knock warms it, every clunk makes it flare.
+  forge(want, secs = 1, kick = 0) { const h = this.hot; h.want = want; h.until = this.time + secs; h.kick = max(h.kick, kick); }
+  // A wave of gold that runs out from the court through the joints of the street.
+  wave(k = 1, speed = 13) { this.gold.r = GAP_R; this.gold.k = k; this.gold.v = speed; }
+  // Bella barks: rings of pressed air fly out ahead of her, one inside the other, and their front lights the stones as it passes.
+  boom(x, z, dx, dz) {
+    const face = atan2(dx, dz); for (const [wait, far, wide, thick, a] of [[0, 6.5, 2.5, 0.52, 1], [0.05, 5.9, 2.05, 0.42, 0.8], [0.1, 5.1, 1.65, 0.34, 0.7], [0.16, 4.2, 1.25, 0.28, 0.6]]) this.lay(this.marks.next(), x + dx * 0.5, 1.05, z + dz * 0.5, this.time + wait, far, 0.5 + wait * 0.6, TEAM.teal, a, MARK.hoop, face, random(), 0, wide, thick);
+    this.markUntil = max(this.markUntil, this.time + 0.8); Object.assign(this.front, { x, z, t: 0 }); const to = SHOW.sBoomTo.value; to[0] = dx; to[1] = dz;
+  }
+  // Everything above from one frame to the next, and what mat-street.js needs to know of it.
+  glowing(dt) {
+    const h = this.hot, g = this.gold, b = this.front, calm = this.calm < 1 ? 0.6 : 1, by = this.courtAngle - (this.angleWas ?? this.courtAngle); this.angleWas = this.courtAngle;
+    if (dt > 0) { h.spin += ((abs(by) < 0.4 ? by / dt : 0) - h.spin) * min(1, dt * 16); h.grind = min(1, abs(h.spin) / 1.5); const to = max(h.until > this.time ? h.want : 0, h.grind * 0.75); h.heat += (to - h.heat) * min(1, dt * (to > h.heat ? 6 : 1.7)); h.kick *= exp(-dt * 3.4); if (h.heat < 0.004 && !to) h.heat = 0; if (h.kick < 0.004) h.kick = 0; }
+    const heat = this.heat = (h.heat + h.kick) * calm, on = heat > 0.02, [f, m] = [SHOW.sForge.value, SHOW.sBoom.value];
+    g.r += g.v * dt; g.k *= exp(-dt * 1.9); if (g.k < 0.01 || g.r > 34) g.k = 0; b.t += dt; const run = min(1, b.t / 0.5); b.r = 6.9 * (0.1 + 0.9 * (1 - (1 - run) ** 2.1)); b.k = run < 1 ? 1.25 * (1 - run) ** 0.8 : 0;
+    f[0] = on ? heat : 0; f[1] = h.grind; f[2] = g.r; f[3] = g.k * calm; m[0] = b.x; m[1] = b.z; m[2] = b.r; m[3] = b.k * calm;
+    this.keep('seam', on, 0, 0, GAP_R, TEAM.gold, 1, 'rise', heat, this.courtAngle / PI / 2, 1.5 + 1.1 * min(1.6, heat), 0.05); for (const l of this.rim) l.k = heat * 0.8;
+  }
+
   // ---------- splats ----------
-  // Cheese thrown on the ground, to stay until dawn. dir: which way it was going. throw_: 0 dropped straight down, 1 flung.
-  splat(x, z, r, { mozz = 0, dx = 0, dz = 0, fling = 0 } = {}) {
+  // Cheese thrown on the ground, to stay until dawn. dir: which way it was going. fling: 0 dropped straight down, 1 flung. web: the strings of a net, as they fell.
+  splat(x, z, r, { mozz = 0, dx = 0, dz = 0, fling = 0, web = false } = {}) {
+    if (web) fling = 2;
     const d = hypot(x, z), seed = random() * 40, ang = dx || dz ? atan2(dx, dz) : random() * PI * 2; this.splats++;
     if (d > COURT_R - r * 1.7) this.queue.push([x, z, r, ang, seed, mozz, fling, 0]);
     if (d < COURT_R + r * 1.7) { const a = -this.courtAngle, c = cos(a), s = sin(a); this.queue.push([x * c + z * s, -x * s + z * c, r, ang + a, seed, mozz, fling, 1]); }
@@ -158,12 +206,13 @@ export class Effects {
 
   // ---------- light ----------
   // A flash that really lights the street, the walls and everyone near it.
-  flash(x, z, r = 4, k = 1, life = 0.25) { if (this.lights.length > 7) this.lights.shift(); this.lights.push({ x, z, r, k0: k * (this.calm < 1 ? 0.5 : 1), k: k, t: 0, life }); }
+  flash(x, z, r = 4, k = 1, life = 0.25) { if (this.flashes.length > 7) this.flashes.shift(); this.flashes.push({ x, z, r, k0: k * (this.calm < 1 ? 0.5 : 1), k: k, t: 0, life }); }
 
   update(dt, courtAngle) {
     this.time += dt; this.u.value = this.time; this.courtAngle = courtAngle;
-    for (const l of this.lights) { l.t += dt; l.k = l.k0 * max(0, 1 - l.t / l.life) ** 1.5; } this.lights = this.lights.filter(l => l.t < l.life);
+    for (const l of this.flashes) { l.t += dt; l.k = l.k0 * max(0, 1 - l.t / l.life) ** 1.5; } this.flashes = this.flashes.filter(l => l.t < l.life);
+    this.glowing(dt); this.lights.length = 0; this.lights.push(...this.flashes); if (this.heat > 0.02) this.lights.push(...this.rim);
     let on = this.markUntil > this.time; for (const k in this.kept) on ||= this.kept[k]; this.markMesh.visible = on; this.stampAll();
   }
-  clear() { this.marks.clear(); this.markUntil = 0; this.lights.length = 0; this.kept = {}; this.places.clear(); this.fused = {}; }
+  clear() { this.marks.clear(); this.markUntil = 0; this.lights.length = this.flashes.length = 0; this.kept = {}; this.places.clear(); this.fused = {}; Object.assign(this.hot, { heat: 0, want: 0, until: 0, kick: 0, spin: 0, grind: 0 }); this.gold.k = 0; this.front.t = 9; this.angleWas = undefined; this.glowing(0); }
 }
