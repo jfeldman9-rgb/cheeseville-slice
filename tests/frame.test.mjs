@@ -1,8 +1,10 @@
 // Run: node --test tests/*.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nightShot, nightView, lookPoint, streetAcross, beside, LENS } from '../src/frame.js';
-import { COURT_R, SPOT } from '../src/config.js';
+import fs from 'node:fs';
+import { registerHooks } from 'node:module';
+import { nightShot, nightView, lookPoint, streetAcross, beside, LENS, LOW_TURN } from '../src/frame.js';
+import { AREAS, COURT_R, SPOT } from '../src/config.js';
 
 const near = (a, b, d = 0.25) => assert.ok(Math.abs(a - b) <= d, `${a} is not about ${b}`);
 const deg = r => r * 180 / Math.PI;
@@ -78,4 +80,117 @@ test('wherever the wide view can open, it shows Bella and most of the court toge
     for (const [w, h] of PHONES) { const v = nightView({ w, h, x, z, wide: 1 }), p = onScreen(v, w, h, 0, 0); assert.ok(Math.abs(p.x) < 1.15 && Math.abs(p.y) < 0.9, `${w}x${h} the middle of the court from ${x}, ${z}: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}`); }
   }
   for (const [x, z] of [[-12.8, 1], [-6.5, 16], [0, 17], [13, 0]]) assert.ok(!beside(x, z), `${x}, ${z}`);
+});
+
+// ---------- ?cam=low ----------
+// These drive the game's own camera through the real town, so what they say is what a player sees. No browser needed.
+const lib = new URL('../vendor/three.module.js', import.meta.url).href;
+registerHooks({ resolve: (name, from, next) => name === 'three' ? { url: lib, shortCircuit: true } : next(name, from) });
+const pen = new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => { t[k] = v; return true; } }); globalThis.document = { createElement: () => ({ getContext: () => pen }) };
+const T = await import('three'), { World } = await import('../src/world.js'), { Foliage } = await import('../src/foliage.js'), { View } = await import('../src/view.js'), { heading } = await import('../src/radar.js');
+const scene = new T.Scene(), world = new World(scene), foliage = new Foliage({ scene, world, tier: { name: 'phone' }, step: {} }); scene.fog ||= new T.Fog(0, 1, 100); scene.updateMatrixWorld(true);
+const at0 = { moon: world.moonDisc.position.toArray(), glow: world.backdrop.u.uMoonAt.value.toArray() }, V3 = T.Vector3, still = { phase: 'open', n: 0, pos: 'main' };
+// The view as the game makes it, without the parts that draw.
+function shooting(w, h, low) {
+  const v = Object.create(View.prototype), zero = { wide: 0, wideFor: 0, lean: 0, leanFor: 0, show: 0, showFor: 0 };
+  return Object.assign(v, zero, { low, rig: null, size: { w, h }, camera: new T.PerspectiveCamera(LENS, w / h, 1, 420), pos: new V3(0, 20, 20), look: new V3(), focus: new V3(0, 0, 9.5), tmp: new V3(), fromPos: new V3(), fromLook: new V3(), fromFov: LENS, mode: 'night', blend: 1, blendTime: 1, yaw: 0, clock: 0,
+    land: { x: 9, z: 0 }, scene, world, foliage, helmets: [], recoil: { p: [0, 0, 0, 0], jx: 0, jy: 0, step() {} }, moves: { all: null }, watchCourt() {} });
+}
+const nobody = (x, z) => ({ bella: { x, z, vx: x, vz: z }, indy: { x: x + 1, z: z + 1 }, great: { x: 0, z: 17.5 }, poms: [], items: [], dropped: [], shots: [], cats: [], court: still });
+// Bella stands somewhere until the camera has come to rest.
+function stand(v, x, z, more = {}) { const sim = nobody(x, z); Object.assign(v, more); v.focus.set(x, 0, z); v.rig = null; for (let i = 0; i < 90; i++) v.moveCamera(1 / 20, sim.bella, sim); return sim; }
+const LOWS = [[390, 844], [844, 390], [1280, 720]].map(([w, h]) => Object.assign(shooting(w, h, true), { name: `${w}x${h}` })), HIGHS = LOWS.map(l => Object.assign(shooting(l.size.w, l.size.h, false), { name: l.name }));
+LOWS[0].goLow(); for (const l of LOWS) l.skyline = LOWS[0].skyline;
+// Every metre of the town that Bella can stand on.
+const SPOTS_ALL = []; for (let x = -15.5; x <= 17.5; x += 1) for (let z = -17.5; z <= 21; z += 1) if (Math.hypot(x, z) < COURT_R - 0.4 || AREAS.some(a => a.id !== 'outside' && x > a.x0 + 0.45 && x < a.x1 - 0.45 && z > a.z0 + 0.45 && z < a.z1 - 0.45)) SPOTS_ALL.push([x, z]);
+
+test('without ?cam=low the camera is the one it always was', () => {
+  // Written down from commit 3bcb5ae, before there was a low camera: [w, h], nightShot near and wide, then four views.
+  const was = [
+    [390, 844, [22, 0.873, 25, 48], [34.188, 0.942, 37.188, 60.188], [0, 17.353, 22.441, 0, 0.5, 8.3], [2.796, 17.353, 12.357, 9.575, 0.5, -0.053], [1.2, 28.159, 21.695, 1.2, 0.5, 1.6], [4.5, 31.286, 25.967, 4.5, 0.5, 3.6]],
+    [844, 390, [13.5, 0.785, 16.5, 45], [19, 0.873, 22, 45], [0, 10.046, 17.846, 0, 0.5, 8.3], [4.999, 10.046, 8.324, 9.575, 0.5, -0.053], [1.2, 15.055, 13.813, 1.2, 0.5, 1.6], [0, 15.055, 16.158, 0, 0.5, 3.945]],
+    [1280, 720, [16.5, 0.803, 19.5, 45], [22, 0.89, 25, 48], [0, 12.369, 19.762, 0, 0.5, 8.3], [4.08, 12.369, 10.006, 9.575, 0.5, -0.053], [1.2, 17.597, 15.445, 1.2, 0.5, 1.6], [0, 17.597, 17.445, 0, 0.5, 3.6]],
+  ], same = (a, b, what) => a.forEach((v, i) => near(v, b[i], 0.0011));
+  for (const [w, h, close, wide, ...views] of was) {
+    [close, wide].forEach((s, i) => { const n = nightShot(w, h, i); same([n.dist, n.tilt, n.fogNear, n.fogFar], s); });
+    [{ x: 0, z: 9.5 }, { x: 9, z: 1, yaw: -0.5 }, { x: 3, z: 4, wide: 1 }, { x: 0, z: 9, wide: 1, lean: 1 }].forEach((a, i) => { const n = nightView({ w, h, ...a }); same([...n.pos, ...n.look], views[i]); assert.equal(n.fov, undefined); });
+  }
+  // And the view asks for exactly that, with its old lens, mist, stick and reach.
+  for (const v of HIGHS) for (const [x, z] of [[0, 9.5], [-12.8, 2], [9, 1]]) {
+    stand(v, x, z, { yaw: 0 }); const { w, h } = v.size, n = nightView({ w, h, x, z, yaw: v.yaw }), s = nightShot(w, h); same([...v.pos.toArray(), ...v.look.toArray()], [...n.pos, ...n.look]); near(v.yaw, x > 6.5 ? -0.5 : 0, 0.001); assert.equal(v.camera.fov, LENS); assert.ok(!v.shoulder && !v.rig && !v.skyline);
+    const c = Math.cos(v.yaw), k = Math.sin(v.yaw); assert.deepEqual(v.stick(0.6, -0.8), { x: 0.6 * c - 0.8 * k, z: -0.6 * k - 0.8 * c }); assert.equal(v.nearLimit(), View.prototype.nearLimit.call({ camera: v.camera }));
+  }
+  // The flag is the only way in.
+  const main = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'); assert.equal(main.match(/\blow\b/g).length, 2); assert.match(main, /low: params\.get\('cam'\) === 'low'/);
+});
+
+test('the low camera is behind her shoulder: about half as high as the usual one, closer, and it sees over the Gate into the sky', () => {
+  for (const [i, v] of LOWS.entries()) {
+    const d = HIGHS[i], sim = stand(v, 0, 9.5, { yaw: 0 }); stand(d, 0, 9.5, { yaw: 0 }); const b = v.project(0, 1.1, 9.5), eye = v.camera.position, old = d.camera.position;
+    assert.ok(eye.y < old.y * 0.45, `${v.name}: ${eye.y.toFixed(1)} m up, the usual one ${old.y.toFixed(1)}`); assert.ok(Math.hypot(eye.x, eye.y - 1.1, eye.z - 9.5) < Math.hypot(old.x, old.y - 1.1, old.z - 9.5) * 0.65, `${v.name}: closer`);
+    // Bella is bigger, and in the lower half, so the street is above her in the picture.
+    const tall = q => q.project(0, 0, 9.5).y - q.project(0, 2, 9.5).y; assert.ok(tall(v) > tall(d) * 1.25, `${v.name}: Bella ${tall(v).toFixed(0)} px, was ${tall(d).toFixed(0)}`); assert.ok(b.ny < -0.1 && b.ny > -0.72, `${v.name}: Bella at ${b.ny.toFixed(2)}`);
+    // The whole Gate, its clock and the moon over the mountains are in it. From above, none of that is.
+    for (const [x, y, z, what] of [[-6, 9.4, -17, 'left tower'], [6, 9.4, -17, 'right tower'], [0, 12.5, -17, 'clock'], [0, 0, 0, 'court'], [...world.moonDisc.position.toArray(), 'moon']]) { const p = v.project(x, y, z), q = d.project(x, y, z); if (what === 'left tower' || what === 'right tower') continue; assert.ok(p.front && Math.abs(p.nx) < 1 && Math.abs(p.ny) < 1, `${v.name}: the ${what} at ${p.nx.toFixed(2)}, ${p.ny.toFixed(2)}`); if (y > 5) assert.ok(q.ny > 1, 'the usual view does not reach that high'); }
+    assert.ok(sim);
+  }
+});
+
+test('wherever she stands, the low camera has Bella in the picture, is not inside a house, and has nothing between them', () => {
+  const bad = []; for (const v of LOWS) for (const wide of [0, 1]) for (const [x, z] of SPOTS_ALL) {
+    if (wide && !beside(x, z)) continue; stand(v, x, z, { yaw: x > 6 && Math.abs(z) < 3.2 ? LOW_TURN : 0, wide }); const where = `${v.name}${wide ? ' wide' : ''}, Bella at ${x}, ${z}`, p = v.project(x, 1.1, z), eye = v.camera.position;
+    if (!(p.front && Math.abs(p.nx) < 0.8 && Math.abs(p.ny) < 0.8)) bad.push(`${where}: ${p.nx.toFixed(2)}, ${p.ny.toFixed(2)}`);
+    if (eye.y < v.skyline.at(eye.x, eye.z) + 0.2) bad.push(`${where}: the camera is in a roof, ${eye.toArray().map(n => n.toFixed(1))}, ${v.skyline.at(eye.x, eye.z).toFixed(1)}`); if (v.skyline.hides(eye, x, 1.7, z)) bad.push(`${where}: hidden`);
+  }
+  assert.equal(bad.length, 0, `${bad.length} bad spots\n${bad.slice(0, 40).join('\n')}`);
+});
+
+test('up on the stick is up the picture, and the radar turns with it, all through the turn into the cellar street', () => {
+  for (const v of LOWS) {
+    const sim = stand(v, 4, 0, { yaw: 0, wide: 0 }), turns = [];
+    // She walks in, stops, and walks out again.
+    for (let i = 0; i < 200; i++) {
+      const b = sim.bella; b.x = b.vx += i < 50 ? 0.16 : i < 100 || i >= 150 ? 0 : -0.16; v.moveCamera(1 / 20, b, sim); turns.push(v.yaw);
+      const { x, z } = v.stick(0, -1), r = v.stick(1, 0), a = v.project(b.x, 0, b.z), up = v.project(b.x + x, 0, b.z + z), right = v.project(b.x + r.x, 0, b.z + r.z), px = (p, q) => [(p.x - q.x), (q.y - p.y)], [ux, uy] = px(up, a), [rx, ry] = px(right, a);
+      assert.ok(uy > 0 && Math.abs(ux) < uy * 0.42, `${v.name} step ${i}: up went ${ux.toFixed(1)}, ${uy.toFixed(1)}`); assert.ok(rx > 0 && Math.abs(ry) < rx * 0.3, `${v.name} step ${i}: right went ${rx.toFixed(1)}, ${ry.toFixed(1)}`);
+      // The radar reads the same heading, so what is up on it is up on the stick.
+      near(Math.atan2(-x, -z), heading(v), 1e-6); near(Math.hypot(x, z), 1, 1e-6);
+      if (i) assert.ok(Math.abs(turns[i] - turns[i - 1]) < 0.12, 'it glides');
+    }
+    assert.ok(Math.min(...turns) < LOW_TURN + 0.05, 'it looks right along the cellar street'); near(turns.at(-1), 0, 0.05);
+  }
+});
+
+test('the low near limit cuts nothing off, and is far enough out for 16 bits of depth', () => {
+  const p = new V3(), seen = []; for (const o of [...world.town.still.parts, foliage.mesh]) { const { position: q } = o.geometry.attributes, ix = o.geometry.index.array; for (let i = 0; i < ix.length; i += 3) seen.push(q.getX(ix[i]), q.getY(ix[i]), q.getZ(ix[i])); }
+  for (const v of LOWS) { const all = []; for (const [x, z] of SPOTS_ALL.filter((_, i) => i % 5 === 0)) {
+    stand(v, x, z, { yaw: x > 6 && Math.abs(z) < 3.2 ? LOW_TURN : 0, wide: 0 }); const n = v.camera.near, e = v.camera.matrixWorldInverse.copy(v.camera.matrixWorld).invert().elements, ty = Math.tan(v.camera.fov * Math.PI / 360), tx = ty * v.camera.aspect; all.push(n); let least = 1e9;
+    for (let i = 0; i < seen.length; i += 3) { const a = seen[i], b = seen[i + 1], c = seen[i + 2], d = -(e[2] * a + e[6] * b + e[10] * c + e[14]); if (d <= 0 || d >= least) continue; if (Math.abs(e[0] * a + e[4] * b + e[8] * c + e[12]) < d * tx && Math.abs(e[1] * a + e[5] * b + e[9] * c + e[13]) < d * ty) least = d; }
+    assert.ok(n <= least + 0.02, `${v.name}, Bella at ${x}, ${z}: near ${n.toFixed(2)}, but part of the town is ${least.toFixed(2)} away`); assert.ok(n < v.camera.position.distanceTo(p.set(x, 1.5, z)) - 0.8, `${v.name}: nor is she, at ${x}, ${z}`);
+  }
+  // Steps of depth 20 m out are z * z / (near * 65536): 6 mm at one metre.
+  all.sort((a, b) => a - b); assert.ok(all[0] >= 0.5 && all[all.length >> 1] >= 2, `${v.name}: nearest ${all[0].toFixed(2)}, mostly ${all[all.length >> 1].toFixed(2)}`); }
+});
+
+test('a cat behind a house has a marker and cannot hurt her; one in the open street does not', () => {
+  const v = LOWS[2]; stand(v, 0, 9.5, { yaw: 0, wide: 0 }); assert.ok(v.visible(0, 0) && v.visible(1, -13) && v.visible(0, 8)); assert.ok(!v.visible(-9.5, -11) && !v.visible(0, 25));
+  // Close by her nobody is ever called hidden, and from above nobody is.
+  stand(v, -11, 0, { yaw: 0 }); assert.ok(v.visible(-11.5, -1.5)); const d = HIGHS[2]; stand(d, 0, 9.5, { yaw: 0 }); d.skyline = null; assert.ok(d.visible(4, 0));
+});
+
+test('when the court tips the cats the low camera rises until it sees where they land, and it glides between every view', () => {
+  for (const v of LOWS) {
+    for (const [id, x, z] of [['cellarA', 0, 9], ['cellarB', 0, 9], ['street', 0, -8], ['cellarA', 8, 1]]) { stand(v, x, z, { yaw: 0, wide: 1, lean: 1, land: SPOT[id] }); const p = v.project(SPOT[id].x, 0.5, SPOT[id].z); assert.ok(p.front && Math.abs(p.nx) < 0.9 && Math.abs(p.ny) < 0.9, `${v.name} ${id} with Bella at ${x}, ${z}: ${p.nx.toFixed(2)}, ${p.ny.toFixed(2)}`); assert.ok(!v.skyline.hides(v.camera.position, SPOT[id].x, 1.2, SPOT[id].z), `${v.name} ${id} is behind a house`); }
+    Object.assign(v, { lean: 0, wide: 0, land: { x: 9, z: 0 } });
+    // Street, "Now, Bella!", street, first light, the map, and down again.
+    const sim = stand(v, 0, 9.5, { yaw: 0 }); let was = v.camera.position.clone(), moves = [];
+    v.world.insets = { l: 0, r: 0, t: 0, b: 0 };
+    for (const [mode, time] of [['now', 0.5], ['night', 0.4], ['window', 2.4]]) { v.setMode(mode, time); for (let i = 0; i < 180; i++) { v.clock += 1 / 60; v.moveCamera(1 / 60, sim.bella, sim); const eye = v.camera.position; assert.ok(eye.toArray().every(Number.isFinite) && v.camera.near >= 0.5 && v.camera.fov > 20 && v.camera.fov < 70, `${v.name} ${mode}`); moves.push(eye.distanceTo(was)); assert.ok(eye.y > v.skyline.at(eye.x, eye.z) + 0.2, `${v.name} ${mode}: through a roof at ${eye.toArray().map(n => n.toFixed(1))}`); was.copy(eye); } }
+    assert.ok(Math.max(...moves) < 1.2, `${v.name}: a jump of ${Math.max(...moves).toFixed(2)} m`); v.mode = 'night'; v.blend = 1;
+  }
+});
+
+test('the bigger moon hangs beside the clock on the Gate, with its glow right behind it', () => {
+  const m = world.moonDisc.position, g = world.backdrop.u.uMoonAt.value; assert.notDeepEqual(m.toArray(), at0.moon); assert.notDeepEqual(g.toArray(), at0.glow); near(g.length(), 1, 1e-6);
+  for (const v of LOWS) { stand(v, 0, 9.5, { yaw: 0, wide: 0 }); const p = v.project(...m.toArray()), q = v.project(g.x * 330, g.y * 330, g.z * 330), r = v.project(0, 12.7, -17.5); assert.ok(Math.hypot(p.x - q.x, p.y - q.y) < 16, `${v.name}: the glow is ${Math.hypot(p.x - q.x, p.y - q.y).toFixed(0)} px off`); assert.ok(Math.abs(p.x - r.x) > 24, `${v.name}: the clock covers the moon`); }
 });

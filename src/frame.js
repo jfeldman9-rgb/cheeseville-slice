@@ -76,6 +76,7 @@ export function lowShot(w, h, wide = 0, close = 0) {
 //   lift, shift   how steep the boom has to be here (radians) and how far the camera has to step to her right (metres) so that nothing stands between them. See Skyline.
 // It looks along yaw, turned a little toward her when it has stepped aside.
 export function lowView({ w, h, x, z, yaw = 0, wide = 0, show = 0, lean = 0, land = { x: 9, z: 0 }, lift = 0, shift = 0, close = 0 }) {
+  wide *= Math.min(1, Math.max(0, 2.2 - lift / 0.2));          // right behind a house there is no wide view: it could not show her
   const s = lowShot(w, h, wide, close), half = s.tan * s.dist * w / h, k = COURT_PULL * wide, slide = (v, room) => v - Math.sign(v) * Math.min(Math.abs(v) * k, room);
   let px = mix(slide(x, 0.4 * half), 0, show), pz = mix(slide(z, z < 0 ? 5 : 1.5), 1, show), { dist, boom, side } = s, dip = s.boom - s.pitch;
   // When the court tips its riders down a street, the camera goes up on a crane until it sees where they land.
@@ -114,14 +115,15 @@ export class Skyline {
     this.ways = [0, LOW_TURN].map(yaw => {
       let shift = map(), lift = map();
       each((n, x, z) => { if (!on[n]) return; let best = 1e9; for (const o of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 2.5, -2.5]) { const c = Math.max(0, this.steep(x, z, yaw, o) - 0.3) + Math.abs(o) * 0.09; if (c < best - 1e-6) { best = c; shift[n] = o; } } });
-      shift = soft(shift, 2); each((n, x, z) => { if (on[n]) lift[n] = this.steep(x, z, yaw, shift[n]); }); return { shift, lift: soft(lift, 2) };
+      shift = soft(shift, 2); each((n, x, z) => { if (on[n]) lift[n] = this.steep(x, z, yaw, shift[n]); }); return { shift, lift: soft(lift, 2).map((v, n) => Math.max(v, lift[n])) };
     });
     return this;
   }
   // The least slope at which a line from Bella's neck, going back along `yaw` to a camera `aside` metres further to her right than usual, clears everything on its way.
+  // Where the camera itself may be, that goes for eaves and lanterns too.
   steep(x, z, yaw, aside = 0) {
     const S = Math.sin(yaw), C = Math.cos(yaw), { solid } = this; let e = 0;
-    for (const o of [-0.4, 0, 0.4]) for (let d = 0.9; d < REACH * Math.cos(e) + 0.5; d += 0.3) { const k = d / REACH, r = o * (1 - k) + (aside + 0.5) * Math.min(1, k * 1.15), top = this.at(x + S * d + C * r, z + C * d - S * r, solid); if (top > NECK) e = Math.max(e, Math.atan2(top + CLEAR - NECK, d)); }
+    for (const o of [-0.4, 0, 0.4]) for (let d = 0.9; d < REACH * Math.cos(e) + 0.5; d += 0.3) { const k = d / REACH, r = o * (1 - 0.15 * k) + (aside + 0.57) * Math.min(1, k * 1.15), top = this.at(x + S * d + C * r, z + C * d - S * r, d > 6 ? this.top : solid); if (top > NECK) e = Math.max(e, Math.atan2(top + (d > 6 ? 0.55 : CLEAR) - NECK, d)); }
     return Math.min(e, 1.2);
   }
   // What lowView wants to know for wherever she is, blended between squares and between the two ways of looking.
