@@ -20,13 +20,13 @@ const { min, max, cbrt, atan2, cos, sin, hypot, PI, abs, round } = Math, clamp =
 //   hues     [degrees, half-width, turn by, times this much colour, brighter by]. 29 red, 60 orange, 90 gold, 142 green, 195 teal, 264 blue, 305 violet, 345 rose
 export const RECIPES = {
   // The title and the planning map: a violet evening with the last of the sun in it.
-  dusk: { curve: [0.24, 0.1, 0.6], lift: 0.012, gain: 1, dark: [0.012, -0.036], light: [0.01, 0.03], color: [0.98, 1.04, 1.1], hues: [[308, 34, -12, 0.92, 0], [345, 30, 8, 1.04, 0], [62, 30, 4, 1.08, 0]] },
-  // Deep Night: slate stone, indigo shadows, honey lanterns.
-  deep: { curve: [0.56, 0.14, 0.64], lift: 0.008, gain: 1, dark: [-0.002, -0.034], light: [0.008, 0.034], color: [0.94, 1, 1.18], hues: [[306, 40, -24, 0.72, 0], [270, 26, -8, 0.9, 0], [350, 34, 22, 0.98, 0], [62, 32, 5, 1.14, 0], [25, 18, 0, 1.1, 0], [195, 24, 0, 1.08, 0.01]] },
+  dusk: { curve: [0.58, 0.3, 0.64], lift: 0.01, gain: 1, dark: [0.012, -0.036], light: [0.01, 0.03], color: [0.98, 1.04, 1.1], hues: [[308, 34, -14, 0.86, 0], [345, 30, 10, 1, 0], [62, 30, 4, 1.1, 0]] },
+  // Deep Night: moonlit blue stone, indigo shadows, honey lanterns.
+  deep: { curve: [0.7, 0.26, 0.65], lift: 0.006, gain: 1, dark: [-0.006, -0.046], light: [0.008, 0.034], color: [1.02, 1.08, 1.2], hues: [[306, 40, -28, 0.92, 0], [270, 26, -8, 1.04, 0], [350, 34, 24, 1, 0], [62, 32, 5, 1.16, 0], [25, 18, 0, 1.1, 0], [195, 24, 0, 1.08, 0.01]] },
   // Midnight: colder and harder. Blue leans to teal, and whatever is warm burns against it.
-  midnight: { curve: [0.86, 0.14, 0.54], lift: 0.008, gain: 1, dark: [-0.014, -0.03], light: [0.01, 0.036], color: [0.92, 0.98, 1.18], hues: [[300, 40, -24, 0.78, 0], [264, 30, -14, 0.88, 0], [350, 34, 20, 0.96, 0], [62, 32, 5, 1.1, 0], [25, 18, 0, 1.1, 0], [195, 24, 2, 1.04, 0]] },
-  // Dawn: soft, rose in the shadows and peach in the light. Everything opens up.
-  dawn: { curve: [0.24, 0.04, 0.6], lift: 0.018, gain: 0.99, dark: [0.016, -0.022], light: [0.014, 0.032], color: [0.98, 1.06, 1.16], hues: [[300, 40, 14, 0.86, 0], [264, 28, 10, 0.88, 0], [60, 24, 2, 1.1, 0], [102, 30, -18, 0.96, 0], [195, 24, 0, 1.04, 0]] },
+  midnight: { curve: [1.02, 0.16, 0.55], lift: 0.003, gain: 1, dark: [-0.019, -0.046], light: [0.012, 0.042], color: [1.05, 1.1, 1.22], hues: [[300, 40, -25, 0.96, 0], [264, 30, -12, 1.03, 0], [350, 34, 22, 1, 0], [62, 32, 5, 1.15, 0], [25, 18, 0, 1.1, 0], [195, 24, 2, 1.04, 0]] },
+  // Dawn: gold in the light, violet in the shadows, and roofs that glow like honey.
+  dawn: { curve: [0.72, 0.4, 0.65], lift: 0.009, gain: 1, dark: [0.02, -0.05], light: [0.02, 0.055], color: [1.12, 1.14, 1.2], hues: [[300, 40, 10, 1, 0], [264, 30, 16, 1.05, 0], [345, 34, 12, 1.06, 0], [60, 24, 0, 1.14, 0], [90, 28, -16, 1.06, 0.01], [125, 20, -6, 1, 0], [195, 24, 0, 1.06, 0]] },
 };
 
 const linear = v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4, screen = v => v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055;

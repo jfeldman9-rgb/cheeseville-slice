@@ -7,11 +7,11 @@ import { registerHooks } from 'node:module';
 const lib = new URL('../vendor/three.module.js', import.meta.url).href;
 registerHooks({ resolve: (name, from, next) => name === 'three' ? { url: lib, shortCircuit: true } : next(name, from) });
 const T = await import('three'), { AIR, NIGHT, EXPOSURE } = await import('../src/sky.js'), { LIGHT, material } = await import('../src/light.js'), { Backdrop } = await import('../src/backdrop.js'), { setHour } = await import('../src/paint.js');
-const { Fog, BEDS, CONES, CELLS } = await import('../src/fog.js'), { TIERS } = await import('../src/tiers.js'), { HOUSES, LAMPS } = await import('../src/config.js'), { table } = await import('../src/post.js'), { HOURS, SIZE } = await import('../assets/lut/grades.js');
+const { Fog, BEDS, CONES, SHAFTS, CELLS } = await import('../src/fog.js'), { TIERS } = await import('../src/tiers.js'), { HOUSES, LAMPS } = await import('../src/config.js'), { nightView, LENS } = await import('../src/frame.js'), { table } = await import('../src/post.js'), { HOURS, SIZE } = await import('../assets/lut/grades.js');
 const lut = await import('../tools/make-lut.mjs'), { lightness } = await import('../tools/grade.mjs');
 
 const NAMES = ['dusk', 'deep', 'midnight', 'dawn'], { hypot, atan2, abs, PI, round } = Math;
-const fog = tier => new Fog({ scene: new T.Scene(), tier, step: tier.steps[tier.start], mode: 'night' }), cards = f => f.mesh.geometry.instanceCount - CONES.length;
+const fog = tier => new Fog({ scene: new T.Scene(), tier, step: tier.steps[tier.start], mode: 'night' }), cards = f => f.mesh.geometry.instanceCount - CONES.length - SHAFTS.length;
 const seen = (o, pos, look, fov = 40, aspect = 1.8) => { const c = new T.PerspectiveCamera(fov, aspect, 1, 420); c.position.set(...pos); c.lookAt(...look); c.updateMatrixWorld(); return o.intersectsFrustum(new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse))); };
 
 test('the colour tables in the game are the ones the recipes make', () => {
@@ -46,12 +46,23 @@ test('every surface fades into our own air, not into the plain fog of three.js',
 test('when frames run slow the mist gives way sooner than the effects do, and the lanterns keep their light', () => {
   const p = TIERS.phone, f = fog(p); assert.equal(f.most, 24); assert.equal(cards(f), 24); assert.equal(cards(fog(TIERS.desktop)), 48);
   const left = p.steps.map(s => { f.quality(s); return cards(f); }); assert.equal(left[p.start], 24, 'a phone starts with all of it'); for (const [i, s] of p.steps.entries()) assert.ok(left[i] / 24 <= s.sprites && (s.sprites === 1 || left[i] / 24 < s.sprites), `step ${i}`); assert.ok(left[p.start + 1] <= 12, 'the first step down takes half'); for (let i = 1; i < left.length - 1; i++) assert.ok(left[i] <= left[i - 1]); assert.ok(f.mesh.geometry.instanceCount > CONES.length);
-  assert.equal(CONES.length, LAMPS.length); assert.ok(f.mesh.geometry.attributes.bed.count === CONES.length + 24); assert.ok(CELLS * CELLS * 2 * (48 + CONES.length) < 8000, 'and all of it is cheap to shape');
+  assert.equal(CONES.length, LAMPS.length); assert.ok(f.mesh.geometry.attributes.bed.count === CONES.length + SHAFTS.length + 24); assert.ok(CELLS * CELLS * 2 * (48 + CONES.length + SHAFTS.length) < 8000, 'and all of it is cheap to shape');
+  // The wide shafts of light fade out at the first step that takes anything away, and come back when there is time for them again.
+  const step = s => { f.quality(s); for (let i = 0; i < 120; i++) f.frame(1 / 60, null); return f.uBeams.value; }; assert.equal(step(p.steps[p.start]), 1); assert.equal(step(p.steps[p.start + 1]), 0); assert.equal(step(p.steps[0]), 1);
 });
 
 test('mist lies low, in the streets and not in the houses, and leaves the planning map alone', () => {
   for (const b of BEDS) { assert.ok(b.w > 0 && b.d > 0 && b.k > 0 && b.k <= 1); if (!b.up) { assert.ok(b.y > 0.3 && b.y < 1.7, `${b.x}, ${b.z} lies at ${b.y} m`); assert.ok(!HOUSES.some(([x0, x1, z0, z1]) => b.x > x0 && b.x < x1 && b.z > z0 && b.z < z1), `${b.x}, ${b.z} is inside a house`); } }
   const f = fog(TIERS.phone); for (let i = 0; i < 300; i++) f.frame(1 / 60, null); assert.equal(f.show, 1); assert.ok(f.mesh.visible); f.view.mode = 'plan'; for (let i = 0; i < 200; i++) f.frame(1 / 60, null); assert.equal(f.show, 0); assert.ok(!f.mesh.visible); f.view.mode = 'night'; f.frame(1 / 60, null); assert.ok(f.mesh.visible && f.show < 0.1, 'and drifts back in as the camera comes down');
+});
+
+test('on a phone a pixel looks through three layers of mist at most, and through fewer than two on average', () => {
+  const ray = new T.Raycaster(), at = new T.Vector2();
+  for (const [w, h] of [[390, 844], [844, 390]]) for (const wide of [0, 1]) for (const [x, z] of [[0, 6], [0, -12], [-12.8, 2], [-3, 17]]) {
+    const n = nightView({ w, h, x, z, wide }), c = new T.PerspectiveCamera(LENS, w / h, 1, 420); c.position.set(...n.pos); c.lookAt(...n.look); c.updateMatrixWorld(); let all = 0, most = 0;
+    for (let i = 0; i < 400; i++) { ray.setFromCamera(at.set((i % 20 + 0.5) / 10 - 1, (Math.floor(i / 20) + 0.5) / 10 - 1), c); const { origin: o, direction: d } = ray.ray, k = BEDS.slice(0, TIERS.phone.fog).filter(b => { const t = (b.y - o.y) / d.y; return !b.up && t > 0 && abs(o.x + d.x * t - b.x) < b.w && abs(o.z + d.z * t - b.z) < b.d; }).length; all += k; most = Math.max(most, k); }
+    assert.ok(most <= 3 && all / 400 < 2, `${w} x ${h}, Bella at ${x}, ${z}: ${(all / 400).toFixed(2)} on average, ${most} at most`);
+  }
 });
 
 test('the mountains are cheap, never touched by the old snow fix in view.js, and leave a pass for the moon', () => {

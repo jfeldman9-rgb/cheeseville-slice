@@ -120,7 +120,7 @@ export class Post {
   // hour: weights for dusk, deep, midnight and dawn. Only rebuilt once an hour has moved by a hundredth. While the morning sweeps over the town it is
   // still Midnight by the clock, so the light says how far the day has come, and the grade follows it.
   setHour(hour) {
-    if (this.path === 'direct') return; const day = min(1, LIGHT.uDay.value / 0.42) * 0.8, share = n => (hour[n] || 0) * (1 - day) + (n === 'dawn' ? day : 0), names = Object.keys(this.tables).filter(n => share(n) > 0.004), key = names.map(n => n + round(share(n) * 100)).join(); if (key === this.hourWas) return; this.hourWas = key;
+    if (this.path === 'direct') return; const day = min(1, LIGHT.uDay.value / 0.3), share = n => (hour[n] || 0) * (1 - day) + (n === 'dawn' ? day : 0), names = Object.keys(this.tables).filter(n => share(n) > 0.004), key = names.map(n => n + round(share(n) * 100)).join(); if (key === this.hourWas) return; this.hourWas = key;
     const d = this.cube.image.data, w = names.map(share), t = names.map(n => this.tables[n]); let e = 0, all = 0; names.forEach((n, i) => { e += w[i] * EXPOSURE[n]; all += w[i]; });
     for (let i = 0, j = 0; i < d.length; i += 4, j += 3) for (let c = 0; c < 3; c++) { let v = 0; for (let k = 0; k < t.length; k++) v += t[k][j + c] * w[k]; d[i + c] = v / all + 0.5; }
     this.cube.needsUpdate = true; this.last.uniforms.uExposure.value = e / all;
