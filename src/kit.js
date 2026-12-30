@@ -3,7 +3,11 @@
 //
 // Every corner carries `look`: skin, metal, smoothness, openness. The first byte is the glow of jewels and lamps elsewhere; here it also says what a surface is,
 // and mat-town.js paints stone, plaster, wood grain or roof tiles to match. Shapes built with Builder.of() keep skin 0 and work as before.
+//
+// There are two levels of detail. A phone gets the kit as written. On the desktop tier Kit.rich is set: everything round is rounder, and town.js adds carving that a phone
+// would never show. And from high above, on the planning map, either one draws a lighter town of nothing but what faces up. See inSight().
 import * as T from 'three';
+import { tierFor } from './tiers.js';
 
 const { PI, sin, cos, min, max, abs, hypot, round, ceil } = Math, TAU = PI * 2, lerp = (a, b, k) => a + (b - a) * k;
 
@@ -20,6 +24,7 @@ export const INK = { stone: 0x8f79ab, pale: 0xb3a0c4, deep: 0x66548a, warm: 0xa5
 const C = new T.Color(), Q = new T.Quaternion(), E = new T.Euler(), P = new T.Vector3(), ONE = new T.Vector3(1, 1, 1), M = new T.Matrix4(), byte = v => round(min(1, max(0, v)) * 255);
 
 export class Kit {
+  static rich = !!globalThis.location && tierFor(new URLSearchParams(location.search), !!globalThis.matchMedia?.('(pointer: coarse)').matches).name === 'desktop';
   constructor(b, seed = 7) { this.b = b; this.m = new T.Matrix4(); this.saved = []; this.c = new T.Color(1, 1, 1); this.n = seed; this.open = 1; this.of('plain'); }
   // The next throw of the dice. It is the same town every time.
   r(lo = 0, hi = 1) { this.n = this.n * 16807 % 2147483647; return lo + (hi - lo) * (this.n - 1) / 2147483646; }
@@ -84,7 +89,8 @@ export class Kit {
   }
   // Turned on a lathe. prof: [radius, height] from the bottom up. Bends sharper than `hard` keep their edge.
   turn(x, y, z, prof, n = 10, { hard = 0.75, from = 0, arc = TAU, low = 0.84, high = 1.08, open = 1, foot = open, flat = false } = {}) {
-    const whole = arc >= TAU - 1e-6, m = whole ? n : n + 1, y0 = prof[0][1], y1 = prof.at(-1)[1], N = [], seg = prof.length - 1; for (let i = 0; i < seg; i++) { const dr = prof[i + 1][0] - prof[i][0], dy = prof[i + 1][1] - prof[i][1], l = hypot(dr, dy) || 1; N.push([dy / l, -dr / l]); }
+    if (Kit.rich && !flat && n > 6) n = round(n * 1.6);
+    const whole = arc >= TAU - 1e-6, m = whole ? n : n + 1, ys = prof.map(p => p[1]), y0 = min(...ys), y1 = max(...ys), N = [], seg = prof.length - 1; for (let i = 0; i < seg; i++) { const dr = prof[i + 1][0] - prof[i][0], dy = prof[i + 1][1] - prof[i][1], l = hypot(dr, dy) || 1; N.push([dy / l, -dr / l]); }
     const ring = (i, [nr, ny]) => { const [r, h] = prof[i], up = (h - y0) / max(1e-6, abs(y1 - y0)), l = []; for (let j = 0; j < m; j++) { const a = from + arc * j / n, s = sin(a), c = cos(a); l.push(this.v(x + r * s, y + h, z + r * c, nr * s, ny, nr * c, lerp(low, high, up), lerp(foot, open, up))); } return l; };
     if (flat) {                         // every side a flat face, like a cut post
       for (let i = 0; i < seg; i++) for (let j = 0; j < n; j++) { const a = from + arc * j / n, b = from + arc * (j + 1) / n, mid = (a + b) / 2, [nr, ny] = N[i], at = (k, w) => { const [r, h] = prof[k], up = (h - y0) / max(1e-6, abs(y1 - y0)); return this.v(x + r * sin(w), y + h, z + r * cos(w), nr * sin(mid), ny, nr * cos(mid), lerp(low, high, up), lerp(foot, open, up)); }; this.q(at(i, a), at(i, b), at(i + 1, b), at(i + 1, a)); }
@@ -130,7 +136,41 @@ export class Kit {
     return this;
   }
 
+  // A star in relief, seen along z: n points at r1, the hollows between them at r0, its middle h high. Every point has two flat sides, so it catches light like something carved.
+  star(x, y, z, n, r0, r1, h, { turn = 0, two = null } = {}) {
+    const own = this.c.clone(); for (let i = 0; i < n * 2; i++) {
+      const [p, q] = i % 2 ? [r0, r1] : [r1, r0], a = turn + i * PI / n, b = a + PI / n, ax = sin(a) * p, ay = cos(a) * p, bx = sin(b) * q, by = cos(b) * q; let nx = -(ay - by) * h, ny = -(bx - ax) * h, nz = ay * bx - ax * by; const l = hypot(nx, ny, nz) || 1; nx /= -l; ny /= -l; nz /= l;
+      if (two !== null) { if (i % 2) this.c.set(two); else this.c.copy(own); } this.t(this.v(x, y, z + h, nx, ny, nz), this.v(x + ax, y + ay, z, nx, ny, nz, 0.92), this.v(x + bx, y + by, z, nx, ny, nz, 0.92));
+    } this.c.copy(own); return this;
+  }
+  // Paving cut to fit a ring: n stones between the radii r0 and r1, from the height y0 to y1. paint(i) names the paint of each.
+  course(r0, r1, n, y0, y1, paint, { turn = 0, c = 0.03, gap = 0.014, open = 1 } = {}) {
+    for (let i = 0; i < n; i++) {
+      const a0 = turn + i * TAU / n, a1 = a0 + TAU / n, at = (r, a) => [r * sin(a), -r * cos(a)], g = r => gap / r, m = (a0 + a1) / 2; paint(i);
+      this.at(0, y0, 0, 0, () => this.cut([at(r0, a0 + g(r0)), at(r1, a0 + g(r1)), at(r1 * 1.004, m), at(r1, a1 - g(r1)), at(r0, a1 - g(r0))], 0, y1 - y0, { c, low: 1, high: 1, open, soft: false }), -PI / 2);
+    } return this;
+  }
+  // Raised lettering, centred on x, its foot at y and h tall: cut from straight strokes, the way a carver would.
+  text(words, x, y, z, h, { d = 0.03, t = h * 0.17, gap = h * 0.2 } = {}) {
+    const u = h / 4, wide = c => (WIDTH[c] ?? 2) * u, all = [...words].reduce((n, c) => n + wide(c) + gap, -gap); let at = x - all / 2; this.fine(() => { for (const c of words) {
+      for (const [ax, ay, bx, by] of LETTERS[c] || []) { const l = hypot(bx - ax, by - ay) * u + t * 0.9; this.block(at + (ax + bx) / 2 * u, y + (ay + by) / 2 * u, z + d / 2, l, t, d, { c: 0, faces: 'udf', rz: Math.atan2(by - ay, bx - ax), low: 0.9 }); } at += wide(c) + gap;
+    } }); return this;
+  }
+  // Bella's crown, r wide: a band, points with a ball on each, and a ruby in front.
+  crown(x, y, z, r, h, { n = 7, name = 'gilt', color = INK.gold } = {}) {
+    this.of(name, color).turn(x, y, z, [[r, 0], [r * 1.08, h * 0.06], [r * 1.02, h * 0.26], [r * 0.9, h * 0.26]], n * 2, { hard: 0.5 });
+    for (let i = 0; i < n; i++) { const a = i * TAU / n, w = r * sin(PI / n) * 0.98; this.at(x + sin(a) * r * 0.95, y + h * 0.22, z + cos(a) * r * 0.95, a, () => this.cut([[-w, 0], [w, 0], [w * 0.16, h * 0.62], [-w * 0.16, h * 0.62]], -0.02, 0.045 * min(1, r * 3), { c: 0.008, back: true }), 0.12); this.fine(() => this.turn(x + sin(a) * r * 1.03, y + h * 0.8, z + cos(a) * r * 1.03, [[0, 0], [h * 0.1, h * 0.09], [0, h * 0.19]], 5)); }
+    return this.fine(() => this.of('wax', 0xe3173d).at(x, y + h * 0.15, z + r * 1.05, 0, () => this.star(0, 0, 0, 4, h * 0.1, h * 0.14, h * 0.08)));
+  }
+
   // ---------- pieces. On a wall, x runs along it, y up, and z toward you ----------
+  // A little lantern hanging from (x, y, z): a cap, a dish, and warm glass between them. s: how long it is, its hook included.
+  lamp(x, y, z, s = 0.34, warm = [1, 0.66, 0.26]) {
+    return this.fine(() => {
+      const c = this.c.clone(), r = s * 0.3; this.of('iron', INK.iron).pipe([[x, y, z], [x, y - s * 0.24, z]], 0.011, 3).turn(x, y - s * 0.5, z, [[r * 1.25, 0], [r * 0.9, s * 0.1], [0, s * 0.27]], 6, { flat: true, high: 1.4 }); this.turn(x, y - s, z, [[r * 0.45, 0], [r * 0.95, s * 0.06], [r * 0.6, s * 0.08]], 6, { flat: true });
+      this.of('glass'); this.c.setRGB(1 + warm[0], 1 + warm[1], 1 + warm[2]); this.turn(x, y - s * 0.94, z, [[r * 0.62, 0], [r * 0.98, s * 0.2], [r * 0.8, s * 0.44]], 6, { low: 1, high: 1, hard: -1 }); this.of('gold', INK.gold).turn(x, y - s * 1.09, z, [[0, 0], [r * 0.24, s * 0.05], [0, s * 0.11]], 4); this.c.copy(c);
+    });
+  }
   // A lit pane. Its paint says where on the pane a spot is and which window it is, and mat-town.js puts the room behind it.
   pane(x, y, w, h, z = 0.02, seed = this.r()) {
     const s = [this.skin, this.metal, this.smooth]; this.of('glass'); const c = this.c.clone(), at = (sx, sy) => { this.c.setRGB(4 + sx, sy, seed); return this.v(x + (sx - 0.5) * w, y + (sy - 0.5) * h, z, 0, 0, 1); };
@@ -277,4 +317,10 @@ export function inSight(fixed, order) {
   fixed.mesh.onBeforeRender = (r, scene, camera) => { F.setFromProjectionMatrix(PV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth); let a = 0, b = bins.length; while (a < b && !F.intersectsBox(bins[a].box)) a++; while (b > a && !F.intersectsBox(bins[b - 1].box)) b--; g.setDrawRange(a < b ? bins[a].start : 0, a < b ? bins[b - 1].end - bins[a].start : 0); };
   return fixed;
 }
+// Letters on a grid two wide and four high: [x, y, x, y] for each stroke.
+const LETTERS = {
+  A: [[0, 0, 1, 4], [1, 4, 2, 0], [0.5, 1.4, 1.5, 1.4]], B: [[0, 0, 0, 4], [0, 4, 1.4, 4], [0, 2.1, 1.5, 2.1], [0, 0, 1.5, 0], [1.75, 2.5, 1.55, 3.7], [1.8, 0.35, 1.8, 1.75]], C: [[0, 0.5, 0, 3.5], [0.3, 4, 1.9, 4], [0.3, 0, 1.9, 0]], D: [[0, 0, 0, 4], [0, 4, 1.4, 4], [0, 0, 1.4, 0], [1.85, 0.6, 1.85, 3.4]],
+  E: [[0, 0, 0, 4], [0, 4, 1.8, 4], [0, 2, 1.4, 2], [0, 0, 1.8, 0]], G: [[0, 0.5, 0, 3.5], [0.3, 4, 1.9, 4], [0.3, 0, 1.9, 0], [1.9, 0, 1.9, 1.7], [1.1, 1.7, 1.9, 1.7]], H: [[0, 0, 0, 4], [2, 0, 2, 4], [0, 2, 2, 2]], I: [[0, 0, 0, 4]], O: [[0, 0.5, 0, 3.5], [0.4, 4, 1.6, 4], [2, 0.5, 2, 3.5], [0.4, 0, 1.6, 0]],
+  R: [[0, 0, 0, 4], [0, 4, 1.4, 4], [0, 2, 1.4, 2], [1.8, 2.4, 1.8, 3.6], [0.8, 2, 1.95, 0]], S: [[0.2, 4, 1.9, 4], [0, 2.5, 0, 3.6], [0.3, 2.1, 1.7, 1.9], [2, 0.4, 2, 1.5], [0.1, 0, 1.8, 0]], U: [[0, 0.5, 0, 4], [2, 0.5, 2, 4], [0.4, 0, 1.6, 0]],
+}, WIDTH = { I: 0.2 };
 export const tau = TAU, mix = lerp, rows = (len, step) => max(1, ceil(len / step));
