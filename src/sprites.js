@@ -254,8 +254,25 @@ export class Sprites {
   }
   // Bella on her wheel throws up crumbs, dust and hot sparks behind her.
   rolling(dt, sim) {
-    const b = sim.bella; if (!(b.roll > 0) || b.curl > 0) { this.rollFor = 0; return; } this.rollFor = (this.rollFor || 0) + dt; const l = hypot(b.rollX, b.rollZ) || 1, dx = b.rollX / l, dz = b.rollZ / l;
-    while (this.rollFor > 0.028) { this.rollFor -= 0.028; const s = random() < 0.5 ? -1 : 1, x = b.vx - dx * 0.75 + dz * s * 0.36, z = b.vz - dz * 0.75 - dx * s * 0.36; this.add('streak', x, 0.16, z, -dx * between(2, 6) + dz * s * 2.4, between(1.5, 4.5), -dz * between(2, 6) - dx * s * 2.4, between(0.2, 0.42), TEAM.gold, between(0.1, 0.17)); this.add('puff', x, 0.3, z, -dx * 1.4 + between(-0.6, 0.6), between(0.4, 1), -dz * 1.4 + between(-0.6, 0.6), between(0.45, 0.8), 0xe2c9a8, between(0.24, 0.4), { k: 0.8 }); if (random() < 0.45) this.add('crumb', x, 0.3, z, -dx * between(1, 4) + between(-1.6, 1.6), between(2.4, 5), -dz * between(1, 4) + between(-1.6, 1.6), between(0.6, 1), TEAM.cheese, between(0.07, 0.13)); }
+    const b = sim.bella;
+    if (!(b.roll > 0) || b.curl > 0) { this.rollFor = 0; return; }
+    const l = hypot(b.rollX, b.rollZ) || 1, dx = b.rollX / l, dz = b.rollZ / l;
+    const interval = this.view.calm < 1 ? .084 : .036;
+    this.view.fx?.pulse(b.vx - dx * .46, .42, b.vz - dz * .46, TEAM.fire, 2.31, .98, .18);
+    this.rollFor = min((this.rollFor || 0) + dt, .15);
+    while (this.rollFor > interval) {
+      this.rollFor -= interval;
+      // Emit at the contact that left each mark, including skipped frames.
+      const side = random() < .5 ? -1 : 1, rear = .49 + this.rollFor * l;
+      const x = b.vx - dx * rear + dz * side * .38, z = b.vz - dz * rear - dx * side * .38;
+      const speed = between(2.2, 5.8), out = side * between(1.8, 3.2);
+      this.add('grind', x, .17, z, -dx * speed + dz * out, between(1.4, 3.9), -dz * speed - dx * out,
+        between(.22, .48), TEAM.gold, between(.103, .16));
+      this.add('puff', x, .22, z, -dx * 1.4 + dz * out, between(.34, .8), -dz * 1.4 - dx * out,
+        between(.39, .65), 0xe2c9a8, between(.21, .35), { k: .63 });
+      if (random() < .41) this.add('crumb', x, .3, z, -dx * 2.1 + dz * out, between(2.4, 4.1),
+        -dz * 2.1 - dx * out, between(.5, .86), TEAM.cheese, between(.058, .099));
+    }
   }
   // Wheels from the Gouda Gun leave a tail of fire.
   wheels(dt, sim) { this.shotFor = (this.shotFor || 0) + dt; if (this.shotFor < 0.03) return; this.shotFor = 0; for (const s of sim.shots) { const x = s.x - s.vx * 0.03, z = s.z - s.vz * 0.03; this.add('ember', x + between(-0.2, 0.2), 0.7 + between(-0.2, 0.3), z + between(-0.2, 0.2), s.vx * 0.12, between(0.3, 1.4), s.vz * 0.12, between(0.3, 0.6), TEAM.fire, between(0.05, 0.1)); this.add('puff', x, 0.6, z, s.vx * 0.06, 0.5, s.vz * 0.06, 0.5, 0xd9c3b0, 0.26, { k: 0.6 }); } }

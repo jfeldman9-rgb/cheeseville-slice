@@ -232,3 +232,37 @@ test('the rolling cheddar has a closed rind, inset holes in the tread and faces,
   assert.ok(move.dark.corners / 3 <= 240);
   geo.dispose();
 });
+
+test('a rolling skid stays on the same stones across frame rates and calms to one trail', () => {
+  function roll(frames, calm = 1) {
+    const { trails } = scene(calm);
+    const move = trails.view.moves = { x: 0, z: 0 };
+    const bella = { curl: 0, roll: .75 };
+    const slots = new Set(trails.path);
+    trails.react({ type: 'roll', x: 0, z: 0, dx: 0, dz: -1 });
+    assert.equal(rows(trails.pool).length, calm === 1 ? 5 : 1);
+    for (let i = 1; i <= frames; i++) {
+      move.z = -5 * i / frames;
+      trails.frame(.4 / frames, { bella });
+    }
+    const path = trails.path.slice(0, trails.laid + 1).map(p => p.toArray());
+    assert.equal(path[0][1], move.z);
+    assert.ok(path.length > 18);
+    for (let i = 1; i < path.length; i++) {
+      assert.ok(path[i][1] - path[i - 1][1] < .261);
+      assert.ok(path[i][2] < path[i - 1][2]);
+      assert.ok(path[i][3] < path[i - 1][3]);
+    }
+    assert.ok(trails.path.every(p => slots.has(p)), 'no new vertices in a roll');
+    move.x += 74;
+    trails.frame(.17, { bella });
+    assert.ok(trails.path.every(p => slots.has(p) && p.y === -5));
+    bella.roll = 0;
+    trails.frame(.6, { bella });
+    assert.ok(trails.path.every(p => p.w === 0));
+    return path.flat();
+  }
+  const fast = roll(24), slow = roll(5, .35);
+  assert.equal(fast.length, slow.length);
+  assert.ok(fast.every((v, i) => Math.abs(v - slow[i]) < 1e-6));
+});

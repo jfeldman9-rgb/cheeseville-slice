@@ -14,7 +14,7 @@ export const RIBBONS = 30, NETS = 6, STRANDS = 16, SEGS = 24;                // 
 // crown: over her head and down in front. string: one strand of a net. hoop: a ring that stands across the way it flies and widens as it goes: a bark as you would see sound,
 // or the burst round a headbutt. It is a short length of flared pipe, not a line, so it has a near side and a far side from behind her shoulder and from high up alike.
 const CLAW = 0, WALL = 1, PATH = 2, CROWN = 3, STRING = 4, HOOP = 5;
-const NET_LIFE = 2.62;
+const NET_LIFE = 2.62, PRINT_STEP = .26, TRACK_LIFE = .5;
 
 const VERT = `
 attribute vec4 a0, a1, a2, a3; uniform float uTime; uniform vec3 uHero; uniform vec4 uPath[${SEGS + 1}]; varying vec4 vC, vS, vR; varying vec3 vN; varying float vSeed, vLand;
@@ -42,7 +42,16 @@ void main() {
     vLand = ${QUAY} - p.z;
   } else if (kind < 2.5) {                                      // a3: how far to the side, half its width, height, 1 standing up
     float at = (1. - u) * float(${SEGS}); int i = int(at + .5); vec4 here = uPath[i], a = uPath[max(i - 1, 0)], b = uPath[min(i + 1, ${SEGS})]; vec2 d = a.xy - b.xy; d = dot(d, d) > 1e-6 ? normalize(d) : vec2(s, c); vec2 side = vec2(d.y, -d.x);
-    float wide = a3.y; p = vec3(here.x, a3.z, here.y); p.xz += side * (a3.x + (a3.w > .5 ? 0. : v * wide)); if (a3.w > .5) p.y += v * wide; vC.a *= here.w; vSeed = a1.w;
+    float wide = a3.y, age = max(0., uTime - here.z);
+    p = vec3(here.x, a3.z, here.y);
+    if (a3.w > .5) {
+      // The streamers lift from the tread, then twist toward the ground.
+      float lift = smoothstep(.0, .14, age) * (1. - smoothstep(.14, .42, age));
+      p.xz += side * (a3.x * (1. + 1.06 * lift) + .035 * v);
+      p.y = .13 + (a3.z - .13) * (1. - smoothstep(.03, .35, age))
+        + .16 * lift + v * wide;
+    } else p.xz += side * v * wide;
+    vN.xy = vec2(here.z, age); vC.a *= here.w; vSeed = a1.w; vLand = ${QUAY} - p.z;
   } else if (kind < 3.5) {                                      // a3: radius, half its width, how far to the side, seed
     float head = mix(-1.9, 1.75, quick), tail = mix(-1.9, 1.75, pow(smoothstep(.16, 1., f), 1.5));
     float th = mix(tail, head, u), r = a3.x * (1. + .06 * f);
@@ -142,12 +151,32 @@ void main() {
   } else if (kind < 1.5) {                                      // a hard front with streaks dragged behind it
     float grain = texture2D(tGrain, vec2(w * .28 - f * .5 + vSeed, u * 2.2 + vSeed)).b, fine = texture2D(tGrain, vec2(u * 3. + vSeed, w * .2 - f)).r, ends = smoothstep(0., .07, u) * (1. - smoothstep(.93, 1., u)); if (vC.a > 90.) ends = 1.;
     float front = pow(smoothstep(.72, .97, w), 2.6) * (1. - smoothstep(.98, 1., w)), drag = w * w * smoothstep(.36, .72, grain) * .55; k = max(front, drag) * ends * smoothstep(f * f * 1.25 - .25, f * f * 1.25 + .1, fine * .7 + front * .4); hot = front * (1. - smoothstep(.1, .6, f)); cover = .5;
-  } else if (kind < 2.5) {                                      // wide: a molten track. thin: a streak of speed, each as long as its luck
-    u = 1. - (1. - u) / max(uLaid, .04); if (u < 0.) discard;
-    if (vR.y > .3) {                                            // seven comets side by side, no two as long: white at the wheel, then gold, then orange, bare stone between them
-      float lane = w * 7., id = floor(lane), h = fract(sin(id * 12.9 + vSeed * 40.) * 437.58), mid = 1. - abs(id - 3.) / 4., from = mix(.55, .02, mid * (.4 + .6 * h)), t = clamp((u - from) / (1. - from), 0., 1.), x = (fract(lane) - .5 + (h - .5) * .24) / max(.02, (.3 + .17 * mid) * sqrt(t) * (1.1 - .3 * t)), l = max(0., 1. - x * x);
-      float grain = texture2D(tGrain, vec2(u * .8 - uTime * 2.1, w * .9)).b, haze = (1. - pow(abs(w * 2. - 1.), 3.)) * u * (.16 + .62 * smoothstep(.3, .7, grain)); k = max(sqrt(l) * smoothstep(0., .4, t) * (.72 + .5 * grain), haze); hot = l * t * t * (.35 + .65 * mid); cover = .8;
-    } else { float from = .3 + .5 * vSeed, t = clamp((u - from) / (1. - from), 0., 1.), x = abs(w - .5) * 2. / (.1 + .9 * t); k = sqrt(max(0., 1. - x * x)) * smoothstep(0., .5, t); hot = k * smoothstep(.3, .9, t); cover = .8; } k *= 1. - smoothstep(.96, 1., u);
+  } else if (kind < 2.5) {
+    u = 1. - (1. - u) / max(uLaid, .04);
+    if (u < 0.) discard;
+    float x = abs(w * 2. - 1.), age = vN.y;
+    float px = clamp(fwidth(w), .009, .18);
+    if (vR.y > .3) {
+      // Tracks are laid in the direction of travel. The V repeats in
+      // wheel time and stays attached to the ground through a bounce.
+      float v_ = vN.x * 13. + .46 * x;
+      float stamp = abs(fract(v_ + .5) - .5);
+      float edge = band(x - .56, .082, px);
+      float rim = band(x - .84, .032, px);
+      float tread = band(stamp, .095, clamp(.56 * fwidth(v_), .01, .21)) * (1. - smoothstep(.33, .52, x));
+      float grain = texture2D(tGrain, vec2(vN.x * 2.2, w * .7)).b;
+      float haze = (1. - smoothstep(.38, 1., x)) * (.11 + grain * .3);
+      float flick = smoothstep(.28, .63, grain);
+      k = max(.93 * edge + .67 * rim * flick, .89 * tread + haze);
+      k *= smoothstep(.0, .13, u) * (1. - smoothstep(.18, .48, age));
+      hot = max(edge, tread) * (1. - smoothstep(.015, .29, age));
+      cover = .69;
+    } else {
+      float fade = smoothstep(.032, .079, age) * (1. - smoothstep(.15, .23 + .14 * vSeed, age));
+      float strand = band(x, .65 * fade, px);
+      k = strand * fade * smoothstep(0., .18, u);
+      hot = k * (1. - smoothstep(.085, .22, age)); cover = .73;
+    }
   } else if (kind > 4.5 && vSeed < 0.) {
     // Open arcs round the contact. A bright diamond runs down each one.
     float slot = abs(fract(u * 8. + .5) - .5);
@@ -273,19 +302,54 @@ export class Trails {
           { life: .54 - i * .028, glow: 3.25 - i * .52, deep: .72 - i * .1, wait: i * .079 });
       }
     } else if (e.type === 'roll') {
-      for (const p of this.path) p.set(e.x, e.z, this.time, 0); this.at = null;
-      this.laid = 0; for (const [side, wide, y, color, glow] of [[0, 0.84, 0.13, GOLD, 2.4], [-1, 0.075, 0.3, GOLD, 3], [1, 0.075, 0.3, GOLD, 3], [-0.86, 0.06, 0.8, 0xffe08a, 3], [0.86, 0.06, 0.8, 0xffe08a, 3], [-0.6, 0.045, 1.35, 0xfff0c0, 3], [0.6, 0.045, 1.35, 0xfff0c0, 3]]) this.ribbon(PATH, 0, 0, 0, 1.25, e.face ?? atan2(e.dx, e.dz), random(), color, glow, side, wide, y + (wide < 0.5 ? between(-0.12, 0.12) : 0), 0);
+      for (const p of this.path) p.set(e.x, e.z, this.time, 0);
+      this.at = { x: e.x, z: e.z, time: this.time };
+      this.laid = 1;
+      this.carry = 0;
+      const face = e.face ?? atan2(e.dx, e.dz);
+      this.ribbon(PATH, 0, 0, 0, 1.25, face, random(), GOLD, 2.7, 0, .71, .13, 0);
+      // Two pairs of streamers peel away from the spinning rind.
+      if (this.view.calm === 1) for (const side of [-1, 1]) {
+        this.ribbon(PATH, 0, 0, 0, 1.17, face, random(), WARM, 2.46, side * .54, .077, .45, 1);
+        this.ribbon(PATH, 0, 0, 0, 1.12, face, random(), 0xffe08a, 3.1, side * .42, .052, .89, 1);
+      }
     } else if (e.type === 'laugh') { this.wall(e.x, e.z, 0, PI, 4.4, GOLD, { h: 0.9, life: 0.6, thick: 1.6 }); this.wall(e.x, e.z, 0, PI, 3.2, 0xfff0c0, { h: 0.5, life: 0.5, wait: 0.08 }); }
     else if (e.type === 'smash') this.wall(e.x, e.z, 0, PI, 3.3, FOE, { h: 0.7, life: 0.45, thick: 1.3 });
     else if (e.type === 'net') this.wall(e.x, e.z, 0, PI, 3, TEAL, { h: 0.5, life: 0.4, thick: 1 }); else if (e.type === 'turned') { this.wall(0, 0, 0, PI, 8.6, GOLD, { h: 0.7, life: 0.7, thick: 2.2 }); this.wall(0, 0, 0, PI, 7.9, 0xffe2a8, { h: 1.25, life: 0.5, thick: 0.9, glow: 3.4, wait: 0.04 }); }
     else if (e.type === 'shot') this.wall(e.x - e.dx * 0.4, e.z - e.dz * 0.4, atan2(e.dx, e.dz), 0.7, 2.8, WARM, { h: 0.9, y: 0.6, life: 0.3, thick: 1.1 });
   }
+  // The live point follows the hub. Insert dry prints a fixed distance
+  // apart, even if the phone skips a frame. The time belongs to the print,
+  // so chevrons stay on their stone as the wheel races away.
+  layTrack(x, z) {
+    const last = this.at, dx = x - last.x, dz = z - last.z, dist = hypot(dx, dz);
+    const p = this.path;
+    if (dist > 0) {
+      // On a discontinuous jump, only the last strip's worth can be seen.
+      const count = Math.floor((dist + this.carry) / PRINT_STEP);
+      for (let i = max(1, count - SEGS + 1); i <= count; i++) {
+        const f = (i * PRINT_STEP - this.carry) / dist;
+        const point = p.pop();
+        point.set(last.x + f * dx, last.z + f * dz, last.time + f * (this.time - last.time), 1);
+        p.splice(1, 0, point);
+      }
+      this.laid = min(SEGS, this.laid + count);
+      this.carry += dist - count * PRINT_STEP;
+    }
+    p[0].set(x, z, this.time, 1);
+    last.x = x; last.z = z; last.time = this.time;
+  }
   frame(dt, sim) {
     this.time += dt; this.u.uTime.value = this.time; const m = this.view.moves, b = sim?.bella; if (m) this.u.uHero.value.set(m.x, 0, m.z);
-    // Where she has rolled: a new point every hand's breadth, the oldest dropped. Points fade by their age.
-    if (b && m && dt > 0 && this.until > this.time) {
-      const p = this.path, on = b.roll > 0 && b.curl <= 0; if (on) { const far = this.at ? hypot(m.x - this.at.x, m.z - this.at.z) : 9; if (far > 0.3) { const last = p.pop(); last.set(m.x, m.z, this.time, 1); p.unshift(last); this.at = { x: m.x, z: m.z }; this.laid++; } else p[0].set(m.x, m.z, this.time, 1); }
-      this.u.uLaid.value = min(1, this.laid / SEGS); for (const q of p) q.w = q.z > 0 ? max(0, 1 - (this.time - q.z) / 0.5) : 0;
+    if (this.at && b && m && dt > 0) {
+      const on = b.roll > 0 && b.curl <= 0;
+      if (on) this.layTrack(m.x, m.z);
+      this.u.uLaid.value = this.laid / SEGS;
+      for (let i = 0; i <= this.laid; i++) {
+        const point = this.path[i];
+        point.w = max(0, 1 - (this.time - point.z) / TRACK_LIFE);
+      }
+      if (!on && this.path[0].w <= 0) this.at = null;
     }
     this.mesh.visible = max(this.netUntil, this.until) > this.time; if (!this.mesh.visible && this.time > 600) this.newNight();
   }

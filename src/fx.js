@@ -247,6 +247,8 @@ export class Effects {
     const p = this.impact;
     if (p.k > k) return;
     Object.assign(p, { x, y, z, color, radius, k, k0: k, age: 0, life });
+    // Moving lights can also arrive after the town update, just before draw.
+    this.reflectImpact(0);
   }
   reflectImpact(dt) {
     const p = this.impact, pos = LIGHT.uImpact.value;
