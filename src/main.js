@@ -7,6 +7,7 @@ import { UI, $ } from './ui.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Samples } from './samples.js';
+import { KEY_HINT, Lesson, usedBy, landedBy } from './moves.js';
 import { Perf } from './perf.js';
 import { Quality } from './quality.js';
 
@@ -78,10 +79,11 @@ view.onLens = mozz => { if (hudOn()) ui.lens(mozz); };
 
 // ---------- night ----------
 let hinted = {};
+const lesson = new Lesson(), named = new Set();      // the moves already named since the page loaded
 function startNight() {
   unlockAll(); samples.nightStart(game.night); view.drawArrows({}, '', false); hinted = {}; perf = new Perf(); acc = 0; mapOpen = false; hold = 0; ui.callUntil = ui.shoutUntil = ui.hintUntil = ui.tapUntil = 0;
   sim = new Sim({ items: game.items, court: game.court, post: game.post, wheels: game.wheels, waves: P.waves(game, reply), memory: game.memory, seed: SEED + game.night, dawn: P.dawnOf(game) });
-  ui.newSky(sim); for (const s of SPOTS) if (!game.items[s.id]) view.world.setItem(s.id, s, null);      // no chalk left behind
+  lesson.begin(game.night); ui.newSky(sim); for (const s of SPOTS) if (!game.items[s.id]) view.world.setItem(s.id, s, null);      // no chalk left behind
   lastResult = null; paused = false;
   sim.isVisible = (x, z) => view.mode === 'night' && view.visible(x, z);
   if (params.has('stress')) for (let i = 0; i < 20; i++) { const c = sim.spawn('grunt', 'main'); c.x = (i % 5) - 2; c.z = -14 + Math.floor(i / 5) * 2; c.px = c.x; c.pz = c.z; sim.route(c); }
@@ -90,7 +92,7 @@ function startNight() {
 const TOUCH = matchMedia('(pointer: coarse)').matches;
 // Indy's tips. Short, one at a time, and each only once a night.
 const HINTS = [
-  [1, 'move', () => TOUCH ? 'Drag on the left to run. Hold Crown to bonk on the beat.' : 'WASD to run, hold J to bonk on the beat, K to bark, Space to roll.'],
+  [1, 'move', () => TOUCH ? 'Drag on the left to run. Hold Paw Swipe to swipe on the beat.' : KEY_HINT + ' Hold J to keep swiping on the beat.', 3.5],
   [7, 'goal', () => 'Keep the Great Wheel safe until dawn!'],
   [14, 'bark', () => 'Bark shoves cats back. Shove them at a net!'],
 ];
@@ -98,12 +100,14 @@ const onCourt = () => sim.court.charges > 0 && sim.cats.filter(c => sim.hittable
 const courtHint = () => `Cats on the court! ${TOUCH ? 'Tap me' : 'Press E'} twice to turn it.`;
 const hasNet = () => sim.items.some(i => i.type === 'net');
 function tip(key, text, secs = 4.5, wait = true) {
-  if (hinted[key] || wait && (ui.hintUntil > now || hold > 0 || sim.moving())) return;
+  if (hinted[key] || wait && (ui.hintUntil > now || hold > 0 || sim.moving() || lesson.on)) return;
   hinted[key] = true; ui.hint(text, now, secs);
 }
 function handle(e) {
   view.react(e); audio.hear(e, view.look); samples.event(e, game.night);
   if (e.type === 'call') ui.call(e, now);
+  lesson.used(usedBy(e), sim.time);
+  const hit = landedBy(e); if (hit && !named.has(hit)) { named.add(hit); ui.name(hit, sim, now); }
   if (e.type === 'now') { ui.shout('Now, Bella!', now); ui.hintUntil = ui.callUntil = 0; view.setMode('now', 0.3); hold = 1; }          // two knocks, two beats
   if (e.type === 'sunrise') { ui.shout(e.swept ? 'Every cat caught!' : 'Dawn! You held!', now, 2.4); ui.hintUntil = ui.callUntil = 0; if (mapOpen) toggleMap(); }
   if (e.type === 'net') ui.pop(`+${e.n} caught`, e.x, e.z, now);
@@ -112,7 +116,7 @@ function handle(e) {
     if (e.type === 'dazed') tip('dazed', hasNet() ? 'Seeing stars! Knock him into a net.' : 'He gets back up. Only a net would keep him.');
     if (e.type === 'net') tip('net', 'Got them! Cats in a net stay caught.');
   }
-  if (e.type === 'haul' && !(hinted.haulNext > sim.time)) { hinted.haulNext = sim.time + 30; ui.hint('Bonk the pullers and it rolls back home!', now, 4); }
+  if (e.type === 'haul' && !(hinted.haulNext > sim.time)) { hinted.haulNext = sim.time + 30; ui.hint('They have the Great Wheel! Swipe the pullers!', now, 4); }
   if (e.type === 'turned' && sim.squad.mode === 'follow') tip('rewind', 'Leave the Poms on the court to wind it back.', 5, false);
   if (e.type === 'curl') ui.hint('Bella needs a breather. The Poms have her.', now, 2.6);
 }
@@ -161,7 +165,7 @@ function setMute(v) {
 function toggleMute() { setMute(!audio.muted); if (!audio.muted) { unlockAll(); audio.play('ui'); } }
 function toggleMap() { if (state !== 'night' || paused || hold > 0) return; mapOpen = !mapOpen; view.setMode(mapOpen ? 'map' : 'night', 0.45); layout(); }
 input.on = { pause: () => pause(!paused), map: toggleMap, squad: () => sim?.toggleSquad(), tap: () => { audio.play('tap'); ui.tapUntil = now + 0.5; }, now: () => { audio.play('tap'); if (mapOpen) toggleMap(); if (sim && !sim.nowBella()) { audio.play('no'); if (sim.court.charges < 1) ui.hint(sim.court.rewound ? 'The court has done all it can tonight.' : 'Used up! Poms standing on the court wind it back.', now, 3); } } };
-input.button($('#bAttack'), 'attack'); input.button($('#bRoll'), 'roll'); input.button($('#bBark'), 'bark'); input.button($('#bSquad'), () => input.on.squad()); input.button($('#bNow'), () => input.tapIndy());
+input.button($('#bAttack'), 'attack'); input.button($('#bRoll'), 'roll'); input.button($('#bBark'), 'bark'); input.button($('#bSquad'), () => input.on.squad()); input.button($('#bNow'), () => input.tapIndy()); input.button($('#lesson button'), () => lesson.skip());
 for (const b of document.querySelectorAll('.mute')) b.onclick = toggleMute;
 let quiet = ''; try { quiet = localStorage.getItem(MUTE); } catch { /* fine without */ }
 setMute(!!quiet);
@@ -204,6 +208,7 @@ function frame(t) {
     if (acc < STEP) { Object.assign(input.once, once); once = {}; }
     while (acc >= STEP && !sim.outcome) { sim.step({ ...dir, ...once, hold: input.hold }); once = {}; acc -= STEP; }
     for (const e of sim.drain()) handle(e);
+  lesson.tick(sim.time);
     if (game.night === 0) for (const [at, k, f] of HINTS) if (sim.time > at) tip(k, f(), 5.5);
     if (!hinted.now && game.night === 0 && onCourt() >= 3) tip('now', courtHint(), 6, false);
     if (game.night === 1 && sim.time > 1) tip('n2', 'Big Chonk comes tonight. Roll hits him hardest.', 5.5);
@@ -216,7 +221,7 @@ function frame(t) {
   if (state === 'night' && !paused) perf.scene(view.renderer.info.render);
   if (showStats && !document.hidden) { stats.add(raw * 1000, 0, false); if (t - lastStats > 400) { lastStats = t; $('#stats').textContent = stats.brief(view, quality); } }
   if (isPlan() || state === 'reply') ui.placeSpots();
-  if (hudOn() && sim) { ui.hud(sim, now); ui.markers(sim); if (((t / 100) | 0) !== lastDebug) { lastDebug = (t / 100) | 0; ui.minimap(sim); } }
+  if (hudOn() && sim) { ui.hud(sim, now); ui.lesson(lesson, TOUCH, mapOpen || hold > 0); ui.markers(sim); if (((t / 100) | 0) !== lastDebug) { lastDebug = (t / 100) | 0; ui.minimap(sim); } }
   // The band counts the simulation's own steps, so the music, the marching, the traps and the turning court share one clock.
   samples.tick();
   audio.tick(state === 'night' ? { p: (sim.tick - sim.tick0 + acc / STEP) / EIGHTH_STEPS, rate: paused ? 0 : timeScale * (mapOpen ? 0.5 : 1), sim, ear: view.look, peak: view.midnight } : state === 'drop' ? { p: (view.blend - 1) * view.blendTime * 4, rate: paused ? 0 : 1, sim, ear: view.look } : {});

@@ -15,9 +15,9 @@ Then open http://localhost:8000/. All paths are relative, so it also works from 
 | Action | Desktop | Phone |
 |---|---|---|
 | Move | WASD or arrows | Drag on the left |
-| Crown Combo | J or left click; hold it to bonk on the beat | Crown; hold it to bonk on the beat |
-| Mayor's Bark | K | Bark |
-| Wheel Roll | Space | Roll |
+| Paw Swipe: paw, paw, then a crown headbutt | J or left click; hold it to swipe on the beat | Paw Swipe; hold it to swipe on the beat |
+| Bark | K | Bark |
+| Roll: ride a cheese wheel | Space | Roll |
 | Squad: with me / hold here | L | Squad button |
 | "Now, Bella!" | E twice | Tap Indy twice |
 | Town map (half speed) | Tab | Minimap |
@@ -62,6 +62,9 @@ Then open http://localhost:8000/. All paths are relative, so it also works from 
 | `src/glow.js`, `src/paint.js` | Lantern light as a small map of the town, and the shaders that paint everything with it |
 | `src/react.js` | What each event looks like, sounds like and does to the camera: one row each |
 | `src/fx.js` | Bits, floor marks, mozzarella nets, flashes, and the splats that stay until dawn |
+| `src/moves.js` | The names, keys and descriptions of Bella's moves, and the Night One lesson |
+| `src/movefx.js` | How her moves look: the slash, the gold flash, the shockwave and the wheel she rides |
+| `src/samples.js` | Recorded voices and sound effects |
 | `src/voices.js`, `src/score.js`, `src/audio.js` | Every sound, made in code; the tune, written as numbers; and the player that keeps both on the simulation's clock |
 | `src/quality.js` | Lowers sharpness, then shadows, when frames are rough, and brings them back when they are smooth |
 | `src/ui.js`, `src/input.js`, `src/perf.js`, `src/main.js` | Screens, controls, frame timing, game flow |

@@ -9,6 +9,7 @@ import { REACT } from './react.js';
 import { nightMix } from './sky.js';
 import { SPOT, SPOTS, HOME, DAZE_TIME, BEAT_STEPS, NET_REARM } from './config.js';
 import { nightShot, nightView, LENS, CROWD, THIN, beside } from './frame.js';
+import { MoveFx, RIDE_R } from './movefx.js';
 
 const { sin, cos, min, max, abs, PI, hypot, atan2, floor, exp } = Math;
 const PLAN_FOV = 14;               // a long lens keeps rooftops from leaning over the map
@@ -72,7 +73,7 @@ export class View {
   }
 
   effects() {
-    const s = this.scene, fx = this.fx = new Effects(s, this.renderer); fx.calm = this.calm < 1 ? 0.5 : 1;
+    const s = this.scene, fx = this.fx = new Effects(s, this.renderer); this.moves = new MoveFx(s); fx.calm = this.calm < 1 ? 0.5 : 1;
     // The reactions that belong to a character or the whole picture rather than to a spot on the ground.
     Object.assign(fx, {
       struck: (id, k, dx, dz) => { const a = this.animOf(id); a.age = 0; a.k = min(1.2, k); a.way = dx || dz ? atan2(dx, dz) : a.way; },
@@ -95,7 +96,10 @@ export class View {
   animOf(id) { let a = this.anim.get(id); if (!a) { if (this.anim.size > 90) this.anim.clear(); this.anim.set(id, a = { age: 9, k: 0, way: 0, thump: 9 }); } return a; }
   // A clean street, two fresh blobs for the lens, and nobody mid-tumble.
   newNight() { this.fx.wipe(); this.fx.clear(); this.anim.clear(); this.helmets.length = 0; this.licking = 0; LIGHT.uLick.value = 0; this.lensLeft = 2; this.lensAt = this.clock - 20; this.recoil = new Recoil(this.calm); for (const f of this.world.flames) f.lit = true; }
-  react(e) { const r = REACT[e.type]; if (!r) return; r.fx(this.fx, e); r.cam(this.recoil, e); }
+  react(e) {
+    if (e.type === 'swing') this.moves.swing(e); else if (e.type === 'strike' && e.third) this.moves.crown(e); else if (e.type === 'bark') this.moves.bark(e);
+    const r = REACT[e.type]; if (!r) return; r.fx(this.fx, e); r.cam(this.recoil, e);
+  }
 
   drawArrows(counts, court, show) {
     for (const c of [...this.arrows.children]) { this.arrows.remove(c); c.geometry.dispose(); c.material.dispose(); }
@@ -247,7 +251,7 @@ export class View {
     this.drawScout(camDt);
     // Short-lived lights: a glow Bella carries, a warm one on the Great Wheel, and every flash from fx.js.
     const lights = this.lit ||= []; lights.length = 0; if (sim) lights.push({ x: sim.bella.vx, z: sim.bella.vz, r: 2.7, k: 0.3 }, { x: W.great.position.x, z: W.great.position.z, r: 3.2, k: 0.42 }); lights.push(...this.fx.lights);
-    W.burn(dt, t, this.beat - this.beatN, sim ? sim.lamps : null, lights); this.fx.update(dt, W.courtAngle);
+    W.burn(dt, t, this.beat - this.beatN, sim ? sim.lamps : null, lights); this.fx.update(dt, W.courtAngle); this.moves.frame(dt, this.camera);
     if (this.licking) { this.licking += dt; LIGHT.uLick.value = min(1, this.licking / 2.2); }
     const map = this.mode === 'plan' || this.mode === 'map', turning = !!sim && sim.court.phase !== 'idle';
     W.runSeams(camDt, sim ? sim.court.pos : plan ? plan.court : 'main', this.mode === 'title' || this.mode === 'window' ? 0.35 : turning ? 0.5 : 1, turning ? 1 : 0, map ? 1 : 0);
@@ -257,14 +261,25 @@ export class View {
     this.renderer.render(this.scene, this.camera);
   }
   // Bella, Indy and the Poms. Bella's clock stops with her during hit-stop; nobody else's does.
+  // Two swipes turn her from side to side. For the headbutt she rears back, then throws herself forward behind the crown.
+  strikePose(b, r, t, hurt) {
+    const x = 1 - b.strike / b.swingLen;
+    if (b.stop > 0) r.sq = 0.88;
+    if (b.combo < 3) { r.yaw += (b.combo === 1 ? 1 : -1) * (sin(min(1, x / 0.6) * PI / 2) * 1.1 - 0.6) * (1 - x * x); r.pitch = 0.16 * sin(x * PI); this.troupes.bella.push(r, poseOf(b.combo === 1 ? 'swipeR' : 'swipeL', t, x), hurt); return; }
+    r.y += sin(x * PI) * 0.4; r.pitch = x < 0.38 ? -0.42 * sin(x / 0.38 * PI / 2) : x < 0.54 ? lerp(-0.42, 0.85, (x - 0.38) / 0.16) : 0.85 * (1 - ease((x - 0.54) / 0.46));
+    this.troupes.bella.push(r, poseOf('butt', t, x), hurt);
+  }
   drawFriends(dt, sim, at, t) {
     const R = this.troupes, b = sim.bella, bt = this.beat, turnY = this.turnY; let p = at(b); b.vx = p.x; b.vz = p.z;
-    const r = { x: p.x, z: p.z, yaw: turnY(b, dt, 20), scale: SIZE.bella, flash: 0 }, hurt = b.hurt > 0 && sin(t * 40) > 0 ? 0xff9aa8 : 0xffffff; this.roller = 0;
-    this.fx.keep('bella', true, p.x, p.z, 1.08, 0xffd95a, 0.62);
-    if (b.curl > 0) { r.sq = 0.6 + sin(t * 3) * 0.03; R.bella.push(r, poseOf('dizzy', t * 0.4)); } else if (b.roll > 0) { r.y = 1.28; this.roller = 1; R.bella.push(r, poseOf('up', t)); } else if (b.strike > 0) {
-      const f = 1 - b.strike / b.swingLen, third = b.combo === 3, side = b.combo === 2 ? -1 : 1, hit = clamp01((b.swingLen - b.strike) / 5);
-      r.y = third ? sin(min(1, f * 1.5) * PI) * 0.45 : 0; r.yaw += third ? f * f * 6.28 : side * (0.9 - 1.8 * ease(min(1, f * 1.6))); r.way = b.face; r.long = 1 + 0.22 * sin(hit * PI * 0.9); r.lean = 0.18 * hit * (1 - f); if (b.stop > 0) r.sq = 0.88;
-      R.bella.push(r, poseOf('swing', t, f), hurt);
+    const r = { x: p.x, z: p.z, yaw: turnY(b, dt, 20), scale: SIZE.bella, flash: 0 }, hurt = b.hurt > 0 && sin(t * 40) > 0 ? 0xff9aa8 : 0xffffff;     this.fx.keep('bella', true, p.x, p.z, 1.08, 0xffd95a, 0.62);
+    // Rolling, she hops onto a wheel of cheese. It goes to crumbs when the roll ends, and she drops back down.
+    const rolling = b.roll > 0 && b.curl <= 0; this.up = (this.up || 0) + ((rolling ? 1 : 0) - (this.up || 0)) * (1 - Math.exp(-dt * 26)); if (this.up < 0.01) this.up = 0;
+    this.moves.warm(this.renderer, this.camera, this.scene); this.moves.follow(p.x, p.z, r.yaw, rolling ? this.up : 0, dt);
+    if (rolling) r.y = this.up * (RIDE_R * 2 - 0.05);
+    if (this.rode && !rolling) this.fx.burst({ x: p.x, z: p.z }, 'crumb', 12, 0xffc53d, { v: 4, up: 3, y: 0.7, size: 0.14 }); this.rode = rolling;
+    if (b.curl > 0) { r.sq = 0.6 + sin(t * 3) * 0.03; R.bella.push(r, poseOf('dizzy', t * 0.4)); } else if (rolling) { r.y += Math.abs(sin(t * 24)) * 0.06; r.roll = sin(t * 15) * 0.1; r.pitch = 0.12; R.bella.push(r, poseOf('ride', t)); } else if (b.strike > 0) {
+      this.strikePose(b, r, t, hurt);
+    } else if (b.barkCool > 1.1) {
     } else if (b.barkCool > 1.1) { const f = (1.4 - b.barkCool) / 0.3; r.sq = 1 + 0.2 * sin(f * PI); r.way = b.face; r.lean = -0.25 * sin(f * PI); R.bella.push(r, poseOf('bark', t), hurt); } else if (b.moving) { r.y = abs(sin(bt * PI * 2)) * 0.1; r.way = b.face; r.lean = 0.12; R.bella.push(r, poseOf('march', bt), hurt); } else R.bella.push(r, poseOf('idle', t), hurt);
     const i = sim.indy; p = at(i);
     R.indy.push({ x: p.x, z: p.z, yaw: turnY(i, dt), scale: SIZE.indy, y: i.moving ? abs(sin(bt * PI * 2)) * 0.09 : 0 }, i.slash > 0 ? poseOf('slash', t, 1 - i.slash / 0.3) : sim.court.phase === 'rumble' && sim.court.shout ? poseOf('up', t) : i.moving ? poseOf('march', bt) : poseOf('idle', t + 1));
@@ -311,7 +326,6 @@ export class View {
     const wheel = (x, y, z, rx = 0, ry = 0, rz = 0, k = 1) => { if (nw < 90) W.wheels.setMatrixAt(nw++, M.compose(v.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz, 'YXZ')), one.setScalar(k))); };
     for (let k = 0; k < min(60, sim.wheels); k++) { W.storeSlot(k, slot); wheel(slot.x, slot.y, slot.z); }
     for (const w of sim.dropped) wheel(w.x, 0.5 + abs(sin(this.beat * PI)) * 0.25, w.z, PI / 2, t * 2);
-    if (this.roller) wheel(b.vx, 0.64, b.vz, t * 20, b.vy_, PI / 2, 1.52);
     // Near cats first, with outlines. Then the far ones without.
     const near = c => hypot(c.x - this.look.x, c.z - this.look.z) < OUTLINE_R; this.starN = 0;
     this.drawHelmets(dt, sim, false);
@@ -360,7 +374,7 @@ export class View {
   }
   drawPlan(plan, t) {
     const W = this.world, R = this.troupes;
-    this.stars.visible = this.eyes.visible = false; this.shotMesh.count = 0; this.fx.keep('bella', false); this.fx.keep('target', false); if (this.mode !== 'window') this.helmets.length = 0; else for (const far of [false, true]) this.drawHelmets(0, null, far);
+    this.moves.hide(); this.rode = false; this.up = 0; this.stars.visible = this.eyes.visible = false; this.shotMesh.count = 0; this.fx.keep('bella', false); this.fx.keep('target', false); if (this.mode !== 'window') this.helmets.length = 0; else for (const far of [false, true]) this.drawHelmets(0, null, far);
     if (!plan) return;
     const goal = plan.court === 'main' ? 0 : -PI / 2, turn = W.courtAngle + (goal - W.courtAngle) * 0.12; W.turnCourt(abs(goal - turn) < 0.002 ? goal : turn); W.court.position.y = 0;
     const slot = this.slot ||= new T.Vector3(), M = this.mat ||= new T.Matrix4(); let n = 0;

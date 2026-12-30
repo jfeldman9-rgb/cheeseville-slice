@@ -43,6 +43,7 @@ export const SOUNDS = {
   bark: (a, e) => { v(a, 'bark', e, { note: 72, gain: 0.9, pri: 5 }); v(a, 'bark', e, { note: 74, gain: 0.8, at: 0.13, pri: 5 }); },
   roll: (a, e) => { v(a, 'roll', e, { gain: 0.9, pri: 4 }); v(a, 'whoosh', e, { note: 52, gain: 0.6 }); },
   bounce: (a, e) => v(a, 'thud', e, { note: e.by === 'gun' ? 53 : 48, gain: 0.5 }),
+  bowl: (a, e) => { v(a, 'thud', e, { note: 50, gain: 0.6 }); v(a, 'splat', e, { note: 56, gain: 0.4 }); },
   ouch: (a, e) => { v(a, 'bark', e, { note: 80, gain: 0.55, pri: 5 }); v(a, 'thud', e, { gain: 0.6 }); },
   curl: (a, e) => { v(a, 'mew', e, { note: 69, gain: 0.5, pri: 4 }); v(a, 'mew', e, { note: 64, gain: 0.45, at: 0.26, pri: 4 }); },
   laugh: (a, e) => { for (let i = 0; i < 5; i++) v(a, 'bark', e, { note: 81 - i % 2 * 2, gain: 0.4, at: i * EIGHTH / 2, pri: 4 }); v(a, 'crown', e, { note: 86, gain: 0.35 }); },

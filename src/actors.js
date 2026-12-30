@@ -5,7 +5,7 @@ import { outline, shellOf } from './geom.js';
 import { figure } from './paint.js';
 import { FACTORIES, PIVOT, createCharacter } from './characters.js';
 
-const root = new T.Matrix4(), outer = new T.Matrix4(), part = new T.Matrix4(), tmp = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), s = new T.Vector3(1, 1, 1), one = new T.Vector3(1, 1, 1), tone = new T.Color();
+const root = new T.Matrix4(), outer = new T.Matrix4(), part = new T.Matrix4(), tmp = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), s = new T.Vector3(1, 1, 1), one = new T.Vector3(1, 1, 1), big = new T.Vector3(), tone = new T.Color();
 const ZERO = [0, 0, 0];
 export const LOOSE = { grunt: 24, zoomie: 8, chonk: 3 };       // helmets that can lie about in the street
 
@@ -89,15 +89,23 @@ export class Troupe {
 // Standard poses. t is a running clock, offset per character. Every call writes into the same few numbers, so drawing
 // a whole street of cats makes no garbage; use the result before asking for another.
 const P = Object.fromEntries(Object.keys(PIVOT).map(k => [k, [0, 0, 0]])), S = Math.sin;
-const set = (k, x = 0, y = 0, z = 0) => { const a = P[k]; a[0] = x; a[1] = y; a[2] = z; };
+const set = (k, x = 0, y = 0, z = 0, k4 = 0) => { const a = P[k]; a[0] = x; a[1] = y; a[2] = z; a[3] = k4; };
 export function poseOf(kind, t, x = 0) {
-  for (const k in P) { const a = P[k]; a[0] = a[1] = a[2] = 0; }
+  for (const k in P) { const a = P[k]; a[0] = a[1] = a[2] = 0; a[3] = 0; }
   const a = S(t * 14) * 0.9;
   switch (kind) {
     case 'run': set('legL', a); set('legR', -a); set('armL', -a * 0.8, 0, 0.2); set('armR', a * 0.8, 0, -0.2); set('tail', 0, S(t * 9) * 0.4); set('cape', 0.5 + S(t * 14) * 0.12, 0, S(t * 7) * 0.08); set('head', S(t * 14) * 0.05, 0, S(t * 7) * 0.05); break;
     // On the beat: t counts beats. Two steps to each, and a nod on every one. x is 1 for whoever is too heavy to hurry.
     case 'march': { const f = t - Math.floor(t), l = S(t * Math.PI * (x ? 1 : 2)) * (x ? 0.6 : 0.8), hit = Math.exp(-f * 6); set('legL', l); set('legR', -l); set('armL', -l * 0.7, 0, 0.18); set('armR', l * 0.7, 0, -0.18); set('head', 0.3 * hit, 0, S(t * Math.PI) * 0.07); set('tail', 0, S(t * Math.PI) * 0.6); set('cape', 0.2 + 0.18 * hit, 0, S(t * Math.PI) * 0.1); break; }
     case 'swing': { const w = Math.min(1, x * 1.6); set('armL', -1.9 + w * 2.3, 0, 0.5); set('armR', -1.9 + w * 2.3, 0, -0.5); set('cape', 0.5 + 0.7 * S(w * 3), 0, S(w * 3.1) * 0.5); set('head', -0.25 + 0.4 * w); set('tail', 0, 0.5); set('legL', -0.5); set('legR', 0.6); break; }
+    // Bella's combo: right paw, left paw, then the crown. x runs from 0 to 1 through the hit. The paw swells as it flies, and so does the crown.
+    case 'swipeR': case 'swipeL': {
+      const m = kind === 'swipeR' ? 1 : -1, go = 1 - (1 - Math.min(1, x / 0.6)) ** 3, [hit, rest] = m > 0 ? ['armR', 'armL'] : ['armL', 'armR'];
+      set(hit, -1.5, m * (-1.4 + go * 2.6), 0, 1.25 + 1.25 * S(Math.PI * Math.min(1, x * 1.15))); set(rest, 0.7, 0, m * 0.5); set('head', 0, m * (go - 0.5) * 0.7); set('cape', 0.7, m * (0.5 - go) * 1.2); set('tail', 0, m * (0.5 - go) * 1.6); break;
+    }
+    case 'butt': { const go = Math.min(1, Math.max(0, (x - 0.38) / 0.16)); set('head', -0.55 + go * 1.05, 0, 0, 1 + go * (1 - x) * 0.75); set('armL', 0.5 + go * 0.8, 0, 0.6); set('armR', 0.5 + go * 0.8, 0, -0.6); set('legL', go * 0.7); set('legR', -go * 0.5); set('cape', 0.2 + go * 1.1); set('tail', -go * 0.5); break; }
+    // Trotting on top of the wheel with her arms out for balance.
+    case 'ride': set('legL', S(t * 24) * 1.1); set('legR', -S(t * 24) * 1.1); set('armL', -0.2, 0, 1.75 + S(t * 15) * 0.3); set('armR', -0.2, 0, -1.75 + S(t * 15) * 0.3); set('head', -0.1, 0, S(t * 15) * 0.08); set('cape', 0.95 + S(t * 20) * 0.12); set('tail', 0, S(t * 20) * 0.6); break;
     case 'slash': set('armR', -2.2 + x * 2.6, 0, -0.3); set('armL', 0.4, 0, 0.3); set('cape', 0.7); break;
     case 'bark': set('head', -0.35); set('armL', 0.6, 0, 0.6); set('armR', 0.6, 0, -0.6); set('cape', 0.9); break;
     case 'reach': set('armL', -1.5, 0, 0.1); set('armR', -1.5, 0, -0.1); set('legL', a * 0.8); set('legR', -a * 0.8); set('tail', 0, S(t * 8) * 0.3); set('cape', 0.2); break;
