@@ -2,7 +2,7 @@
 // The view reads the state and drains `events` each frame.
 import {
   AREAS, NODES, EDGES, COURT_R, ARC_HALF, RUMBLE_TIME, TURN_TIME, HOME, STORES, HAUL_PATH,
-  SPOT, postAt, CATS, NET_HOLD, NET_REARM, RETURN_AFTER, DAZE_TIME, WHEEL_EVERY, STREET_CAP, LAST_LIGHT, SUNRISE, HAUL_EACH, HAUL_MOST,
+  SPOT, postAt, CATS, NET_HOLD, NET_REARM, NET_RADIUS, GUN_RANGE, trapRadius, GUN_REARM, SWISS_STUN, RETURN_AFTER, DAZE_TIME, WHEEL_EVERY, STREET_CAP, LAST_LIGHT, SUNRISE, HAUL_EACH, HAUL_MOST,
   BEAT_STEPS, EIGHTH_STEPS, SNAP_TIME, LAMPS, SNUFF_R, RELIGHT_R, LAMP_HOLD,
 } from './config.js';
 
@@ -11,12 +11,17 @@ const { hypot, atan2, sin, cos, min, max, abs, PI } = Math;
 const clamp = (v, a, b) => min(b, max(a, v));
 const angDiff = (a, b) => atan2(sin(a - b), cos(a - b));
 const dist = (a, b) => hypot(a.x - b.x, a.z - b.z);
+const isNet = it => it.type === 'net';
+const openNet = it => isNet(it) && !it.fuse;
+const floorTrap = it => isNet(it) || it.type === 'swiss';
+const swipeReach = c => c.type === 'chonk' ? 2.3 : 1.7;
 const steps = t => Math.round(t / STEP);
 // Bella's Crown Combo, in steps. The blow lands WINDUP steps after she starts, so a held button can land it on the beat.
 const WINDUP = 5, SWING = [EIGHTH_STEPS, EIGHTH_STEPS, 25];
 // Hit-stop, in seconds: a light hit, the third hit, and anything that lands on Big Chonk. Only she and the cats she hit freeze.
 export const STOP = { light: 0.035, third: 0.09, chonk: 0.14 };
 export const BARK_REACH = 6.5, BARK_HALF = 0.8;      // metres, and half the cone in radians; the shockwave is drawn to match
+const PARRY_TIME = 0.35;         // the last 21 steps of a visible windup
 const GUARD_R = 5.5;            // Bella this close to the Great Wheel keeps the cats from starting to haul it
 const ACTIVE = new Set(['walk', 'chew', 'sniff', 'vault', 'grab', 'flee', 'haul', 'hole']);
 
@@ -256,7 +261,7 @@ export class Sim {
     this.tick0 = this.tick;          // Indy's first knock is beat one, so nothing waits for the music
     this.emit('now', { x: 0, z: 0 }); this.emit('knock', { n: 0, x: this.indy.x, z: this.indy.z });
     // A net that was just about to close does so on that knock. After this, only the court makes a sound.
-    for (const it of this.items) if (it.fuse) this.fireNet(it, 2.3);
+    for (const it of this.items) if (it.fuse) this.fireNet(it, NET_RADIUS);
     return true;
   }
   // Two knocks, three clunks of 30 degrees, two beats of falling, then the traps: one on every eighth note.
@@ -415,10 +420,10 @@ export class Sim {
   }
   hittable(c) { return this.active(c) && c.state !== 'hole'; }
   // The nearest primed trap this cat could be sent into. With `face`, only ones roughly that way.
-  trapNear(c, range, face = null, only = null) {
+  trapNear(c, range, face = null, accepts = floorTrap) {
     let best = null, bd = range;
     for (const it of this.items) {
-      if (it.type !== 'net' && (it.type !== 'swiss' || only === 'net') || !this.primed(it)) continue;
+      if (!accepts(it) || !this.primed(it)) continue;
       const d = dist(it, c);
       if (d < bd && (face === null || abs(angDiff(atan2(it.x - c.x, it.z - c.z), face)) < 1.6) && this.clearLine(c.x, c.z, it.x, it.z)) { bd = d; best = it; }
     }
@@ -427,7 +432,7 @@ export class Sim {
   // Dizzy cats weigh nothing: one knock sends them into a net, if there is one that way.
   toss(c, face = null, range = 8) {
     if (c.daze <= 0 || c.type === 'chonk' || c.air > 0) return false;
-    const net = this.trapNear(c, range, face, 'net');
+    const net = this.trapNear(c, range, face, isNet);
     if (net) { this.launch(c, net.x + (this.rand() - 0.5), net.z + (this.rand() - 0.5), 0.55); c.stun = max(c.stun, 1.6); }
     return !!net;
   }
@@ -451,11 +456,44 @@ export class Sim {
     if (n) b.stop = big ? STOP.chonk : third ? STOP.third : STOP.light;
     this.emit('strike', { x: b.x + sin(b.face), z: b.z + cos(b.face), face: b.face, dx: sin(b.face), dz: cos(b.face), n, third, combo: b.combo, big });
   }
-  bark() {
+  // The gold button promises an attack that really could land. Use the
+  // same reach and camera check when the cat takes its swing.
+  threatensBella(c) {
     const b = this.bella;
-    const t = this.nearest(b, 9);
+    return dist(c, b) - c.r < swipeReach(c) - 0.3 && this.isVisible(c.x, c.z) && this.isVisible(b.x, b.z);
+  }
+  parryTarget() {
+    const b = this.bella;
+    if (b.barkCool > 0 || b.roll > 0 || b.curl > 0 || this.moving()) return null;
+    let first = null;
+    for (const c of this.cats) {
+      if (c.attack <= 0 || c.attack > PARRY_TIME || c.stun > 0 || !this.hittable(c)) continue;
+      if ((!first || c.attack < first.attack) && this.threatensBella(c)) first = c;
+    }
+    return first;
+  }
+  parry(c) {
+    c.attack = 0;
+    if (c.type === 'chonk') {
+      c.sit = 2;
+      this.emit('sit', { id: c.id, x: c.x, z: c.z, cat: c.type });
+      return;
+    }
+    // A return lob can go over Bella's head. Leave a closing net alone.
+    // Even a perfect parry must still land and spring a net to count.
+    const net = this.trapNear(c, 8, null, openNet);
+    if (net) {
+      this.launch(c, net.x, net.z, 0.55); c.stun = 1.6;
+    } else {
+      c.daze = c.stun = 2;
+      this.emit('dazed', { id: c.id, x: c.x, z: c.z, cat: c.type });
+    }
+  }
+  bark() {
+    const b = this.bella, incoming = this.parryTarget();
+    const t = incoming || this.nearest(b, 9);
     if (t) b.face = atan2(t.x - b.x, t.z - b.z);
-    b.barkCool = 1.4;
+    b.barkCool = incoming ? 0.7 : 1.4;
     if (t) this.barkTarget = t;
     let n = 0;
     for (const c of this.cats) {
@@ -465,11 +503,12 @@ export class Sim {
       n++;
       this.dropWheel(c);
       if (c.state === 'haul' || c.state === 'grab' || c.state === 'chew') { c.state = 'walk'; this.route(c); }
+      if (c === incoming) { this.parry(c); continue; }
       if (this.toss(c, a)) continue;
       if (c.type === 'chonk') { c.kx += sin(a) * 2; c.kz += cos(a) * 2; } else { c.kx += sin(a) * 9; c.kz += cos(a) * 9; c.stun = max(c.stun, 0.6); }
       c.attack = 0;
     }
-    this.emit('bark', { x: b.x, z: b.z, dx: sin(b.face), dz: cos(b.face), face: b.face, target: t && t.id, n });
+    this.emit('bark', { x: b.x, z: b.z, dx: sin(b.face), dz: cos(b.face), face: b.face, target: t && t.id, n, parried: !!incoming });
   }
   burst(at, r, dmg) {
     for (const c of this.cats) if (this.hittable(c) && dist(c, at) < r) {
@@ -570,7 +609,7 @@ export class Sim {
       else if (t) {
         p.moving = false; p.tug = true; p.face = atan2(t.x - p.x, t.z - p.z); t.tug = 0.25;
         // Poms drag a dizzy cat to a net by the cape.
-        const net = t.daze > 0 && this.trapNear(t, 9, null, 'net');
+        const net = t.daze > 0 && this.trapNear(t, 9, null, isNet);
         if (net) {
           const d = dist(net, t) || 1, vx = (net.x - t.x) / d * dt * 1.3, vz = (net.z - t.z) / d * dt * 1.3;
           this.moveBy(t, vx, vz, min(t.r, 0.5)); this.moveBy(p, vx, vz, 0.35, true); p.drag = true; p.moving = true;
@@ -630,7 +669,7 @@ export class Sim {
     if (c.state === 'hole') {
       if (c.t >= -1e-6 && c.t - dt < -1e-6) this.emit('fall', { id: c.id, x: c.x, z: c.z, cat: c.type });
       if (c.t > 1.4 && this.onEighth()) {
-        c.state = 'walk'; c.t = 0; c.stun = c.trapAge ? 4 : 3; if (c.out) { [c.x, c.z] = c.out; c.px = c.x; c.pz = c.z; c.out = null; }
+        c.state = 'walk'; c.t = 0; c.stun = SWISS_STUN[c.trapAge || 0]; if (c.out) { [c.x, c.z] = c.out; c.px = c.x; c.pz = c.z; c.out = null; }
         this.settle(c, min(c.r, 0.5)); this.route(c); this.emit('pop', { id: c.id, x: c.x, z: c.z, cat: c.type });
       }
       return;
@@ -728,10 +767,8 @@ export class Sim {
     if (c.attack > 0) {              // warning shown on the ground, then the swipe lands
       c.attack -= dt;
       if (c.attack > 0) return true;
-      const reach = chonk ? 2.3 : 1.7;
-      // A swipe only counts if the player could see it coming, so both of them have to be in the picture.
-      if (dist(c, b) - c.r < reach - 0.3 && this.isVisible(c.x, c.z) && this.isVisible(b.x, b.z)) this.hurtBella(c);
-      if (chonk) for (const p of this.poms) if (dist(p, c) < reach + 0.6 && p.dizzy <= 0) { p.dizzy = 6; this.emit('dizzy', { x: p.x, z: p.z }); }
+      if (this.threatensBella(c)) this.hurtBella(c);
+      if (chonk) for (const p of this.poms) if (dist(p, c) < swipeReach(c) + 0.6 && p.dizzy <= 0) { p.dizzy = 6; this.emit('dizzy', { x: p.x, z: p.z }); }
       this.emit(chonk ? 'smash' : 'swipe', { id: c.id, x: c.x, z: c.z, dx: sin(c.face), dz: cos(c.face), cat: c.type });
       c.cool = chonk ? 3.4 : 2.2;
       return true;
@@ -826,7 +863,7 @@ export class Sim {
   trapUnder(c) {
     if (c.air > 0) return false;
     for (const it of this.items) {
-      if (it.spent || it.cool > 0 || (it.type !== 'net' && it.type !== 'swiss') || dist(it, c) > 1.55 + c.r * 0.3) continue;
+      if (it.spent || it.cool > 0 || (it.type !== 'net' && it.type !== 'swiss') || dist(it, c) > trapRadius(c.r)) continue;
       if (c.wary && c.launched <= 0 && c.stun <= 0 && this.memory.trap === it.type) {
         c.wary = false; c.dodge = it.spot; this.emit('dodge', { id: c.id, x: c.x, z: c.z, cat: c.type });
       }
@@ -876,6 +913,11 @@ export class Sim {
     c.x += (it.x - c.x) * 0.35; c.z += (it.z - c.z) * 0.35;
     if (!wait) this.emit('fall', { id: c.id, x: c.x, z: c.z, cat: c.type });
   }
+  // The barrel clears the first metre and a half. After that the whole
+  // shot must stay on the street, including the open side of the court.
+  canAim(gun, at) {
+    return at.z > -21 && dist(gun, at) < GUN_RANGE && this.clearLine(gun.x, gun.z, at.x, at.z, 1.5);
+  }
   stepItems(dt) {
     for (const it of this.items) {
       const waiting = it.cool > 0;
@@ -884,16 +926,16 @@ export class Sim {
         this.emit('rearm', { x: it.x, z: it.z });
         for (const c of this.cats) if (this.canTrap(c)) this.trapUnder(c);     // whoever is sitting on it goes straight in
       }
-      if (it.fuse && this.tick >= it.fuse) this.fireNet(it, 2.3);
+      if (it.fuse && this.tick >= it.fuse) this.fireNet(it, NET_RADIUS);
       if (it.type !== 'gouda') continue;
       let t = this.barkTarget;
-      const can = c => c && this.hittable(c) && c.z > -21 && dist(c, it) < 13 && this.clearLine(it.x, it.z, c.x, c.z, 1.5);
+      const can = c => c && this.hittable(c) && this.canAim(it, c);
       if (!can(t)) t = this.nearest(it, 11, can);
       if (!t || this.moving()) continue;
       const a = atan2(t.x - it.x, t.z - it.z);
       it.aim += angDiff(a, it.aim) * min(1, dt * 8);
       if (it.cool > 1e-6 || abs(angDiff(a, it.aim)) > 0.15 || !this.onEighth()) continue;      // she only ever speaks on the beat
-      it.cool = [3, 2.5, 2][it.age]; this.used.gouda++;
+      it.cool = GUN_REARM[it.age]; this.used.gouda++;
       this.shots.push({ x: it.x + sin(a), z: it.z + cos(a), px: it.x, pz: it.z, vx: sin(a) * 13, vz: cos(a) * 13, t: 1.5, age: 0, hit: new Set() });
       this.emit('shot', { x: it.x + sin(a) * 1.3, z: it.z + cos(a) * 1.3, dx: sin(a), dz: cos(a), spot: it.spot });
     }

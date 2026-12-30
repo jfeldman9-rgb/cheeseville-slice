@@ -22,7 +22,17 @@ window.__slice = { errors: [] };
 <main id="game">
   <canvas id="world" aria-label="The Gate district of Cheeseville"></canvas>
   <pre id="stats" aria-hidden="true" hidden></pre>
-  <div id="spots"></div>
+  <div id="townPlan" hidden>
+    <svg id="coverage" aria-hidden="true"></svg>
+    <svg id="escapeTrail" aria-hidden="true"><polyline/><polyline/></svg>
+    <div id="spots">
+      <div class="landmark" id="gate">Gate</div>
+      <div class="landmark" id="escape">Wheel’s<br>only exit</div>
+      <div class="route" id="viaAlley"></div>
+      <div class="route" id="viaCourt"></div>
+    </div>
+    <button id="wheelGuide" aria-pressed="false" aria-label="Trace the Great Wheel’s escape route"><span class="landmark" id="greatWheel">Great Wheel</span></button>
+  </div>
   <div id="edges" aria-hidden="true"></div>
   <div id="safe" aria-hidden="true"></div>
   <button id="sound" class="mute" aria-label="Sound"></button>
@@ -32,24 +42,60 @@ window.__slice = { errors: [] };
   <section id="title" class="screen">
     <h1><span>Cheeseville</span>The Long Night</h1>
     <div class="cast"><img src="assets/portraits/por_indy.png" alt="Indy"><img src="assets/portraits/por_bella.png" alt="Bella" class="big"><img src="assets/portraits/por_pom_guard.png" alt="Pomeranian guard"></div>
-    <div class="row"><button id="start" class="go">Defend the Gate</button><button id="continue" hidden>Continue</button></div>
+    <div class="row"><button id="start" class="go">Protect the Great Wheel</button><button id="continue" hidden>Continue</button></div>
   </section>
 
-  <aside id="plan" hidden>
-    <header><h2 id="planTitle"></h2><p class="purse" id="purse"></p></header>
-    <div class="scroll">
-      <div class="cards" id="cards"></div>
-      <div class="opt"><h3>Court opens to</h3><div class="seg" id="court"><button data-v="main">Main Street<small></small></button><button data-v="cellar">Cellar<small></small></button></div></div>
-      <div class="opt"><h3>Pom squad</h3><div class="seg" id="posts"></div></div>
-      <p id="belief" hidden></p>
-    </div>
-    <footer><p id="tip" role="status"></p><div class="row"><button id="undo">Undo</button><button id="erase">Erase chalk</button><button id="ready" class="go">Ready</button></div></footer>
+  <aside id="evening" hidden>
+    <header>
+      <div class="row"><h2 id="planTitle"></h2><p class="purse" id="purse" role="status"></p></div>
+      <p id="objective">Cats enter at the gate. <span>Keep the <strong>Great Wheel</strong> in town until dawn.</span></p>
+      <p id="goals" hidden></p>
+      <div id="warning" role="status" hidden><strong id="waveChange"></strong><span id="allowance"></span></div>
+    </header>
+    <section id="plan" hidden>
+      <div class="scroll">
+        <div id="equipment">
+          <div class="row" id="responses" hidden></div>
+          <div id="legend"></div>
+          <p id="placement" hidden></p>
+          <div class="cards" id="cards"></div>
+        </div>
+        <div id="commands" hidden>
+          <div class="opt">
+            <h3 id="exitLabel">Court exit</h3>
+            <div class="seg" id="court" role="group" aria-labelledby="exitLabel"><button data-v="main">Main Street<small></small></button><button data-v="cellar">Cellar<small></small></button></div>
+            <p id="courtNote"></p>
+          </div>
+          <div class="opt">
+            <h3 id="squadLabel">Pom squad</h3>
+            <div class="seg" id="posts" role="group" aria-labelledby="squadLabel"></div>
+            <p id="postNote"></p>
+          </div>
+        </div>
+        <div id="pop" hidden>
+          <h3 id="popName"></h3><p id="popInfo"></p>
+          <div class="row"><button id="popMove">Move free</button><button id="popSell">Pick up</button><button id="popClose">Close</button></div>
+        </div>
+      </div>
+      <div class="row tools">
+        <button id="orders" aria-controls="commands" aria-expanded="false"></button>
+        <button id="erase">Erase chalk<small></small></button>
+      </div>
+      <footer>
+        <div class="row feedback"><p id="belief" hidden></p><p id="tip" role="status"></p><button id="undo">Undo</button></div>
+        <div class="row actions"><p id="summary"></p><button id="ready" class="go">Build plan</button></div>
+      </footer>
+    </section>
+    <section id="reply" hidden>
+      <div class="scroll">
+        <div class="head"><img src="assets/portraits/por_daisy.png" alt="Queen Daisy"><div><h2>Queen Daisy answers</h2><p id="replyText"></p></div></div>
+        <p id="reason"></p>
+        <p id="advice"></p>
+      </div>
+      <div class="row"><button id="fix">Change one thing</button><button id="go" class="go">Start night</button></div>
+    </section>
   </aside>
-  <div id="pop" hidden><b id="popName"></b><div class="row"><button id="popMove">Move</button><button id="popSell">Pick up</button></div></div>
 
-  <section id="reply" class="card" hidden>
-    <img src="assets/portraits/por_daisy.png" alt="Queen Daisy"><div><h2>Queen Daisy answers</h2><p id="replyText"></p><div class="row"><button id="fix">Change one thing</button><button id="go" class="go">Go</button></div></div>
-  </section>
 
   <div id="hud" hidden>
     <div id="sky" role="img"><div id="track"></div><b id="dawnIn"></b></div>
@@ -63,7 +109,7 @@ window.__slice = { errors: [] };
       <div id="call" role="status" hidden><img src="assets/portraits/por_tommy.png" alt="Sir Tommy"><p></p><i id="callDir"><svg viewBox="0 0 24 24"><path d="M3 9h9V4l9 8-9 8v-5H3z"/></svg></i></div>
     </div>
     <div class="corner"><button id="mini" aria-label="Town map"><canvas width="132" height="150"></canvas></button><div><button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></button><button class="mute" aria-label="Sound"></button></div></div>
-    <div id="lesson" role="status" hidden><i></i><div><small></small><b></b><p></p></div><button>Skip</button></div>
+    <div id="lesson" role="status" hidden><i aria-hidden="true"></i><div><b></b><p></p></div><small></small><button aria-label="Skip lessons">Skip</button></div>
     <div id="pad">
       <button id="bNow" aria-keyshortcuts="E"><kbd aria-hidden="true">E</kbd><img src="assets/portraits/por_indy.png" alt=""><span>Tap twice</span></button>
       <button id="bSquad" aria-keyshortcuts="L"><kbd aria-hidden="true">L</kbd><img src="assets/portraits/por_pom_guard.png" alt=""><span></span></button>

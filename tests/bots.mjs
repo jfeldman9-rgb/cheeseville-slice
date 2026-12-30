@@ -42,10 +42,11 @@ export const BOTS = {
     return { x: m.x, z: m.z, attack: d < 3.5 && frame % 14 === 0, bark: d < 6 && crowd >= 2, roll: (d > 2 && d < 7 && crowd >= 2) || (d < 3 && s.cats.some(c => c.attack > 0 && c.attack < 0.3)) };
   },
 };
-export function play(g, bot, { seed = 7, chalk = true, watch } = {}) {
+export function play(g, bot, { seed = 7, chalk = true, afterReply, watch } = {}) {
   g = P.copy(g);
   if (chalk) P.buildChalk(g);
   const reply = P.daisyReply(g);
+  if (afterReply) afterReply(g, reply);
   const s = new Sim({ items: g.items, court: g.court, post: g.post, wheels: g.wheels, waves: P.waves(g, reply), memory: g.memory, seed, dawn: P.dawnOf(g) });
   let peak = 0;
   while (!s.outcome && s.time < 600) { s.step(BOTS[bot](s)); s.events.length = watch ? s.events.length : 0; if (watch) watch(s); peak = Math.max(peak, s.cats.length); }

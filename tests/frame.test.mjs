@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import { nightShot, nightView, lookPoint, streetAcross, beside, LENS, LOW_TURN } from '../src/frame.js';
-import { AREAS, COURT_R, SPOT } from '../src/config.js';
+import { AREAS, COURT_R, SPOT, SPOTS, HOME, NODES } from '../src/config.js';
 
 const near = (a, b, d = 0.25) => assert.ok(Math.abs(a - b) <= d, `${a} is not about ${b}`);
 const deg = r => r * 180 / Math.PI;
@@ -97,6 +97,38 @@ function shooting(w, h, low) {
     land: { x: 9, z: 0 }, scene, world, foliage, helmets: [], recoil: { p: [0, 0, 0, 0], jx: 0, jy: 0, step() {} }, moves: { all: null }, desktop: {}, watchCourt() {} });
 }
 const nobody = (x, z) => ({ bella: { x, z, vx: x, vz: z }, indy: { x: x + 1, z: z + 1 }, great: { x: 0, z: 17.5 }, poms: [], items: [], dropped: [], shots: [], cats: [], court: still });
+test('the roads share one flat mesh and the completed scout follows a changed exit', () => {
+  const v = Object.assign(shooting(390, 844, false), { scene: new T.Scene(), arrows: new T.Group() });
+  v.drawArrows({ main: 33, alley: 8 }, 'cellar', true);
+  assert.equal(v.arrows.children.length, 1);
+  const g = v.arrows.children[0].geometry, { position, normal } = g.attributes;
+  assert.ok(position.count / 3 < 80, 'a band or arrow takes only two triangles');
+  for (let i = 0; i < normal.count; i++) assert.ok(normal.getY(i) > 0.99, 'paint faces the overhead camera');
+  v.startScout('main', 'cellar', true);
+  const old = v.scout.m;
+  assert.equal(v.scout.m.geometry.drawRange.count, v.scout.dash.length * 6);
+  assert.ok(v.scout.dash.at(-1)[0] > 10);
+  v.startScout('main', 'main', true);
+  assert.equal(old.parent, null);
+  assert.ok(v.scout.dash.at(-1)[1] > 10);
+  assert.equal(v.scout.t, v.scout.d);
+  v.drawArrows({}, '', false);
+  v.stopScout();
+  assert.equal(v.scene.children.length + v.arrows.children.length, 0);
+});
+
+test('the plan above a phone drawer keeps the whole town inside the camera clipping planes', () => {
+  for (const [w, h, top, bottom] of [[390, 844, 65, 451], [375, 667, 62, 360], [320, 568, 18, 320]]) {
+    const v = shooting(w, h, false);
+    v.mode = 'plan'; v.inset = { l: 6, r: 6, t: top, b: bottom }; v.moveCamera(0.1, null, null);
+    for (const [x, z] of [NODES.gate, HOME, ...SPOTS.map(s => [s.x, s.z])]) {
+      const point = new V3(x, 0, z).project(v.camera);
+      assert.ok(point.z > -1 && point.z < 1, `${w}×${h} ground clipped at ${x}, ${z}`);
+      const p = v.project(x, 0, z);
+      assert.ok(p.x >= 6 && p.x <= w - 6 && p.y >= top && p.y <= h - bottom);
+    }
+  }
+});
 // Bella stands somewhere until the camera has come to rest.
 function stand(v, x, z, more = {}) { const sim = nobody(x, z); Object.assign(v, more); v.focus.set(x, 0, z); v.rig = null; for (let i = 0; i < 90; i++) v.moveCamera(1 / 20, sim.bella, sim); return sim; }
 const LOWS = [[390, 844], [844, 390], [1280, 720]].map(([w, h]) => Object.assign(shooting(w, h, true), { name: `${w}x${h}` })), HIGHS = LOWS.map(l => Object.assign(shooting(l.size.w, l.size.h, false), { name: l.name }));

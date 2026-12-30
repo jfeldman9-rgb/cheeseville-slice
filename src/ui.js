@@ -1,6 +1,7 @@
 // DOM screens and HUD.
-import { CARDS, SPOTS, SPOT, POSTS, AGES, NIGHTS, LAST_LIGHT, WHEEL_MEDAL } from './config.js';
+import { CARDS, CATS, SPOTS, SPOT, POSTS, AGES, NIGHTS, NODES, HOME, HAUL_PATH, LAST_LIGHT, WHEEL_MEDAL, NET_HOLD, NET_REARM, SWISS_STUN, GUN_REARM } from './config.js';
 import * as P from './plan.js';
+import { coverage } from './coverage.js';
 import { MOVES, LESSONS } from './moves.js';
 
 export const $ = s => document.querySelector(s);
@@ -16,6 +17,7 @@ const MARK = {
   wheel: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ffc53d"/><circle cx="9" cy="9" r="2.2" fill="#8a4a00"/><circle cx="15" cy="13" r="2.6" fill="#8a4a00"/><circle cx="9" cy="16" r="1.6" fill="#8a4a00"/></svg>',
 };
 const BUTTON = { swipe: '#bAttack', bark: '#bBark', roll: '#bRoll' };
+const ALERTS = ['#call', '#hint', '#haul'];
 // A comic burst round a box w by h: walk round its edge and pull every other point outward, by a little and a lot in turn.
 const SPIKE = 15;
 function burst(w, h) {
@@ -34,25 +36,182 @@ const pct = f => Math.round((f || 0) * 100) + '%';
 const wheels = n => `${n} wheel${n === 1 ? '' : 's'}`;
 const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
 
+const EXIT = { main: 'Main Street', cellar: 'Cellar' };
+const ITEM = { net: 'net', wall: 'wall', swiss: 'Swiss floor', gouda: 'gun' };
+const POST_JOB = {
+  bella: 'Follow Bella and help her fight.',
+  court: 'Rewind the court once for a second turn.',
+  alley: 'Guard the alley and drag dizzy cats to nets.',
+  gun: 'Double the gun’s fire rate while they crew it.',
+};
+const postName = id => POSTS.find(p => p.id === id).name;
+const NET_LOCATION = {
+  yard: 'in the gate yard', throat: 'at the court entrance', street: 'on Main Street',
+  cellarA: 'at the cellar mouth', cellarB: 'at the end of the cellar',
+  alleyN: 'at the top of the alley', alleyM: 'in the middle of the alley', alleyS: 'at the foot of the alley',
+};
+export function bamaPraise(catches) {
+  let best, count = 0;
+  for (const [spot, n] of catches) if (n > count) { best = spot; count = n; }
+  const praise = count ? `Your net ${NET_LOCATION[best]} caught ${count} cat${count === 1 ? '' : 's'}, Bella!` : 'The Great Wheel is safe, Bella!';
+  return `${praise} We held the town together!`;
+}
+
+// Show what this cheese does at its present age. Only promise a change
+// in traffic if making it Fresh would really remove a cat from the forecast.
+export function inspectDefense(plan, id) {
+  const { type, age } = plan.items[id];
+  if (!age) return CARDS[type].blurb;
+  const detail = {
+    net: `Holds ${NET_HOLD[age]} ordinary cats. Resets in ${NET_REARM[age]} s.`,
+    wall: age === 2 ? 'When this wall breaks, three blocks roll back at the cats.' : 'Takes more chewing to break than a Fresh wall.',
+    swiss: `Cats pop out dizzy for ${SWISS_STUN[age]} s. Put a net nearby.`,
+    gouda: `Ready every ${GUN_REARM[age]} s. Poms on the gun double its rate.`,
+  }[type];
+  const fresh = P.copy(plan), alley = SPOT[id].route === 'alley', route = alley ? 'alley' : 'main';
+  fresh.items[id].age = 0;
+  const count = g => P.routeCounts(P.waves(g))[route];
+  return count(plan) > count(fresh) ? `${detail} Its smell draws 1 extra cat via ${alley ? 'Alley' : 'Court'}.` : detail;
+}
+
+const emptyCellar = (g, chalk) => !['cellarA', 'cellarB'].some(id => g.items[id] || chalk[id]);
+function defense(spot, type) {
+  const where = { yard: 'Gate', alleyS: 'Alley', gunYard: 'Gate', gunWest: 'West', gunEast: 'East' };
+  return `${where[spot] || SPOT[spot].name} ${ITEM[type]}`;
+}
+function buildList(chalk) {
+  const types = Object.values(chalk);
+  return Object.keys(CARDS).filter(t => types.includes(t)).map(t => {
+    const n = types.filter(k => k === t).length;
+    return `${n} ${ITEM[t]}${n === 1 ? '' : 's'}`;
+  }).join(' + ') || 'Keep defenses';
+}
+
+// After Build, a purchase comes out of the bait Indy left in the stores.
+// The one gun is a free move even if the purse happens to match its cost.
+export function placementHint(g, type, chalk, extra) {
+  const gun = type === 'gouda', post = gun && P.gunSpot(g);
+  if (post && g.items[post].age) return 'Tap a square to move free. The gun becomes Fresh again.';
+  if (extra.length) {
+    const lost = extra.length === 1 ? 'the ' + defense(extra[0], chalk[extra[0]]).toLowerCase() : `${extra.length} proposals`;
+    return `Tap a gold spot. An extra ${ITEM[type]} skips ${lost}.`;
+  }
+  if (!post && g.wheels === CARDS[type].cost) return 'Uses your last wheels. Cats will go straight for the Great Wheel.';
+  if (gun) return 'Tap a square. Gold shows clear shots with Bark.';
+  if (Object.keys(chalk).length) return Object.values(chalk).some(k => CARDS[k].kind === 'floor') ?
+    'Tap a gold spot, even over chalk.' : 'Tap a gold spot to buy.';
+  return `Tap a gold spot to buy. ${wheels(g.wheels - CARDS[type].cost)} left.`;
+}
+
+// Undo already holds the exact previous plan. Use it to keep the receipt and
+// both map highlights in step, even after opening Orders and coming back.
+function lastChange(before, g, fix) {
+  if (!before) return { text: '', skipped: [] };
+  const added = Object.keys(g.items).find(s => !before.items[s]);
+  const removed = Object.keys(before.items).find(s => !g.items[s]);
+  const skipped = P.displacedChalk(before, g), exit = EXIT[P.courtFor(g)];
+  let text;
+  if (added) {
+    const item = defense(added, g.items[added].type);
+    text = removed ? `${item} moved. It’s Fresh again.` : `${item} placed.`;
+    if (fix && !removed) {
+      const effects = { net: 'Only nets keep cats caught.', wall: 'A wall buys time for a net to reset.', swiss: 'Cats pop back out dizzy.', gouda: 'Bark to aim the gun at a group.' };
+      text += ' ' + effects[g.items[added].type];
+    }
+    if (!removed && !g.wheels) text += ' No bait left. Cats go straight for the Great Wheel.';
+    if (skipped.length) {
+      const lost = skipped.length === 1 ? defense(skipped[0], before.chalk[skipped[0]]) : `${skipped.length} chalk marks`;
+      const reserve = P.budget(g).left > P.CHALK_RESERVE ? `at least ${P.CHALK_RESERVE}` : P.CHALK_RESERVE;
+      const reason = g.wheels >= P.CHALK_RESERVE ? ` to keep ${reserve} in stores` : '. The stores are low';
+      text += ` ${lost} skipped${reason}.`;
+    }
+  } else if (removed) {
+    text = `${defense(removed, before.items[removed].type)} picked up. ${wheels(g.wheels - before.wheels)} refunded.`;
+  } else if (before.post !== g.post) {
+    text = `Poms · ${postName(g.post)}. ${squadJob(g)}`;
+  } else if (before.courtSet !== g.courtSet || before.court !== g.court) {
+    const path = g.court === 'main' ? 'Cats head toward the Great Wheel.' :
+      emptyCellar(g, g.chalk) ? 'The empty Cellar only fools three cats. Turn the court before others climb over!' : 'Cats turn into the dead end.';
+    text = fix ? `Court opened to ${exit}. ${path}` : `${exit} confirmed. Erasing chalk will keep this exit.`;
+  } else {
+    text = `Chalk erased. Paid defenses stay. ${exit} ${P.courtFor(before) === P.courtFor(g) ? 'stays open' : 'reopens'}.`;
+  }
+  return { text, added, removed, skipped };
+}
+function squadJob(g) {
+  if (g.post === 'gun' && !P.gunSpot(g) && !Object.values(P.affordableChalk(g)).includes('gouda')) return 'No gun planned. The Poms hold the gate yard.';
+  return POST_JOB[g.post];
+}
+
+// Both the move labels and the lesson protect the same crown-to-feet span.
+function projectBella(view, b) {
+  const feet = view.project(b.x, 0, b.z), head = view.project(b.x, 3.2, b.z);
+  const r = Math.max(38, Math.abs(feet.y - head.y) * 0.52);
+  const box = { l: Math.min(feet.x, head.x) - r, r: Math.max(feet.x, head.x) + r,
+    t: Math.min(head.y, feet.y) - 8, b: Math.max(head.y, feet.y) + 8 };
+  return { feet, head, box };
+}
+
+// Prefer Indy's hint slot. If someone is already there, try the edges of
+// the occupied rectangles instead of scanning every pixel of the screen.
+export function lessonAt({ w, h }, safe, { left, top, width, height, boxes }, bella) {
+  const x0 = safe.l + 8, x1 = w - safe.r - width - 8, y0 = safe.t + 6, y1 = h - safe.b - height - 6;
+  const clear = (l, t, r) => l >= r.r + 5 || l + width <= r.l - 5 || t >= r.b + 5 || t + height <= r.t - 5;
+  const fits = (l, t) => l >= x0 && l <= x1 && t >= y0 && t <= y1 && clear(l, t, bella) && boxes.every(r => clear(l, t, r));
+  if (fits(left, top)) return { l: left, t: top };
+  const xs = [left, x0, x1], ys = [top, y0, y1];
+  for (const r of [...boxes, bella]) {
+    xs.push(Math.ceil(r.r + 6), Math.floor(r.l - width - 6));
+    ys.push(Math.ceil(r.b + 6), Math.floor(r.t - height - 6));
+  }
+  let best = null, distance = Infinity;
+  for (const l of xs) for (const t of ys) {
+    const d = Math.abs(l - left) + Math.abs(t - top);
+    if (d < distance && fits(l, t)) { best = { l, t }; distance = d; }
+  }
+  return best;
+}
+
 export class UI {
   constructor(view, on) {
     this.view = view; this.on = on; this.card = null; this.moving = null; this.sel = null;
-    $('#cards').innerHTML = Object.entries(CARDS).map(([k, c]) => `<button data-card="${k}">${svg(k)}<span>${c.name}</span><small>${c.blurb}</small><b>${c.cost} wheels</b></button>`).join('');
+    $('#legend').innerHTML = `<span class="chalk">${svg('net')}Indy’s chalk · proposed</span><span>${svg('wall')}Built · Fresh → Ripe → Vintage</span>`;
+    $('#cards').innerHTML = Object.entries(CARDS).map(([k, c]) =>
+      `<button data-card="${k}">${svg(k)}<span>${c.short}</span><b></b><small>${c.effect}</small><span class="detail">${c.blurb}</span></button>`
+    ).join('');
     $('#posts').innerHTML = POSTS.map(p => `<button data-v="${p.id}">${p.name}</button>`).join('');
-    $('#cards').onclick = e => { const b = e.target.closest('button'); if (!b) return; this.moving = null; this.card = this.card === b.dataset.card ? null : b.dataset.card; on.sound('ui'); this.tip(this.card ? `${CARDS[this.card].blurb} Tap a glowing spot.` : ''); this.refresh(); };
+    $('#cards').onclick = e => {
+      const b = e.target.closest('button'); if (!b || b.disabled) return;
+      this.closePop(); this.moving = null; this.card = this.card === b.dataset.card ? null : b.dataset.card;
+      on.sound('ui'); this.tip(); this.refresh();
+    };
+    $('#responses').onclick = e => {
+      const b = e.target.closest('button');
+      if (!b || !this.fix || this.edited) return;
+      if (b.dataset.buy) on.place(b.dataset.buy, this.options.spot);
+      else on.post(this.options.post);
+    };
     $('#court').onclick = e => { const b = e.target.closest('button'); if (b) on.court(b.dataset.v); };
     $('#posts').onclick = e => { const b = e.target.closest('button'); if (b) on.post(b.dataset.v); };
+    $('#orders').onclick = () => {
+      this.closePop(); this.card = this.moving = null;
+      this.orders($('#commands').hidden); this.tip(); this.refresh(); on.sound('ui');
+    };
+    $('#wheelGuide').onclick = () => {
+      const trace = $('#wheelGuide').getAttribute('aria-pressed') !== 'true';
+      this.closePop(); this.card = this.moving = null; this.refresh();
+      $('#wheelGuide').setAttribute('aria-pressed', trace); on.sound('ui');
+      this.tip(trace ? 'Only the alley is wide enough to haul the Great Wheel out. Stop the pullers before they reach the gate!' : '');
+    };
     $('#undo').onclick = on.undo; $('#erase').onclick = on.erase; $('#ready').onclick = on.ready; $('#go').onclick = on.go; $('#fix').onclick = on.fix;
-    $('#popMove').onclick = () => { this.moving = this.sel; this.card = null; this.closePop(); this.tip('Tap a new spot. Moving cheese makes it Fresh again.'); this.refresh(); };
+    $('#popMove').onclick = () => { this.moving = this.sel; this.card = null; this.closePop(); this.orders(false); this.tip(); this.refresh(); };
     $('#popSell').onclick = () => { const s = this.sel; this.closePop(); on.sell(s); };
-    this.spots = SPOTS.map(s => { const b = document.createElement('button'); b.dataset.spot = s.id; b.onclick = () => this.tapSpot(s.id); $('#spots').append(b); return { s, b }; });
-    this.labels = ['main', 'alley'].map(r => { const d = document.createElement('div'); d.className = 'route'; $('#spots').append(d); return { r, d }; });
+    $('#popClose').onclick = () => { this.closePop(); this.refresh(); this.tip(); on.sound('ui'); };
+    this.spots = SPOTS.map(s => { const b = document.createElement('button'); b.dataset.spot = s.id; b.dataset.kind = s.kind; b.onclick = () => this.tapSpot(s.id); $('#spots').append(b); return { s, b }; });
     this.names = [0, 1].map(() => { const el = document.createElement('b'); el.hidden = true; el.innerHTML = '<svg><path/></svg><span></span>'; $('#names').append(el); return { el, until: 0, box: null }; });
     this.edges = [0, 1, 2].map(() => { const d = document.createElement('div'); d.hidden = true; d.innerHTML = '<i></i><span></span>'; $('#edges').append(d); return d; });
     $('#winded').innerHTML = '<i></i>'.repeat(6);
     this.pops = [0, 1, 2, 3].map(() => { const d = document.createElement('b'); d.hidden = true; $('#pops').append(d); return { d, until: 0 }; });
-    // Daisy's memory, pinned to the route the player defended most.
-    this.memo = document.createElement('div'); this.memo.className = 'memo'; $('#spots').append(this.memo);
     // The letters travel inside style.css, and a browser unpacks them only when they are first used. Ask now, then have the HUD measured again (main.js does that on a resize), so nothing is ever placed by the size of a stand-in.
     if (document.fonts?.load) Promise.all(['Display', 'Text'].map(f => document.fonts.load(`700 16px "Cheeseville ${f}"`))).then(() => dispatchEvent(new Event('resize')), () => { /* the stand-ins will do */ });
     this.press();
@@ -65,61 +224,237 @@ export class UI {
     for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => up(e.pointerId));
     addEventListener('keydown', e => { if (KEYS[e.code] && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) down(e.code, $(KEYS[e.code])); }); addEventListener('keyup', e => up(e.code)); addEventListener('blur', () => { for (const by of [...held.keys()]) up(by); });
   }
-  tip(t) { $('#tip').textContent = t || this.defaultTip || ''; }
-  closePop() { this.sel = null; show($('#pop'), false); }
+  tip(t) {
+    if (!t && this.sel) t = inspectDefense(this.plan, this.sel);
+    if (!t && this.card) t = CARDS[this.card].blurb;
+    if (!t && this.moving) t = 'Tap a gold spot to move for free. The cheese becomes Fresh again. Tap its old spot to cancel.';
+    if (!t && !$('#commands').hidden) {
+      const action = matchMedia('(pointer: coarse)').matches ? 'tap Indy twice' : 'press E twice';
+      t = `In combat, ${action} to turn the court and spring ready traps near cats.`;
+    }
+    const memory = !t && this.plan?.memory && !this.before && !this.reply;
+    show($('#belief'), !!memory); show($('#tip'), !memory);
+    $('#tip').textContent = t || this.defaultTip || '';
+  }
+  orders(open) {
+    show($('#commands'), open); show($('#equipment'), !open);
+    $('#orders').setAttribute('aria-expanded', open);
+    $('#plan .scroll').scrollTop = 0;
+  }
+  closePop() {
+    this.sel = null; show($('#pop'), false);
+    show($('#equipment'), $('#commands').hidden);
+  }
+  clearSelection() { this.card = this.moving = null; this.closePop(); }
   tapSpot(id) {
     const g = this.plan, it = g.items[id];
-    if (this.moving) { const from = this.moving; this.moving = null; if (from !== id) this.on.move(from, id); this.refresh(); return; }
+    if (this.moving) {
+      if (this.moving !== id) return this.on.move(this.moving, id);
+      this.clearSelection(); this.refresh(); this.tip(); return;
+    }
     if (it) {
-      this.card = null; this.sel = id; $('#popName').textContent = `${AGES[it.age]} ${CARDS[it.type].name}`; $('#popSell').textContent = `Pick up (+${CARDS[it.type].cost})`; $('#popMove').hidden = false; show($('#pop'), true); this.refresh(); return;
+      if (this.sel === id) { this.closePop(); this.refresh(); this.tip(); return; }
+      this.card = null; this.sel = id; this.orders(false);
+      const c = CARDS[it.type];
+      $('#popName').textContent = `${SPOT[id].name} · ${AGES[it.age]} ${c.name}`;
+      $('#popInfo').textContent = this.fix ? 'Moving resets age to Fresh. Pick up gives a full refund but uses your only change. You can’t replace it tonight.' :
+        'Cheese ages from Fresh to Ripe to Vintage. Moving resets it to Fresh. Pick up for a full refund.';
+      $('#popSell').textContent = `Pick up (+${c.cost})`;
+      show($('#equipment'), false); show($('#pop'), true); this.refresh(); this.tip(); return;
     }
     this.closePop();
     if (this.card) return this.on.place(this.card, id);
-    if (this.chalk[id]) { this.on.place(this.chalk[id], id); return; }
-    this.tip(SPOT[id].kind === 'cannon' ? 'A cannon post. Pick the Gouda Gun first.' : `${SPOT[id].name}. Pick a cheese card first.`);
+    if (this.chalk[id]) return this.on.place(this.chalk[id], id);
+    if (this.fix && id === this.options.spot && this.options.cards.length) {
+      this.orders(false); this.refresh();
+      return this.tip(`${SPOT[id].name}. Use the pink offer to build here, or choose another card.`);
+    }
+    this.refresh();
+    this.tip(SPOT[id].kind === 'cannon' ? 'A square cannon post. Pick the Gouda Gun first.' : `${SPOT[id].name}. Pick a card first, then tap a gold spot.`);
   }
-  // state: {plan, chalk, counts, fix, edited, canUndo}
+  // A plan refresh follows an edit or a phase change. Inspecting a card only
+  // refreshes the controls, leaving the last change and the Undo stack intact.
   showPlan(state) {
     Object.assign(this, state);
-    const g = this.plan;
-    $('#planTitle').textContent = this.fix ? 'Change one thing?' : `${NIGHTS[g.night].title}: evening`;
-    this.defaultTip = this.fix ? (this.edited ? 'That is your one change. Undo it, or go.' : 'Make one change, or go as you are.') : Object.keys(this.chalk).length ? (g.night === 1 && !g.items.alleyM ? 'Indy left the middle alley to you. Ready builds the rest, or change anything you like.' : 'Indy sketched a plan in chalk. Ready builds it, or change anything you like.') : ![...Object.values(g.items)].some(i => i.type === 'net') ? 'No nets yet. Every cat you beat tonight will get back up.' : 'Pick a cheese card, then tap a spot.';
-    const m = g.memory; show($('#belief'), !!m && !this.fix);
-    if (m) {
-      const where = m.route === 'main' ? 'Main Street' : 'the side alley', trap = { net: 'nets', swiss: 'Swiss floor' }[m.trap];
-      $('#belief').textContent = trap ? `Daisy remembers your ${trap} on ${where}. Every third cat will hop over ${m.trap === 'net' ? 'one' : 'it'}.` : `Daisy remembers how you guarded ${where}. More cats will come the other way.`;
-      this.memo.innerHTML = `<img src="assets/portraits/por_daisy.png" alt="">${m.trap ? svg(m.trap) : ''}<span>Daisy<br>remembers</span>`;
+    const g = this.plan, { now, spend, left } = P.budget(g, this.chalk);
+    this.change = lastChange(this.before, g, this.fix);
+    $('#planTitle').textContent = NIGHTS[g.night].title;
+    $('#purse').innerHTML = `<b>${now}</b> now · <b>${spend}</b> to build · <b>${left}</b> left`;
+    $('#purse').setAttribute('aria-label', `${wheels(now)} now, ${spend} to build, ${left} left`);
+    const { counts } = this.forecast;
+    $('#viaCourt').textContent = `${counts.main} via Court`;
+    $('#viaAlley').textContent = `${counts.alley} via Alley`;
+    $('#plan').classList.toggle('locked', this.edited);
+    show($('#objective'), !this.fix && !g.memory);
+    show($('#goals'), !!g.memory && !this.fix);
+    if (g.memory) {
+      const { route, trap } = g.memory;
+      const strong = route === 'main' ? 'court' : 'alley';
+      const jump = trap === 'net' ? 'Nets were used most. Every third new cat tries to hop one anywhere in town.' :
+        trap === 'swiss' ? 'Swiss floors were used most. Every third new cat tries to hop one anywhere in town.' : '';
+      $('#belief').innerHTML = `Flexible groups avoid the better-guarded ${strong}.<br>${jump}`;
+      $('#goals').innerHTML = `Win by keeping the <strong>Great Wheel</strong> until dawn.<br><strong>Bonus medals</strong> · Catch ${NIGHTS[g.night].goal} cats · Wheel travel under ${pct(WHEEL_MEDAL)}`;
     }
-    this.memo.hidden = !m;
-    show($('#erase'), !this.fix && Object.keys(g.chalk).length > 0); $('#ready').textContent = this.fix ? 'Go' : 'Ready';
+    show($('#warning'), !!this.reply);
+    this.options = this.reply ? P.responses(g, this.reply) : null;
+    $('#viaCourt').classList.toggle('threat', this.reply?.route === 'main');
+    $('#viaAlley').classList.toggle('threat', this.reply?.route === 'alley');
+    if (this.reply) this.daisy();
+    const exit = EXIT[P.courtFor(g)], undoCourt = !g.courtSet && g.chalkCourt && g.chalkCourt !== g.court;
+    show($('#erase'), !this.fix && (!!undoCourt || Object.keys(g.chalk).length > 0));
+    $('#erase small').textContent = undoCourt ? `Reopens ${EXIT[g.court]}` : `Keeps ${exit}`;
+    $('#undo').disabled = !this.before;
+    $('#ready').textContent = this.fix ? 'Start night' : 'Build plan';
+    $('#summary').innerHTML = `${buildList(this.chalk)} · Open ${exit}<small>Daisy answers next</small>`;
+    this.defaultTip = this.change.text || this.planTip(spend);
     this.tip(); this.refresh();
-    const tall = $('#plan').offsetHeight; if (tall !== this.tall) { this.tall = tall; dispatchEvent(new Event('resize')); }       // on a phone the drawer is only as tall as tonight needs, and main.js gives the town the rest
+  }
+  daisy() {
+    const { wave, route, text } = this.reply, { from, to } = this.forecast;
+    const { cards, spot, post } = this.options, g = this.plan;
+    const side = route === 'alley' ? 'Alley' : 'Court';
+    $('#replyText').textContent = text;
+    $('#reason').textContent = this.reply.reason;
+    $('#waveChange').textContent = `Wave ${wave.wave} · ${side} ${from} → ${to} · +${wave.n} cats`;
+    $('#allowance').textContent = this.fix ? (this.edited ? 'Change used' : '1 change left') : '';
+    const location = SPOT[spot].name;
+    const buy = cards.map(k => {
+      const c = CARDS[k], title = `${c.short} · ${c.cost}, leaves ${g.wheels - c.cost}`;
+      return `<button data-buy="${k}">${title}<small>${location} · ${k === 'wall' ? 'delay' : 'catch'}</small></button>`;
+    });
+    if (post) {
+      const trade = { court: 'No rewind while away', gun: 'Leave cannon duty', bella: 'Leave Bella’s side', alley: 'Leave alley duty' };
+      buy.push(`<button data-send="${post}">Poms to ${postName(post)} · Free<small>${trade[g.post]}</small></button>`);
+    }
+    $('#responses').innerHTML = buy.join('');
+    const built = g.items[spot], cover = built ? `${defense(spot, built.type)} already built.` : `${location} is open.`;
+    const offer = cards.length === 2 ? 'Add a net for catches or a wall for delay.' :
+      cards.length ? `A net costs ${wheels(CARDS.net.cost)} and leaves ${g.wheels - CARDS.net.cost}.` :
+      post ? `Send the Poms to the ${post} for free.` : 'Keep your plan or make one change.';
+    const heavy = cards.length === 2 && P.waves(g).find(w => w.route === route && w.type === 'chonk' && w.wave < wave.wave && w.n > 1);
+    $('#advice').textContent = heavy ?
+      `Wave ${heavy.wave} brings ${heavy.n} Big Chonks first. In the middle of the alley, add a net for catches or a wall for delay.` :
+      `${cover} ${offer}`;
+  }
+  planTip(spend) {
+    if (this.fix && this.options.cards.length === 2) return `A Big Chonk takes ${CATS.chonk.weight} spaces in a net. If he smashes a wall, he has to sit and rest.`;
+    if (this.fix) return this.options.post && this.plan.post === 'court' ?
+      'Send the Poms away from the court and you lose the rewind while they’re gone.' :
+      'Pick a card or tap a built defense. You can also start without a change.';
+    if (spend) return `Tap chalk to buy. Pick a card first to replace it.\nIndy saves ${P.CHALK_RESERVE} wheels as bait. You can spend them.`;
+    if (!Object.values(this.plan.items).some(i => i.type === 'net')) return 'No nets yet. Chased cats return. Pick Net, then tap a gold spot.';
+    return 'Pick a card, then tap a gold spot. Tap built cheese to move it or get a full refund.';
   }
   refresh() {
     const g = this.plan; if (!g) return;
-    const spend = Object.values(this.chalk).reduce((n, t) => n + CARDS[t].cost, 0), lock = this.fix && this.edited;
-    $('#purse').textContent = wheels(g.wheels) + (spend ? ` (chalk ${spend})` : '');
-    for (const b of $('#cards').children) { b.classList.toggle('on', b.dataset.card === this.card); const c = CARDS[b.dataset.card], moves = c.only && P.gunSpot(g); b.disabled = lock || (!moves && c.cost > g.wheels); b.lastElementChild.textContent = moves ? 'Move (free)' : `${c.cost} wheels`; }
-    const open = P.courtFor(g), drawn = !g.courtSet && g.chalkCourt;       // Indy's pick, in chalk, until the player chooses
-    for (const b of $('#court').children) { const v = b.dataset.v; b.classList.toggle('on', v === open && !drawn); b.classList.toggle('drawn', v === drawn); b.setAttribute('aria-pressed', v === open); b.disabled = lock && v !== open; b.lastElementChild.textContent = v === drawn ? "Indy's pick" : ''; }
-    for (const b of $('#posts').children) { b.classList.toggle('on', b.dataset.v === g.post); b.disabled = lock && b.dataset.v !== g.post; }
-    $('#undo').disabled = !this.canUndo;
-    const kind = this.card ? CARDS[this.card].kind : this.moving ? CARDS[g.items[this.moving].type].kind : null;
-    for (const { s, b } of this.spots) {
-      const it = g.items[s.id], ch = this.chalk[s.id];
-      b.className = `${it ? 'has' : ch ? 'chalk' : ''} ${kind === s.kind && !it ? 'fit' : ''} ${this.sel === s.id || this.moving === s.id ? 'sel' : ''}`;
-      b.disabled = lock; b.innerHTML = it ? `<small class="age${it.age}">${AGES[it.age]}</small>` : ch && !it ? '<small>chalk</small>' : '';
-      b.setAttribute('aria-label', `${s.name}: ${it ? `${AGES[it.age]} ${CARDS[it.type].name}` : ch ? `chalk ${CARDS[ch].name}` : 'empty'}`);
+    const lock = this.fix && this.edited, gun = P.gunSpot(g);
+    $('#wheelGuide').setAttribute('aria-pressed', false);
+    $('#wheelGuide').disabled = $('#orders').disabled = lock;
+    for (const b of $('#cards').children) {
+      const k = b.dataset.card, c = CARDS[k], moves = c.only && gun;
+      b.classList.toggle('on', k === this.card); b.setAttribute('aria-pressed', k === this.card);
+      b.disabled = lock || (!moves && c.cost > g.wheels);
+      b.querySelector('b').textContent = moves ? 'Move free' : c.cost;
+      b.classList.toggle('free', !!moves);
+      b.setAttribute('aria-label', `${c.name}, ${moves ? 'move free' : wheels(c.cost)}. ${c.effect}.`);
     }
-    for (const { r, d } of this.labels) { const n = this.counts[r]; d.hidden = !n; d.textContent = `${n} cats`; }
+    this.refreshOrders(lock);
+    const extra = this.card ? P.previewExtra(g, this.card) : [];
+    const picking = !!(this.card || this.moving), offers = this.fix && !lock && !picking && !!$('#responses').childElementCount;
+    show($('#legend'), !picking && !offers); show($('#placement'), picking);
+    show($('#legend .chalk'), Object.keys(this.chalk).length > 0);
+    show($('#responses'), offers);
+    if (this.card) $('#placement').textContent = placementHint(g, this.card, this.chalk, extra);
+    else if (this.moving) $('#placement').textContent = g.items[this.moving].type === 'gouda' ?
+      'Tap a square. Gold shows clear shots with Bark.' : 'Choose a gold spot for the move.';
+    const move = this.moving || (this.card === 'gouda' && gun);
+    for (const { s, b } of this.spots) {
+      const id = s.id, it = g.items[id], ch = this.chalk[id];
+      const fits = this.moving ? !P.canMove(g, this.moving, id) : this.card && !P.canPlace(g, this.card, id);
+      const risk = extra.includes(id), showChange = !this.card && !this.moving;
+      const skipped = showChange && this.change.skipped.includes(id), added = showChange && this.change.added === id;
+      const target = !lock && showChange && this.options?.spot === id && this.options.cards.length;
+      b.className = [it ? 'has' : ch ? 'chalk' : '', fits && 'fit', (this.sel === id || this.moving === id) && 'sel',
+        risk && 'risk', added && 'added', skipped && 'skipped', target && 'target'].filter(Boolean).join(' ');
+      b.disabled = lock;
+      const mark = it ? `<small class="age${it.age}">${AGES[it.age]}</small>` : skipped ? '<small>Skipped</small>' : risk ? '<small>At risk</small>' : '';
+      b.innerHTML = `<span class="token">${it || ch ? svg(it?.type || ch) : ''}</span>${mark}`;
+      const label = it ? `${AGES[it.age]} ${CARDS[it.type].name}` :
+        fits && move ? `move ${CARDS[g.items[move].type].name} here for free` :
+        fits ? `buy ${CARDS[this.card].name} for ${wheels(CARDS[this.card].cost)}` :
+        ch ? `Indy’s chalk ${CARDS[ch].name}, buy for ${wheels(CARDS[ch].cost)}` : 'empty';
+      b.setAttribute('aria-label', `${s.name}, ${label}${skipped ? ', proposal skipped' : ''}${target ? ', suggested spot' : ''}`);
+    }
+    this.showCoverage();
+  }
+  showCoverage() {
+    const v = this.view, el = $('#coverage'), focus = this.sel || this.moving;
+    const type = this.card || this.plan?.items[focus]?.type;
+    if (!type || v.blend < 1) { if (el.childElementCount) el.replaceChildren(); return; }
+    el.dataset.type = type;
+    const court = P.courtFor(this.plan);
+    const targets = this.spots.filter(({ s, b }) => this.sel ? s.id === this.sel : b.classList.contains('fit'));
+    el.innerHTML = targets.map(({ s }) => {
+      const points = coverage(s, type, court).map(([x, z]) => {
+        const p = v.project(x, 0.3, z);
+        return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+      });
+      return `<polygon data-for="${s.id}" points="${points.join(' ')}"/>`;
+    }).join('');
+  }
+  refreshOrders(lock) {
+    const g = this.plan, open = P.courtFor(g), drawn = !g.courtSet && g.chalkCourt;
+    $('#orders').innerHTML = $('#commands').hidden ? `Orders · ${EXIT[open]} · <span>${postName(g.post)}</span>` : 'Back to defenses';
+    for (const b of $('#court').children) {
+      const v = b.dataset.v;
+      b.classList.toggle('on', v === open); b.setAttribute('aria-pressed', v === open); b.disabled = lock;
+      b.lastElementChild.textContent = v === drawn ? 'Indy’s pick' : '';
+    }
+    for (const b of $('#posts').children) {
+      const selected = b.dataset.v === g.post;
+      b.classList.toggle('on', selected); b.setAttribute('aria-pressed', selected); b.disabled = lock;
+    }
+    const empty = emptyCellar(g, this.chalk);
+    $('#courtNote').classList.toggle('warning', empty);
+    $('#courtNote').textContent = empty ? 'Empty Cellar! After 3 cats, others can climb over.' :
+      'Main Street leads to the Wheel. Cellar is a dead end.';
+    $('#postNote').textContent = squadJob(g);
   }
   placeSpots() {
-    const v = this.view, at = this.spots.map(({ s }) => v.project(s.x, 0.3, s.z)), room = Math.max(44, this.spots[0].b.offsetWidth) + 4;
-    // Two spots whose touch areas would meet are nudged apart, so a thumb always gets the one it meant.
-    at.forEach((p, i) => { for (const q of at.slice(i + 1)) { const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, k = (room - d) / 2 / d; if (k > 0) { p.x -= dx * k; p.y -= dy * k; q.x += dx * k; q.y += dy * k; } } });
-    for (const [i, { s, b }] of this.spots.entries()) { const p = at[i]; b.style.left = p.x + 'px'; b.style.top = p.y + 'px'; if (s.id === this.sel) { const el = $('#pop'); el.style.left = Math.min(v.size.w - 110, Math.max(110, p.x)) + 'px'; el.style.top = Math.min(v.size.h - 120, p.y + 28) + 'px'; } }
-    if (!this.memo.hidden) { const p = this.plan.memory.route === 'main' ? v.project(7.6, 0, 6.6) : v.project(-6.2, 0, 4.6); this.memo.style.left = p.x + 'px'; this.memo.style.top = p.y + 'px'; }
-    for (const { r, d } of this.labels) { const p = r === 'main' ? v.project(2.6, 0, -20.2) : v.project(-8.5, 0, -15.2); d.style.left = p.x + 'px'; d.style.top = Math.max(14, p.y) + 'px'; }
+    const v = this.view, { min, max, abs, sign } = Math;
+    // Once overhead the camera is stationary until the map window changes.
+    if (v.blend < 1 || this.mapSize === v.size) return;
+    this.mapSize = v.size; $('#townPlan').style.visibility = '';
+    const { l, t, b } = v.inset, bottom = v.size.h - b;
+    const at = this.spots.map(({ s }) => v.project(s.x, 0.3, s.z));
+    const point = Object.fromEntries(this.spots.map(({ s }, i) => [s.id, at[i]]));
+    const put = (el, x, y) => { el.style.left = x + 'px'; el.style.top = y + 'px'; };
+    // On a short map even three neighboring 44 px targets must remain distinct.
+    for (let pass = 0; pass < 8; pass++) {
+      point.yard.y = max(t + 40, point.yard.y);
+      for (const [i, p] of at.entries()) for (const q of at.slice(i + 1)) {
+        const axis = abs(p.x - q.x) > abs(p.y - q.y) ? 'x' : 'y', gap = p[axis] - q[axis];
+        if (abs(gap) < 46) {
+          const shift = sign(gap) * (46 - abs(gap)) / 2;
+          p[axis] += shift; q[axis] -= shift;
+        }
+      }
+    }
+    for (const [i, spot] of this.spots.entries()) put(spot.b, at[i].x, at[i].y);
+    const project = ([x, z]) => v.project(x, 0, z), gate = project(NODES.gate), wheel = project(HOME);
+    const alley = point.alleyM, spread = max(83, (gate.x - alley.x) * 0.74);
+    put($('#gate'), gate.x, max(t, gate.y - 24));
+    const y = min(gate.y, point.gunYard.y - 39);
+    put($('#viaAlley'), max(l + 51 + $('#viaAlley').offsetWidth / 2, gate.x - spread), y);
+    put($('#viaCourt'), gate.x + spread, y);
+    const marker = $('#escape'), signWidth = marker.offsetWidth, side = alley.x - l >= 26 + signWidth ? -1 : 1;
+    marker.classList.toggle('west', side < 0);
+    put(marker, alley.x + side * (26 + signWidth / 2), alley.y);
+    put($('#wheelGuide'), wheel.x, wheel.y);
+    $('#greatWheel').style.top = min(bottom - 5 - wheel.y, 34) + 'px';
+    const trail = HAUL_PATH.map(p => { const q = project(p); return `${q.x},${q.y}`; }).join(' ');
+    for (const line of $('#escapeTrail').children) line.setAttribute('points', trail);
+    this.showCoverage();
   }
 
   // A move's name in a comic burst. It stays put once shown: beside Bella on the side she is not hitting, or else in the nearest
@@ -128,7 +463,7 @@ export class UI {
     const v = this.view, b = sim.bella, n = this.names.find(q => q.until <= now) || this.names[0], el = n.el, { sin, cos, min, max, abs } = Math; n.until = 0;
     el.className = k; el.lastElementChild.textContent = MOVES[k].shout; show(el, true);
     const bw = el.offsetWidth, bh = el.offsetHeight, w = bw / 2 + SPIKE + 2, h = bh / 2 + bw * 0.044 + SPIKE + 2; el.querySelector('path').setAttribute('d', burst(bw, bh));
-    const feet = v.project(b.x, 0, b.z), head = v.project(b.x, 3.2, b.z), hit = v.project(b.x + sin(b.face) * 2, 0, b.z + cos(b.face) * 2), s = v.safe || { l: 0, r: 0, t: 0, b: 0 }, left = s.l + w, right = v.size.w - s.r - w, foot = v.size.h - s.b - h;
+    const { feet, head } = projectBella(v, b), hit = v.project(b.x + sin(b.face) * 2, 0, b.z + cos(b.face) * 2), s = v.safe || { l: 0, r: 0, t: 0, b: 0 }, left = s.l + w, right = v.size.w - s.r - w, foot = v.size.h - s.b - h;
     const boxes = [...(v.hudBoxes || []), ...['#call', '#hint', '#haul', '#lesson', '#shout'].map(q => this.boxOf(q)), ...this.names.map(q => q.until > now && q.box)].filter(Boolean);
     const wantX = max(left, min(right, feet.x)), wantY = hit.y < feet.y - 12 ? feet.y + h + 4 : head.y - h; let best = { x: wantX, y: max(s.t + h, min(foot, wantY)), cost: Infinity };
     for (const x of [wantX, ...boxes.flatMap(r => [r.l - w, r.r + w])]) if (x >= left && x <= right) for (let y = s.t + h; y <= foot; y += 4) {
@@ -137,14 +472,41 @@ export class UI {
     }
     n.box = { l: best.x - w, r: best.x + w, t: best.y - h, b: best.y + h }; n.until = now + 1.4; el.style.left = best.x + 'px'; el.style.top = best.y + 'px'; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
   }
-  // Night One's lesson: the button to try lights up, and a card beside the buttons shows its picture, its name and what it does.
-  lesson(l, touch, hide) {
-    const k = hide ? null : l.move, shown = k && `${k}${l.learned}`; if (this.taught === shown) return;
-    this.taught = shown; this.boxes = null; for (const m of LESSONS) $(BUTTON[m]).classList.toggle('teach', m === k && !l.learned);
-    const el = $('#lesson'), m = MOVES[k]; show(el, !!k); if (!k) return;
-    el.classList.toggle('done', l.learned); el.querySelector('b').innerHTML = l.learned ? 'Nice!' : touch ? `Tap ${m.name}` : `Press <kbd>${m.key}</kbd> to ${m.name}`; if (el.dataset.move === k && l.learned) return;
-    el.dataset.move = k; el.querySelector('i').innerHTML = $(`${BUTTON[k]} svg`).outerHTML; el.querySelector('p').textContent = m.does; el.querySelector('small').textContent = `${l.step + 1} of ${LESSONS.length}`;
-    for (const a of [el, el.querySelector('i')]) { a.style.animation = 'none'; void a.offsetWidth; a.style.animation = ''; }
+  // Only the copy and glow wait for a new step. Bella can move under an
+  // existing prompt, and a resize or a call can change the free space.
+  lesson(l, touch, hide, sim) {
+    const k = hide ? null : l.move, shown = k && `${k}${l.learned}`;
+    if (!k && this.taught === shown) return;
+    const el = $('#lesson');
+    if (this.taught !== shown) {
+      this.taught = shown; this.boxes = this.lessonRoom = null;
+      for (const m of LESSONS) $(BUTTON[m]).classList.toggle('teach', m === k && !l.learned);
+      show(el, !!k);
+      if (k) {
+        const m = MOVES[k];
+        el.classList.toggle('done', l.learned);
+        el.querySelector('b').innerHTML = l.learned ? 'Nice!' : touch ? `Tap ${m.name}` : `Press <kbd>${m.key}</kbd> for ${m.name}`;
+        if (!l.learned || el.dataset.move !== k) {
+          el.dataset.move = k; el.querySelector('i').innerHTML = $(`${BUTTON[k]} svg`).outerHTML;
+          el.querySelector('p').textContent = m.does;
+          el.querySelector('small').textContent = `${l.step + 1} of ${LESSONS.length}`;
+          for (const a of [el, el.querySelector('i')]) { a.style.animation = 'none'; void a.offsetWidth; a.style.animation = ''; }
+        }
+      }
+    }
+    if (!k) return;
+    const v = this.view, up = ALERTS.map(q => $(q).hidden).join();
+    if (this.lessonRoom?.size !== v.size || this.lessonRoom.up !== up) {
+      const slot = this.boxOf('#talk'), boxes = [...v.hudBoxes, ...ALERTS.map(q => this.boxOf(q)).filter(Boolean)];
+      this.lessonRoom = { size: v.size, up, boxes, left: slot.l, top: slot.t, width: el.offsetWidth, height: el.offsetHeight };
+    }
+    const place = lessonAt(v.size, v.safe, this.lessonRoom, projectBella(v, sim.bella).box);
+    if (!place) {
+      if (!el.style.visibility) { el.style.visibility = 'hidden'; this.boxes = null; }
+    } else if (el.style.visibility || this.lessonX !== place.l || this.lessonY !== place.t) {
+      this.lessonX = place.l; this.lessonY = place.t; this.boxes = null;
+      el.style.visibility = ''; el.style.left = place.l + 'px'; el.style.top = place.t + 'px';
+    }
   }
   // ---------- night ----------
   hud(sim, now) {
@@ -159,6 +521,12 @@ export class UI {
     n.classList.toggle('used', k.charges < 1); n.classList.toggle('lit', k.charges > 0 && riders >= 3); n.classList.toggle('tapped', this.tapUntil > now); n.lastElementChild.textContent = k.charges < 1 ? 'Used' : this.tapUntil > now ? 'Again!' : 'Tap twice';
     $('#bSquad span').textContent = sim.squad.mode === 'follow' ? 'With me' : { guarding: 'Holding', crewing: 'Crewing', repairing: 'Repairing', rewinding: 'Rewinding' }[sim.squad.job] || 'Holding';
     this.rest('#bBark', b.barkCool); this.rest('#bRoll', b.rollCool);
+    const parry = !!sim.parryTarget();
+    if (parry !== this.parryReady) {
+      this.parryReady = parry;
+      $('#bBark').classList.toggle('parry', parry);
+      $('#bBark span').textContent = parry ? 'Parry!' : MOVES.bark.name;
+    }
     const put = [];
     for (const p of this.pops) {
       const on = p.until > now; show(p.d, on); if (!on) continue;
@@ -191,8 +559,8 @@ export class UI {
   pop(text, x, z, now) { const p = this.pops.find(q => q.until <= now) || this.pops[0]; Object.assign(p, { x, z, until: now + 1.3 }); p.d.textContent = text; p.d.style.animation = 'none'; void p.d.offsetWidth; p.d.style.animation = ''; }
   pullers(sim) { const n = sim.cats.filter(c => c.state === 'haul').length; return n < 2 ? 'A cat has the Great Wheel!' : `${n} cats have the Great Wheel!`; }
   shout(text, now, s = 1.2) { $('#shout p').textContent = text; this.shoutUntil = now + s; }
-  call(e, now) { $('#call p').textContent = e.text; $('#callDir').hidden = e.x === null; this.callAt = e; this.boxes = null; this.callUntil = now + 2.8; }
-  hint(text, now, s = 5) { $('#hint p').textContent = text; this.boxes = null; this.hintUntil = now + s; }
+  call(e, now) { $('#call p').textContent = e.text; $('#callDir').hidden = e.x === null; this.callAt = e; this.boxes = this.lessonRoom = null; this.callUntil = now + 2.8; }
+  hint(text, now, s = 5, urgent = true) { this.urgentHint = urgent; $('#hint p').textContent = text; this.boxes = this.lessonRoom = null; this.hintUntil = now + s; }
   // Cheese on the lens: it lands off to one side, clear of Bella and the buttons, and slides away.
   lens(mozz) {
     const el = $('#lens'); el.innerHTML = mozz ? BLOB('#fff0c8', '#dcae6c', '#ffffff') : BLOB('#ffb52e', '#c9680c', '#ffe9a8');
@@ -200,7 +568,7 @@ export class UI {
     const { w, h } = this.view.size, left = Math.random() < 0.5, some = Math.random() * 7; el.style.left = some + (h > w ? left ? 17 : 75 : left ? 32 : 61) + '%'; el.style.top = Math.random() * 6 + (h > w ? 34 : 37) + '%'; show(el, true); clearTimeout(this.lensOff); this.lensOff = setTimeout(() => show(el, false), 2900);
   }
   // Where a pop-up sits on screen, measured once each time it changes.
-  boxOf(id) { const el = $(id); if (el.hidden) return null; const r = el.getBoundingClientRect(), o = $('#game').getBoundingClientRect(); return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top }; }
+  boxOf(id) { const el = $(id); if (el.hidden || el.style.visibility === 'hidden') return null; const r = el.getBoundingClientRect(), o = $('#game').getBoundingClientRect(); return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top }; }
   // Up to three markers: a paw for attackers, a wheel for thieves.
   markers(sim) {
     const v = this.view, list = []; const g = sim.great;
@@ -239,10 +607,10 @@ export class UI {
     p.querySelectorAll('button[data-i]').forEach(b => { b.onclick = () => buttons[b.dataset.i].f(b); }); show(p, true); p.querySelector('.go')?.focus({ preventScroll: true });
   }
   clock(s) { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
-  dawn(night, r, d, buttons, extra = '') {
-    const names = { main: 'Main Street', alley: 'the side alley' }, ripe = d.ripened.map(x => `${SPOT[x.spot].name}: ${CARDS[x.type].name} is now ${AGES[x.age]}`);
-    this.panel(`<div class="head"><img src="assets/portraits/por_bama.png" alt="Bama"><div><h2>Dawn after ${NIGHTS[night].title}</h2><p>Bama has counted the stores.</p></div></div>
-      <ul class="medals">${medal(true, 'Great Wheel safe')}${medal(r.netted >= NIGHTS[night].goal, `${NIGHTS[night].goal} cats caught`, `Goal: catch ${NIGHTS[night].goal} cats`, `Tonight: ${r.netted}`)}${medal(r.haul < WHEEL_MEDAL, 'Great Wheel hardly moved', `Goal: Great Wheel dragged under ${pct(WHEEL_MEDAL)}`, `Tonight: ${pct(r.haul)}`)}</ul>
+  dawn(night, r, d, netCatches, buttons, extra = '') {
+    const names = { main: 'the court route', alley: 'the alley' }, ripe = d.ripened.map(x => `${SPOT[x.spot].name}: ${CARDS[x.type].name} is now ${AGES[x.age]}`);
+    this.panel(`<div class="head"><img src="assets/portraits/por_bama.png" alt="Bama"><div><h2>Dawn after ${NIGHTS[night].title}</h2><p>${bamaPraise(netCatches)}</p></div></div>
+      <ul class="medals">${medal(true, 'Great Wheel safe')}${medal(r.netted >= NIGHTS[night].goal, `Caught ${NIGHTS[night].goal}+ cats`, `Goal: catch ${NIGHTS[night].goal} cats`, `Tonight: ${r.netted}`)}${medal(r.haul < WHEEL_MEDAL, 'Great Wheel hardly moved', `Goal: Great Wheel dragged under ${pct(WHEEL_MEDAL)}`, `Tonight: ${pct(r.haul)}`)}</ul>
       <dl><dt>Cats caught</dt><dd>${r.netted}</dd><dt>Helmets knocked off</dt><dd>${r.chased}</dd><dt>Great Wheel dragged</dt><dd>${pct(r.haul)}</dd><dt>Wheels stolen</dt><dd>${r.stolen}</dd><dt>Wheels won back</dt><dd>${r.recovered}</dd><dt>Wheels saved</dt><dd>${r.wheels}</dd><dt>Lanterns still lit</dt><dd>${r.lamps} of ${r.lampCount}</dd><dt>Income: town ${d.income.base}, caught cats ${d.income.netted}, cellar ${d.income.cellar}</dt><dd>+${d.income.base + d.income.netted + d.income.cellar}</dd></dl>
       ${ripe.length ? `<div><h3>Ripened overnight</h3><p>${ripe.join('<br>')}</p></div>` : ''}<div><h3>What Daisy learned</h3><p>You guard ${names[d.memory.route]} most${d.memory.trap ? `, and the ${CARDS[d.memory.trap].name} did the most work` : ''}.</p></div>${extra}`, buttons);
   }

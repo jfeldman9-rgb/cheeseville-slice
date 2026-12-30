@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, STEP } from '../src/sim.js';
 import * as P from '../src/plan.js';
-import { SPOTS, NODES, CARDS, NIGHTS, RETURN_AFTER, DAZE_TIME, STREET_CAP, NET_HOLD, NET_REARM, SUNRISE } from '../src/config.js';
+import { SPOTS, NODES, CARDS, NIGHTS, WHEEL_MEDAL, DAWN_INCOME, postAt, RETURN_AFTER, DAZE_TIME, STREET_CAP, NET_HOLD, NET_REARM, SUNRISE } from '../src/config.js';
 import { play } from './bots.mjs';
 
 const quiet = [{ t: 9999, type: 'grunt', n: 1, gap: 1, route: 'main' }];
@@ -84,6 +84,109 @@ test('plan: refunds are full, moving resets age, chalk never overspends', () => 
   assert.equal(20 - g.wheels, Object.entries(g.items).filter(([k]) => k !== 'alleyS').reduce((n, [, i]) => n + CARDS[i.type].cost, 0));
 });
 
+test('a gate net displaces the bottom alley net and Undo restores the original quote', () => {
+  const first = P.newGame(), g = P.copy(first);
+  assert.deepEqual(P.budget(g), { now: 20, spend: 16, left: 4 });
+  assert.deepEqual(P.routeCounts(P.waves(g)), { main: 33, alley: 8 });
+  assert.deepEqual(P.previewExtra(g, 'net'), ['alleyS']);
+  assert.deepEqual(g, first, 'previewing a card spends nothing');
+  assert.equal(P.place(g, 'net', 'yard'), '');
+  assert.deepEqual(P.budget(g), { now: 17, spend: 13, left: 4 });
+  assert.deepEqual(P.displacedChalk(first, g), ['alleyS']);
+  assert.deepEqual(P.affordableChalk(g), { cellarB: 'net', gunYard: 'gouda', street: 'net' });
+  const restored = P.copy(first);
+  assert.deepEqual(P.budget(restored), { now: 20, spend: 16, left: 4 });
+  assert.equal(P.affordableChalk(restored).alleyS, 'net');
+  for (const plan of [restored, g]) {
+    P.buildChalk(plan);
+    assert.deepEqual(P.budget(plan), { now: 4, spend: 0, left: 4 });
+    assert.equal(plan.court, 'cellar'); assert.deepEqual(plan.chalk, {});
+    const reply = P.daisyReply(plan);
+    assert.equal(reply.route, 'alley');
+    assert.deepEqual(P.routeCounts(P.waves(plan, reply)), { main: 33, alley: 11 });
+  }
+  assert.equal(P.place(g, 'net', 'alleyS'), '', 'a player can spend the reserve');
+  assert.equal(g.wheels, 1);
+});
+
+test('chalk paid for directly, replaced or moved is not reported as skipped for the reserve', () => {
+  const before = P.newGame(), g = P.copy(before);
+  assert.equal(P.place(g, 'net', 'alleyS'), '');
+  assert.deepEqual(P.displacedChalk(before, g), []);
+  assert.equal(P.affordableChalk(g).alleyS, undefined);
+  assert.equal(P.sell(g, 'alleyS'), ''); assert.equal(g.wheels, 20);
+  const other = P.copy(before);
+  assert.equal(P.place(other, 'wall', 'street'), '');
+  assert.deepEqual(P.displacedChalk(before, other), ['alleyS'], 'street was replaced on purpose');
+  const gun = P.copy(before);
+  assert.equal(P.place(gun, 'gouda', 'gunWest'), '');
+  assert.deepEqual(P.displacedChalk(before, gun), [], 'only one gun, wherever it stands');
+  const move = P.copy(before);
+  assert.equal(P.move(move, 'alleyN', 'street'), '');
+  assert.equal(move.items.street.age, 0);
+  assert.deepEqual(P.displacedChalk(before, move), []);
+  assert.equal(move.wheels, before.wheels);
+});
+
+test('erasing chalk keeps paid defenses and explicit orders, including a confirmed Cellar', () => {
+  for (const confirm of [true, false]) {
+    const g = P.newGame();
+    assert.equal(P.place(g, 'net', 'cellarB'), '');
+    if (confirm) P.setCourt(g, 'cellar');
+    g.post = 'court';
+    const before = P.copy(g);
+    P.erase(g);
+    assert.equal(P.courtFor(g), confirm ? 'cellar' : 'main');
+    assert.deepEqual(P.displacedChalk(before, g), []);
+    assert.deepEqual(P.budget(g), { now: 17, spend: 0, left: 17 });
+    P.buildChalk(g);
+    assert.equal(g.court, confirm ? 'cellar' : 'main'); assert.equal(g.post, 'court');
+    assert.deepEqual(g.items, before.items);
+  }
+});
+
+test('the final change can affect tonight’s scent but never rerolls Daisy’s group', () => {
+  const g = P.newGame(); P.buildChalk(g);
+  const reply = P.daisyReply(g), saved = P.copy(reply);
+  assert.deepEqual(P.forecast(g, reply), { counts: { main: 33, alley: 11 }, from: 8, to: 11 });
+  assert.equal(P.move(g, 'alleyN', 'alleyM'), '');
+  assert.deepEqual(P.forecast(g, reply), { counts: { main: 33, alley: 10 }, from: 7, to: 10 });
+  assert.deepEqual(reply, saved);
+  const bare = P.newGame(); P.erase(bare); P.buildChalk(bare);
+  const court = P.daisyReply(bare);
+  assert.equal(court.route, 'main');
+  const before = P.forecast(bare, court);
+  assert.deepEqual(before, { counts: { main: 36, alley: 8 }, from: 33, to: 36 });
+  P.setCourt(bare, 'cellar');
+  assert.deepEqual(P.forecast(bare, court), before);
+  assert.deepEqual(P.waves(bare, court).find(w => w.t === 56), court.wave);
+});
+
+test('Daisy’s shortcuts only suggest affordable open spots and a different Pom post', () => {
+  const covered = P.newGame(); P.buildChalk(covered);
+  assert.deepEqual(P.responses(covered, P.daisyReply(covered)), { spot: 'alleyS', cards: [], post: 'alley' });
+  const g = P.newGame(); assert.equal(P.place(g, 'net', 'yard'), ''); P.buildChalk(g);
+  const reply = P.daisyReply(g);
+  assert.deepEqual(P.responses(g, reply), { spot: 'alleyS', cards: ['net'], post: 'alley' });
+  g.wheels = CARDS.net.cost - 1; g.post = 'alley';
+  assert.deepEqual(P.responses(g, reply), { spot: 'alleyS', cards: [], post: null });
+  g.night = 1; g.wheels = CARDS.wall.cost;
+  const second = P.daisyReply(g);
+  assert.deepEqual(P.responses(g, second), { spot: 'alleyM', cards: ['net', 'wall'], post: null });
+  assert.equal(P.place(g, 'wall', 'alleyM'), '');
+  assert.deepEqual(P.responses(g, second).cards, []);
+});
+
+test('Continue retires the old Night Two cellar proposal and keeps a paid cellar net', () => {
+  const g = P.newGame(); g.night = 1; P.sketch(g);
+  const current = P.copy(g);
+  g.chalk.cellarA = 'net';
+  assert.deepEqual(P.repair(g), current);
+  assert.equal(P.place(g, 'net', 'cellarA'), '');
+  const bought = P.copy(g);
+  assert.deepEqual(P.repair(g), bought);
+});
+
 test('Daisy remembers the defended route and shifts groups away from it', () => {
   const g = P.newGame(); P.buildChalk(g);
   const base = { outcome: 'won', wheels: 6, netted: 2, items: {}, used: { net: 2, wall: 0, swiss: 0, gouda: 1 } };
@@ -103,7 +206,7 @@ test('cheese that survives ripens one step; spent cheese is gone', () => {
 
 // The game always plays the same two seeds, so those must work. The others show it is not luck.
 const REAL = 1207, SEEDS = [REAL, 1, 32, 94, 1208];
-test('every night finishes for every bot, and Ready plus mashing wins Night One', () => {
+test('every night finishes for every bot, and building plus mashing wins Night One', () => {
   for (const seed of SEEDS) for (const bot of ['idle', 'kid', 'good']) {
     const a = play(P.newGame(), bot, { seed });
     assert.ok(a.result.outcome, `${bot} night 1 seed ${seed}`);
@@ -113,20 +216,47 @@ test('every night finishes for every bot, and Ready plus mashing wins Night One'
   }
 });
 
-test('Ready alone wins Night One, even if nobody touches the controls', () => {
+test('Building alone wins Night One, even if nobody touches the controls', () => {
   assert.equal(play(P.newGame(), 'idle', { seed: REAL }).result.outcome, 'won');
 });
 
-test('planning matters: a masher holds both nights with Indy\'s plan and loses both with none', () => {
-  for (const chalk of [true, false]) {
-    let g = P.newGame();
-    for (const night of [0, 1]) {
-      const r = play(g, 'kid', { seed: REAL + night, chalk });
-      assert.equal(r.result.outcome, chalk ? 'won' : 'lost', `night ${night + 1}, chalk ${chalk}`);
-      if (chalk) assert.ok(r.result.netted >= 15, `caught ${r.result.netted}`); else assert.equal(r.result.netted, 0);
-      g = P.dawn(r.plan, r.result).next;
-    }
+test('without any chalk, a masher loses both nights and catches nobody', () => {
+  let g = P.newGame();
+  for (const night of [0, 1]) {
+    const { plan, result } = play(g, 'kid', { seed: REAL + night, chalk: false });
+    assert.equal(result.outcome, 'lost', `night ${night + 1}`);
+    assert.equal(result.netted, 0);
+    g = P.dawn(plan, result).next;
   }
+});
+
+test('Indy saves Night One for a masher, then responding to Daisy saves Night Two', () => {
+  const a = play(P.newGame(), 'kid', { seed: REAL });
+  assert.equal(a.result.outcome, 'won');
+  assert.ok(a.result.netted >= 15);
+  const { next } = P.dawn(a.plan, a.result);
+  assert.equal(next.wheels, a.result.wheels + DAWN_INCOME + a.result.netted + Math.floor(a.result.wheels / 5));
+  assert.deepEqual(next.chalk, { throat: 'swiss' });
+  assert.equal(P.budget(next).spend, CARDS.swiss.cost);
+  const runSecond = type => play(next, 'kid', { seed: REAL + 1, afterReply(g, reply) {
+    assert.equal(reply.route, 'alley');
+    assert.equal(reply.wave.wave, 3); assert.equal(reply.wave.n, 4);
+    const { cards, spot } = P.responses(g, reply);
+    assert.deepEqual(cards, ['net', 'wall']); assert.equal(spot, 'alleyM');
+    if (type) assert.equal(P.place(g, type, spot), '');
+  } }).result;
+  assert.equal(runSecond().outcome, 'lost');
+  const net = runSecond('net'), wall = runSecond('wall');
+  assert.equal(net.outcome, 'won'); assert.ok(net.netted >= NIGHTS[1].goal, `caught ${net.netted}`);
+  assert.equal(wall.outcome, 'won'); assert.ok(wall.haul < WHEEL_MEDAL, `haul ${wall.haul}`);
+  assert.equal(next.items.alleyM, undefined, 'each response starts from the same evening');
+});
+
+test('active play can win both nights with the shipped seeds', () => {
+  const a = play(P.newGame(), 'good', { seed: REAL });
+  assert.equal(a.result.outcome, 'won');
+  const b = play(P.dawn(a.plan, a.result).next, 'good', { seed: REAL + 1 });
+  assert.equal(b.result.outcome, 'won');
 });
 
 test('there is only ever one Gouda Gun', () => {
@@ -153,7 +283,9 @@ test('there is only ever one Gouda Gun', () => {
 
 test('the cannon crew post follows the gun', () => {
   for (const spot of ['gunYard', 'gunWest', 'gunEast']) {
-    const s = sim({ items: { [spot]: { type: 'gouda', age: 0, hp: 0 } }, post: 'gun' });
+    const items = { [spot]: { type: 'gouda', age: 0, hp: 0 } };
+    assert.deepEqual(postAt('gun', {}, { [spot]: 'gouda' }), postAt('gun', items), 'the crew shown in the plan will be on the same post tonight');
+    const s = sim({ items, post: 'gun' });
     run(s, 1); assert.ok(s.items[0].crewed, spot);
   }
 });

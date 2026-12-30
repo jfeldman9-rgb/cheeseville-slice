@@ -10,6 +10,16 @@ Serve the folder over HTTP (modules do not load from `file://`):
 
 Then open http://localhost:8000/. All paths are relative, so it also works from a subfolder.
 
+## Evening planning
+
+Cats enter at the gate. Keep the Great Wheel in town until dawn. The purple paths show tonight's traffic through the court and alley. Tap the Wheel to trace its only way out.
+
+White outlines are Indy's proposals. Solid marks belong to the town. The purse shows what you have, what the chalk costs and what will remain. Indy saves four wheels to distract thieves, but you can spend them. Tap a proposal to buy it immediately or choose a different card first to replace it. Open **Orders** to change the court exit or send the Poms to a post.
+
+Pick a card to see the legal spots in gold. A plus marks an empty spot. The outlines show where a wall runs, how far a closing net reaches or where an ordinary cat triggers a Swiss floor. For a Gouda Gun, the gold ground shows the clear shots Bella can aim with Bark. Tap a built gun to check its post before moving it.
+
+**Build plan** buys the affordable proposals. Daisy then sends an extra group to the weaker side. **Start night** accepts the plan. **Change one thing** lets you respond once, with Undo available until you start. A pickup spends the change, so use **Move free** to relocate cheese.
+
 ## Controls
 
 | Action | Desktop | Phone |
@@ -30,6 +40,7 @@ Then open http://localhost:8000/. All paths are relative, so it also works from 
 - Hold the Great Wheel until dawn: 150 s on Night One, 165 s on Night Two. The strip of sky across the top shows the moon crossing, cat eyes where each wave comes, and the time left. The night is lost only if the Great Wheel leaves by the gate.
 - Only a net keeps a cat. Beaten once, a cat loses its helmet, runs, and is back bareheaded 9 seconds later. Beaten again, it sits dizzy for 5 seconds (three stars, then two, then one) and gets up. No cat is ever harmed.
 - A dizzy cat weighs nothing: one knock, Bark, Roll or a flick from Indy sends it into a net within 8 m, and the Poms drag it to one.
+- **Bark parry.** When Bark turns gold and reads **Parry!**, tap it or press K in the last 0.35 seconds of a visible attack. Bella lobs the attacker toward a ready net within 8 m, even behind her. Without a ready net the cat sits dizzy for two seconds. Big Chonk always sits. A parry halves Bark’s recovery time. Only a sprung net counts as a catch.
 - Every second cat to reach the square goes for the Great Wheel, even with Bella beside it. The others steal unspent wheels from the stores. Each cat pulling adds speed, so every cat still on the streets counts.
 - Nets hold 5, 6 and 6 cats as they ripen and re-arm after 12, 10 and 8 seconds. A cat sitting on a net when it re-arms goes straight in. Each caught cat pays a wheel at dawn.
 - The streets hold 28 cats at once. The rest queue outside the gate, where their eyes show in the dark.
@@ -38,13 +49,13 @@ Then open http://localhost:8000/. All paths are relative, so it also works from 
 - The town keeps time at 120 beats a minute. A tap swings at once; holding the button lands each blow on the beat: one, two, three, rest. Nets, cannon shots, falls and bites go off on the nearest eighth note. The Great Move is two knocks, three clunks and a breath, then one trap on each eighth note.
 - A blow stops Bella and the cats she hit for an instant, and nobody else: 35 ms for a light hit, 90 ms for the third, 140 ms for Big Chonk.
 - A cat that lingers under a lantern puts it out, and Bella lights it again by running past. Lanterns change what you see, never who wins.
-- Indy's Night Two sketch leaves the middle alley bare, so the player has a decision to make.
+- Indy's Night Two sketch leaves the middle alley bare. Two Big Chonks join a flexible group in wave two. A net can catch them, and a wall makes a Chonk sit and rest after smashing it.
 - The view steps back when five cats crowd the court, and follows the cats when the court tips them. Nothing can hurt Bella unless she and the cat are both in the picture.
 - There is one Gouda Gun. Placing it again moves it.
 - Dawn gives up to three medals: the Great Wheel is safe, enough cats caught (24, then 40), and the Great Wheel dragged less than 15% of the way out.
 - A squad next to the Gouda Gun doubles its fire rate. Next to a damaged wall, it repairs it.
 - Cheese that survives a night ripens. Moving it makes it Fresh again. Ripe and Vintage cheese draws an extra cat.
-- On Night Two, Daisy sends more cats down the route you guarded least, and every third cat hops the floor trap you used most.
+- On Night Two, flexible groups avoid the side you guarded most on Night One. Every third new cat tries to hop the most-used floor trap anywhere in town. Daisy picks the extra group separately, after seeing tonight's build.
 - Closing the game mid-night returns you to that evening's plan.
 
 ## Files
@@ -53,6 +64,7 @@ Then open http://localhost:8000/. All paths are relative, so it also works from 
 |---|---|
 | `src/config.js` | Layout, costs, cat stats, waves. Start here for tuning. |
 | `src/plan.js` | Evening rules, chalk plan, Daisy's memory and reply, dawn income |
+| `src/coverage.js` | Map previews for floor defenses and cannon lines of sight |
 | `src/sim.js` | The night, fixed 60 Hz step, no rendering |
 | `src/characters.js` | One factory per character, and the GLB manifest |
 | `src/geom.js`, `src/actors.js`, `src/world.js` | Geometry helpers, instanced drawing and poses, the district |
@@ -116,3 +128,5 @@ Then open http://localhost:8000/. All paths are relative, so it also works from 
 ## Test
 
     node --test tests/*.mjs
+
+Run the longer paired-seed balance check with `node tools/check-balance.mjs`. To check a single case, use e.g. `node tools/check-balance.mjs kid wall`. The players are `kid`, `idle` and `good`. The responses are `untouched`, `net` and `wall`. Each run carries its own Night One results through dawn, then starts Night Two with the next seed. The shipped pair is reported separately.

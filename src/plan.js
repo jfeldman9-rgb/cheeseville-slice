@@ -4,14 +4,14 @@ import { CARDS, SPOT, SPOTS, NIGHTS, START_WHEELS, DAWN_INCOME, WALL_HP } from '
 const copy = v => JSON.parse(JSON.stringify(v));
 
 // Indy's chalk sketch for each night, in the order he would build it. He turns the court toward his cellar nets.
-// On Night Two he leaves the middle alley to the player: with a net there as well, the plan wins without anyone playing.
+// Night Two protects the cellar end but leaves the extra layer of defense to the player.
 const CHALK = [
   { court: 'cellar', build: [['net', 'cellarB'], ['gouda', 'gunYard'], ['net', 'street'], ['net', 'alleyS']] },
-  { court: 'cellar', build: [['net', 'cellarB'], ['net', 'alleyS'], ['net', 'street'], ['swiss', 'throat'], ['gouda', 'gunWest'], ['net', 'cellarA']] },
+  { court: 'cellar', build: [['net', 'cellarB'], ['net', 'alleyS'], ['net', 'street'], ['swiss', 'throat'], ['gouda', 'gunWest']] },
 ];
 
 // Indy always leaves some cheese in the stores, so thieves have something else to chase.
-const CHALK_RESERVE = 4;
+export const CHALK_RESERVE = 4;
 
 export function newGame() {
   const g = {
@@ -40,6 +40,9 @@ export function setCourt(g, v) { g.court = v; g.courtSet = true; }
 // Evenings saved before the one-gun rule may hold two: keep the first, refund the rest.
 export function repair(g) {
   g.history ||= [];
+  // Old Night Two evenings may still contain the retired automatic proposal.
+  // A net the player already bought lives in items and stays there.
+  if (g.night === 1 && g.chalk?.cellarA === 'net') delete g.chalk.cellarA;
   if (g.chalkCourt === undefined) g.chalkCourt = Object.keys(g.chalk || {}).length ? CHALK[g.night]?.court || null : null;
   const keep = gunSpot(g);
   for (const s of Object.keys(g.items)) if (CARDS[g.items[s].type].only && s !== keep) sell(g, s);
@@ -58,9 +61,33 @@ export function affordableChalk(g) {
   return out;
 }
 
+export function budget(g, chalk = affordableChalk(g)) {
+  const spend = Object.values(chalk).reduce((sum, type) => sum + CARDS[type].cost, 0);
+  return { now: g.wheels, spend, left: g.wheels - spend };
+}
+
+// Only count proposals that remain on Indy's list but fell outside his budget.
+// Buying a suggestion, writing over it or putting the one gun elsewhere is deliberate.
+export function displacedChalk(before, after) {
+  const next = affordableChalk(after);
+  return Object.entries(affordableChalk(before)).filter(([spot, type]) =>
+    !next[spot] && after.chalk[spot] && !after.items[spot] && !(CARDS[type].only && gunSpot(after))
+  ).map(([spot]) => spot);
+}
+
+// For a net on an empty, unmarked spot, the price and priority are independent
+// of the spot. Run the actual purchase on a copy to preview the trade.
+export function previewExtra(g, type) {
+  const chalk = affordableChalk(g), extra = SPOTS.find(s => !chalk[s.id] && !canPlace(g, type, s.id));
+  if (!extra) return [];
+  const preview = copy(g);
+  place(preview, type, extra.id);
+  return displacedChalk(g, preview);
+}
+
 export function canPlace(g, type, spot) {
   if (!CARDS[type] || !SPOT[spot]) return 'Pick a card first.';
-  if (CARDS[type].kind !== SPOT[spot].kind) return SPOT[spot].kind === 'cannon' ? 'Only a cannon fits there.' : 'Cannons need a round post.';
+  if (CARDS[type].kind !== SPOT[spot].kind) return SPOT[spot].kind === 'cannon' ? 'Only a Gouda Gun fits that post.' : 'The Gouda Gun needs a square cannon post.';
   if (g.items[spot]) return 'That spot is taken.';
   if (CARDS[type].only && gunSpot(g)) return '';      // placing it again just moves it
   if (CARDS[type].cost > g.wheels) return 'Not enough wheels.';
@@ -82,12 +109,18 @@ export function sell(g, spot) {
   delete g.items[spot];
   return '';
 }
-// Moving is free, but the cheese starts again as Fresh.
-export function move(g, from, to) {
+export function canMove(g, from, to) {
   const it = g.items[from];
   if (!it) return 'Nothing to move.';
   if (g.items[to]) return 'That spot is taken.';
-  if (SPOT[to].kind !== CARDS[it.type].kind) return 'It does not fit there.';
+  if (SPOT[to]?.kind !== CARDS[it.type].kind) return 'It does not fit there.';
+  return '';
+}
+// Moving is free, but the cheese starts again as Fresh.
+export function move(g, from, to) {
+  const why = canMove(g, from, to);
+  if (why) return why;
+  const it = g.items[from];
   delete g.items[from];
   delete g.chalk[to];
   g.items[to] = { type: it.type, age: 0, hp: it.type === 'wall' ? WALL_HP[0] : 0 };
@@ -138,16 +171,39 @@ export function routeCounts(list) {
 // Daisy answers the plan with one visible move.
 export function daisyReply(g) {
   const d = defence(g.items);
-  const weak = d.alley <= d.main + d.cellar ? 'alley' : 'main';
-  const place = weak === 'alley' ? 'the side alley' : 'Main Street';
+  const court = d.main + d.cellar, weak = d.alley <= court ? 'alley' : 'main';
+  // Keep the explanation with the decision. A later edit can flip the scores.
+  const reason = d.alley === court ? 'Main Street and the Cellar together match the alley. Daisy always breaks a tie by choosing the alley.' :
+    'Daisy weighs the cost and age of each defense. ' + (weak === 'alley' ?
+      'The alley is weaker than Main Street and the Cellar together.' :
+      'Even together, Main Street and the Cellar are weaker than the alley.');
+  const place = weak === 'alley' ? 'the side alley' : 'the court';
   if (g.night === 0) return {
-    route: weak, wave: { wave: 2, t: 56, type: 'grunt', n: 3, gap: 0.8, route: weak },
+    reason, route: weak, wave: { wave: 2, t: 56, type: 'grunt', n: 3, gap: 0.8, route: weak },
     text: `My scout has been round your little town. Three more of my cats will try ${place}.`,
   };
   return {
-    route: weak, wave: { wave: 3, t: 78, type: 'grunt', n: 4, gap: 0.6, route: weak },
+    reason, route: weak, wave: { wave: 3, t: 78, type: 'grunt', n: 4, gap: 0.6, route: weak },
     text: `You left ${place} soft tonight, Bella. Four more of my cats are going that way.`,
   };
+}
+
+// Recount the base waves after an edit. Ripe cheese can move or be picked up,
+// but the extra group Daisy already sent stays on its original route.
+export function forecast(g, reply) {
+  const base = routeCounts(waves(g));
+  if (!reply) return { counts: base };
+  const counts = routeCounts(waves(g, reply)), { route } = reply;
+  return { counts, from: base[route], to: counts[route] };
+}
+
+// Suggestions are shortcuts to the ordinary shop and squad orders.
+export function responses(g, reply) {
+  const alley = reply.route === 'alley', middle = alley && g.night === 1;
+  const spot = alley ? (middle ? 'alleyM' : 'alleyS') : 'throat';
+  const cards = (middle ? ['net', 'wall'] : ['net']).filter(type => !canPlace(g, type, spot));
+  const post = alley ? 'alley' : 'court';
+  return { spot, cards, post: g.post !== post && cards.length < 2 ? post : null };
 }
 
 // Dawn: pay income and age what survived. `result` comes from Sim.result().

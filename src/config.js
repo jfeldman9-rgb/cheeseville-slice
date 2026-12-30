@@ -72,15 +72,24 @@ export const SPOTS = [
 export const SPOT = Object.fromEntries(SPOTS.map(s => [s.id, s]));
 
 export const CARDS = {
-  net: { name: 'Cheese-string net', cost: 3, kind: 'floor', blurb: 'Only a net keeps a cat. Holds 5, re-arms in 12 seconds, and each cat pays a wheel at dawn.' },
-  wall: { name: 'Cheddar wall', cost: 4, kind: 'floor', blurb: 'Blocks the way. Cats have to chew through.' },
-  swiss: { name: 'Swiss floor', cost: 5, kind: 'floor', blurb: 'Cats fall in and pop out dizzy. Works all night.' },
-  gouda: { name: 'Gouda Gun', cost: 7, kind: 'cannon', only: true, blurb: 'The town has one. Bowls wheels through groups. Bark to pick its target.' },
+  net: { name: 'Cheese-string net', short: 'Net', cost: 3, kind: 'floor', effect: 'Only nets keep cats caught',
+    blurb: 'Chased cats return. A fresh net holds 5 ordinary cats, resets in 12 seconds and earns 1 wheel per catch at dawn.' },
+  wall: { name: 'Cheddar wall', short: 'Wall', cost: 4, kind: 'floor', effect: 'Delays cats',
+    blurb: 'Cats stop to chew through the wall. That buys time for a net to reset.' },
+  swiss: { name: 'Swiss floor', short: 'Swiss floor', cost: 5, kind: 'floor', effect: 'Dazes cats',
+    blurb: 'Cats fall in and pop out dizzy. They get back up, so put a net nearby.' },
+  gouda: { name: 'Gouda Gun', short: 'Gouda Gun', cost: 7, kind: 'cannon', only: true, effect: 'Bowls through groups',
+    blurb: 'One automatic gun. Bark to aim it. Move it free between square cannon posts.' },
 };
 export const AGES = ['Fresh', 'Ripe', 'Vintage'];
+// A floor trigger, a normal net closing around a group, and the longest
+// shot Bella can aim with Bark. The evening map uses the same distances.
+export const trapRadius = r => 1.55 + r * 0.3;
+export const NET_RADIUS = 2.3, GUN_RANGE = 13;
 export const NET_HOLD = [5, 6, 6];
 export const NET_REARM = [12, 10, 8];    // seconds until a sprung net is ready again
 export const WALL_HP = [55, 85, 130];
+export const GUN_REARM = [3, 2.5, 2], SWISS_STUN = [3, 4, 4];  // seconds by age
 
 export const POSTS = [
   { id: 'bella', name: 'With Bella', x: 0, z: 9.5 },
@@ -89,9 +98,9 @@ export const POSTS = [
   { id: 'gun', name: 'Cannon', x: 4.6, z: -11 },
 ];
 // Where a post really is tonight: the cannon crew stands wherever the Gouda Gun is.
-export function postAt(id, items) {
+export function postAt(id, items, chalk = {}) {
   const p = POSTS.find(q => q.id === id) || POSTS[0];
-  const gun = p.id === 'gun' && Object.keys(items).find(s => items[s].type === 'gouda');
+  const gun = p.id === 'gun' && (Object.keys(items).find(s => items[s].type === 'gouda') || Object.keys(chalk).find(s => chalk[s] === 'gouda'));
   return gun ? { ...p, x: SPOT[gun].crew[0], z: SPOT[gun].crew[1] } : p;
 }
 
@@ -140,6 +149,9 @@ export const NIGHTS = [
       { wave: 1, t: 26, type: 'zoomie', n: 3, gap: 1, route: 'main' },
       { wave: 2, t: 38, type: 'chonk', n: 1, gap: 1, route: 'main' },
       { wave: 2, t: 41, type: 'grunt', n: 7, gap: 0.5, route: 'main' },
+      // A single net can be resetting as the second heavy arrives. Give the player
+      // a reason to delay the pair, catch them earlier or meet them in person.
+      { wave: 2, t: 48, type: 'chonk', n: 2, gap: 1.5, route: 'alley', flex: true },
       { wave: 3, t: 60, type: 'grunt', n: 8, gap: 0.5, route: 'alley', flex: true },
       { wave: 3, t: 70, type: 'zoomie', n: 3, gap: 0.9, route: 'alley', flex: true },
       { wave: 4, t: 86, type: 'grunt', n: 8, gap: 0.45, route: 'main' },
