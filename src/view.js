@@ -21,6 +21,7 @@ import { Sprites } from './sprites.js';
 import { Trails } from './trails.js';
 import { Foliage } from './foliage.js';
 import { Hero } from './hero.js';
+import { Desktop } from './desktop.js';
 
 const { sin, cos, min, max, abs, PI, hypot, atan2, floor, exp } = Math;
 const PLAN_FOV = 14;               // a long lens keeps rooftops from leaning over the map
@@ -62,7 +63,7 @@ export class View {
     this.canvas = canvas; this.tier = tier; this.step = tier.steps[tier.start]; const how = choosePath(path, tier), direct = how.path === 'direct'; if (direct) finishInMaterials();
     // Only the direct path needs smoothing and depth on the canvas itself. Elsewhere the last pass covers it whole.
     const r = this.renderer = new T.WebGLRenderer({ canvas, antialias: direct, depth: direct, stencil: false, alpha: false, powerPreference: 'high-performance' }); r.info.autoReset = false;
-    this.post = new Post(r, how);
+    this.post = new Post(r, how, tier.extras);
     this.scene = new T.Scene(); this.camera = new T.PerspectiveCamera(40, 1, 1, 420);
     this.world = new World(this.scene); this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 1;
     this.liftSnow(this.world.far.geometry);
@@ -78,6 +79,7 @@ export class View {
     this.bakes = new Bakes(r, tier.stone); this.bake = () => this.bakes.run(this.scene, still); this.bake();
     // Whatever later sessions add. Each looks after itself; the loops below keep them in step.
     this.parts = [this.fog = new Fog(this), this.sprites = new Sprites(this), this.trails = new Trails(this), this.foliage = new Foliage(this), this.hero = new Hero(this)];
+    if (tier.extras) this.parts.push(this.desktop = new Desktop(this));          // mirrors, more leaves and sparks. A phone never gets here
     this.warmUp(); this.watchChip();
   }
   // iOS may take the graphics chip away and give it back empty. three.js restarts itself; what was only ever on the chip is made again here:
@@ -113,7 +115,7 @@ export class View {
   }
   resize(w, h) {
     this.size = { w, h }; const screen = min(devicePixelRatio || 1, 2); this.ratio = ratioFor(this.tier, this.step, w, h, screen);
-    this.renderer.setPixelRatio(this.post.path === 'direct' ? this.ratio : screen); this.renderer.setSize(w, h, false); this.post.resize(Math.round(w * this.ratio), Math.round(h * this.ratio));
+    this.renderer.setPixelRatio(this.post.path === 'direct' ? this.ratio : screen); this.renderer.setSize(w, h, false); this.post.resize(Math.round(w * this.ratio), Math.round(h * this.ratio)); this.desktop?.resize(this.post.w, this.post.h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
   // One step from tiers.js. Only sizes, counts and uniforms change here, so no shader is ever built during a night.
@@ -131,7 +133,7 @@ export class View {
     this.shadows.restore(); for (let i = 0; i < 2; i++) { this.shadows.frame(0, this.look, this.pos, REACH_NEAR, 'warm', 0, 1); this.draw(); } for (const [o, k, v] of was) o[k] = v; this.shadows.restore();
   }
   // Draw what is there now: shadows, the scene, then everything post.js does to it.
-  draw() { if (this.lost) return; const r = this.renderer; r.setRenderTarget(this.post.target); r.render(this.scene, this.camera); this.post.finish(this.clock); }
+  draw() { if (this.lost) return; const r = this.renderer; this.desktop?.before(r); r.setRenderTarget(this.post.target); r.render(this.scene, this.camera); this.post.finish(this.clock, this.camera); }
 
   effects() {
     const s = this.scene, fx = this.fx = new Effects(s, this.renderer); this.moves = new MoveFx(s); fx.calm = this.calm < 1 ? 0.5 : 1;
