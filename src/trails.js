@@ -11,8 +11,9 @@ import { Pool, QUAY } from './sprites.js';
 const { sin, cos, min, max, PI, hypot, random, atan2 } = Math, between = (a, b) => a + random() * (b - a), C = new T.Color();
 export const RIBBONS = 30, NETS = 6, STRANDS = 16, SEGS = 24;                // glowing ribbons, nets, strings to a net, pieces to a ribbon
 // What a ribbon does. claw: sweeps round Bella behind her paw. wall: a front that runs outward. path: lies where she has rolled.
-// crown: over her head and down in front. string: one strand of a net.
-const CLAW = 0, WALL = 1, PATH = 2, CROWN = 3, STRING = 4;
+// crown: over her head and down in front. string: one strand of a net. hoop: a ring that stands across the way it flies and widens as it goes: a bark as you would see sound,
+// or the burst round a headbutt. It is a short length of flared pipe, not a line, so it has a near side and a far side from behind her shoulder and from high up alike.
+const CLAW = 0, WALL = 1, PATH = 2, CROWN = 3, STRING = 4, HOOP = 5;
 const NET_LIFE = 2.62;
 
 const VERT = `
@@ -37,6 +38,9 @@ void main() {
   } else if (kind < 3.5) {                                      // a3: radius, half its width, how far to the side, seed
     float head = mix(-1.9, 1.75, quick), tail = mix(-1.9, 1.75, pow(smoothstep(.16, 1., f), 1.5)), th = mix(tail, head, u), r = a3.x * (1. + .06 * f); vec2 fwd = vec2(s, c); float x = a3.z + v * a3.y; vN.x = th;
     p = vec3(uHero.x, a0.y + cos(th) * r, uHero.z) + vec3(fwd.x, 0., fwd.y) * sin(th) * r + vec3(fwd.y, 0., -fwd.x) * x;
+  } else if (kind > 4.5) {                                      // a3: radius at first, radius at last, how far it flies, seed. a1.w: how deep it is
+    float go = 1. - pow(1. - f, 1.7), th = u * 6.28319, back = (1. - w) * a1.w * (.35 + .65 * go), R = mix(a3.x, a3.y, go) * (1. - .52 * (1. - w)); vec3 fwd = vec3(s, 0., c);
+    p = a0.xyz + fwd * (a3.z * go - back) + (vec3(c, 0., -s) * sin(th) + vec3(0., 1., 0.) * cos(th)) * R; vLand = ${QUAY} - p.z;
   } else {                                                      // a3: where round the net it starts, how thick
     vec3 o = string_(u, t, a3.x), d = normalize(string_(u + .02, t, a3.x) - o + vec3(0., 1e-4, 0.)), eye = normalize(cameraPosition - a0.xyz - o), side = normalize(cross(d, eye)); float fat = (a3.y * (1. - .45 * u) + .05 * smoothstep(.9, 1., u)) * (1. + .18 * sin(u * 17. + a3.x * 5.)) * 1.12;
     p = a0.xyz + o + side * v * fat; vN = side; vS.w = t; vC.a = 1.; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); return;
@@ -50,7 +54,7 @@ float blade(float x, float at, float wide, float px) { return (1. - smoothstep(a
 float line(float x, float at, float wide) { float d = abs(x - at) / wide; return max(0., 1. - d * d); }
 void main() {
   if (vLand < 0.) discard; float u = vS.x, w = vS.y, kind = vS.z, f = vS.w, k = 0., hot = 0., cover = .5;
-  if (kind > 3.5) {                                             // cheese: solid, round, and it shines
+  if (kind > 3.5 && kind < 4.5) {                               // cheese: solid, round, and it shines
     float x = w * 2. - 1.; vec3 up = vec3(0., 1., 0.), n = normalize(vN * x + normalize(vec3(.1, .75, .66)) * sqrt(max(0., 1. - x * x))); float key = smoothstep(-.2, .6, dot(n, normalize(vec3(.4, .8, .3)))), gleam = smoothstep(.93, .985, dot(n, normalize(vec3(.2, .8, .56))));
     vec3 c = mix(vec3(.86, .5, .2), vec3(1., .9, .66), key) * mix(uFig + uFigMoon * key, vec3(1.), .35) * (.72 + .28 * smoothstep(1., .7, abs(x))) + uLamp * uLampK * .05 + gleam * .45; float a = 1. - smoothstep(1. - fwidth(x) * 1.5, 1., abs(x));
     gl_FragColor = vec4(c, 1.);
@@ -70,6 +74,9 @@ void main() {
       float lane = w * 7., id = floor(lane), h = fract(sin(id * 12.9 + vSeed * 40.) * 437.58), mid = 1. - abs(id - 3.) / 4., from = mix(.55, .02, mid * (.4 + .6 * h)), t = clamp((u - from) / (1. - from), 0., 1.), x = (fract(lane) - .5 + (h - .5) * .24) / max(.02, (.3 + .17 * mid) * sqrt(t) * (1.1 - .3 * t)), l = max(0., 1. - x * x);
       float grain = texture2D(tGrain, vec2(u * .8 - uTime * 2.1, w * .9)).b, haze = (1. - pow(abs(w * 2. - 1.), 3.)) * u * (.16 + .62 * smoothstep(.3, .7, grain)); k = max(sqrt(l) * smoothstep(0., .4, t) * (.72 + .5 * grain), haze); hot = l * t * t * (.35 + .65 * mid); cover = .8;
     } else { float from = .3 + .5 * vSeed, t = clamp((u - from) / (1. - from), 0., 1.), x = abs(w - .5) * 2. / (.1 + .9 * t); k = sqrt(max(0., 1. - x * x)) * smoothstep(0., .5, t); hot = k * smoothstep(.3, .9, t); cover = .8; } k *= 1. - smoothstep(.96, 1., u);
+  } else if (kind > 4.5) {                                      // a hoop: a hard bright lip in front and pressed air behind it, in bands, as sound comes; thinner and torn the older it is
+    float grain = texture2D(tGrain, vec2(u * 2. + vSeed, w * .45 - f * .7 + vSeed)).b, lip = pow(smoothstep(.66, .92, w), 1.6) * (1. - smoothstep(.96, 1., w)), wave = .5 + .5 * cos((1. - w) * 21.), air = w * w * (.1 + .42 * wave * wave + .45 * smoothstep(.34, .74, grain));
+    k = max(lip, air) * smoothstep(0., .06, f); k *= smoothstep(f * f * 1.2 - .25, f * f * 1.2 + .1, grain * .55 + lip * .5); hot = lip * (1. - smoothstep(.15, .75, f)); cover = .3;
   } else {                                                      // the crown: a broad gold sweep, bright along the middle, hard along both rims
     float x = abs(w - .5) * 2. / max(.02, sqrt(u) * (1. - .85 * smoothstep(.82, 1., u))), px = fwidth(w) * 3., grain = texture2D(tGrain, vec2(u * .45 - uTime * 1.2 + vSeed, w * vR.y * 1.3 + vSeed)).b, core = 1. - smoothstep(0., .2 + .2 * u, x), rims = max(blade(x, 1., .28, px), blade(x, .6, .2, px) * .7);
     k = max(max(core, rims) * smoothstep(0., .3, u), max(0., 1. - x * x) * grain * .7); k *= smoothstep(f * 1.15 - .3, f * 1.15 + .1, grain * .8 + core * .35 + u * .2) * smoothstep(0., .08, u); hot = max(core, rims * .7) * smoothstep(.4, 1., u) * (1. - smoothstep(.2, .6, f)); cover = .6; k *= abs(vR.z) > .5 ? 1. : mix(.3, 1., smoothstep(-.3, .7, vN.x));          // the middle one is thin where it passes over her, and full where it comes down
@@ -86,7 +93,7 @@ export class Trails {
   constructor(view) {
     this.view = view; const n = this.n = RIBBONS + NETS * STRANDS, g = this.geo = new T.InstancedBufferGeometry(), p = [], ix = [];
     for (let i = 0; i <= SEGS; i++) p.push(i / SEGS, -1, 0, i / SEGS, 1, 0); for (let i = 0; i < SEGS; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setIndex(ix);
-    this.pool = new Pool(n, g, 4); this.pool.n = RIBBONS; g.instanceCount = RIBBONS;
+    this.pool = new Pool(n, g, 4, view.scene, 5, () => this.time); this.pool.n = RIBBONS;
     this.path = Array.from({ length: SEGS + 1 }, () => new T.Vector4()); this.laid = 0; this.u = { uTime: { value: 0 }, uLaid: { value: 1 }, uHero: { value: new T.Vector3() }, uPath: { value: this.path }, tGrain: LIGHT.tGrain, uFig: LIGHT.uFig, uFigMoon: LIGHT.uFigMoon, uLamp: LIGHT.uLamp, uLampK: LIGHT.uLampK };
     const m = this.mesh = new T.Mesh(g, new T.ShaderMaterial({ name: 'ribbons', vertexShader: VERT, fragmentShader: FRAG, uniforms: this.u, transparent: true, premultipliedAlpha: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true })); m.name = 'effect ribbons'; m.frustumCulled = false; m.visible = false; m.renderOrder = 5; view.scene.add(m);
     this.time = this.until = this.netUntil = this.net_ = 0; if (view.fx) view.fx.trails = this;
@@ -96,28 +103,41 @@ export class Trails {
   claw(face, way, color, { r = 2.45, inner = 0.85, y = 1.15, tilt = 0.3, life = 0.4, glow = 3.6, wait = 0 } = {}) { this.ribbon(CLAW, 0, y, 0, life, face, way, color, glow, inner, r, tilt * way, random(), wait); }
   // A front that runs outward, all round or only within `half` of where it faces. thick: metres it drags behind it.
   wall(x, z, face, half, reach, color, { h = 0.6, life = 0.45, glow = 2.6, thick = 1.2, y = 0.14, wait = 0 } = {}) { this.ribbon(WALL, x, y, z, life, face, thick, color, half > 3 ? glow + 90 : glow, half, reach, h, random(), wait); }
+  // A ring that flies the way it faces, from radius `r0` to `r1`, `far` metres in all. deep: metres of it, front to back.
+  hoop(x, y, z, face, r0, r1, far, color, { life = 0.5, glow = 2.6, deep = 0.6, wait = 0 } = {}) { this.ribbon(HOOP, x, y, z, life, face, deep, color, glow, r0, r1, far, random(), wait); }
   // A small swipe by someone else, at a spot in the street.
   arc(x, z, r, color, life, face, way, y) { this.ribbon(WALL, x - sin(face) * r * 0.35, y, z - cos(face) * r * 0.35, life * 1.5, face, 0.5, color, 2.4, 0.95, r * 1.15, 0.25 * way, random()); }
   // Mozzarella. The far strings go first, so that the near ones lie over them.
   net(x, z) {
     const first = this.netUntil > this.time ? this.net_ : 0; this.net_ = (first + 1) % NETS; const l = Array.from({ length: STRANDS }, (_, k) => k / STRANDS * PI * 2 + between(-0.12, 0.12)).sort((a, b) => cos(a) - cos(b));
-    l.forEach((a, k) => this.pool.put(RIBBONS + first * STRANDS + k, x, 0.12, z, this.time, STRING, NET_LIFE, 0, 0, 1, 1, 1, 1, a, between(0.055, 0.1), 0, 0)); this.geo.instanceCount = max(this.netUntil > this.time ? this.geo.instanceCount : 0, RIBBONS + (first + 1) * STRANDS); this.netUntil = this.time + NET_LIFE;
+    l.forEach((a, k) => this.pool.put(RIBBONS + first * STRANDS + k, x, 0.12, z, this.time, STRING, NET_LIFE, 0, 0, 1, 1, 1, 1, a, between(0.055, 0.1), 0, 0)); this.netUntil = this.time + NET_LIFE;
   }
 
   react(e) {
     if (e.type === 'swing') {
-      if (e.combo < 3) { const way = e.combo === 1 ? -1 : 1; this.claw(e.face, way, GOLD, {}); this.claw(e.face, way, WARM, { r: 2.62, inner: 2.2, y: 0.95, tilt: 0.36, life: 0.42, glow: 1.8, wait: 0.035 }); }
+      // From behind her shoulder a flat sweep is a line. There it leans, from below her hip to over her head, and shows its whole crescent.
+      const low = this.view.shoulder ? 1 : 0;
+      if (e.combo < 3) {
+        const way = e.combo === 1 ? -1 : 1; this.claw(e.face, way, GOLD, { y: 1.15 + 0.1 * low, tilt: 0.3 + 0.2 * low, life: 0.42 }); this.claw(e.face, way, WARM, { r: 2.66, inner: 2.16, y: 0.95 + 0.35 * low, tilt: 0.36 + 0.16 * low, life: 0.46, glow: 2, wait: 0.035 });
+        this.claw(e.face, way, 0xfff0c4, { r: 2.5, inner: 2.26, y: 1.2 + 0.12 * low, tilt: 0.28 + 0.2 * low, life: 0.27, glow: 5.2 });          // the edge itself, white-hot and gone first
+      }
       else { this.ribbon(CROWN, 0, 1.15, 0, 0.5, e.face, 0, GOLD, 4.4, 1.75, 0.62, 0, random()); for (const s of [-1, 1]) this.ribbon(CROWN, 0, 1.05, 0, 0.48, e.face, 0, GOLD, 3.4, 1.65, 0.24, s * 0.92, random(), 0.01); }
-    } else if (e.type === 'strike' && e.third && e.n) this.wall(e.x + e.dx * 0.35, e.z + e.dz * 0.35, 0, PI, 2.7, GOLD, { h: 0.55, life: 0.36, thick: 0.9, glow: 3 });
+    } else if (e.type === 'strike' && e.third && e.n) {
+      // Her crown comes down: one front of gold races out over the stones, a taller one stands up inside it, and a ring bursts open round the spot where it landed.
+      const x = e.x + e.dx * 0.35, z = e.z + e.dz * 0.35, face = atan2(e.dx, e.dz); this.wall(x, z, 0, PI, 3.7, GOLD, { h: 0.6, life: 0.46, thick: 1.3, glow: 3.6 }); this.wall(x, z, 0, PI, 2.3, 0xffe7a6, { h: 1.15, life: 0.32, thick: 0.8, glow: 3.2, wait: 0.03 });
+      this.hoop(x, 1.05, z, face, 0.5, 2.5, 0.5, GOLD, { life: 0.38, glow: 4, deep: 0.55 }); if (this.view.calm === 1) this.hoop(x, 1.05, z, face, 0.3, 1.7, 1.1, 0xfff0c4, { life: 0.3, glow: 3.4, deep: 0.3, wait: 0.05 });
+    }
     else if (e.type === 'bark') {
       // Three walls of sound, each lower and later than the last, exactly as wide and as far as the bark reaches.
       for (const [i, h, glow] of [[0, 1.35, 3.4], [1, 0.95, 2.4], [2, 0.6, 1.8]]) this.wall(e.x, e.z, e.face, BARK_HALF, BARK_REACH * (1 - i * 0.02), i ? TEAL : 0x8ff4ff, { h, glow, life: 0.5 + i * 0.03, thick: 1.7 - i * 0.3, wait: i * 0.085 });
+      // And the sound itself: hoops of pressed air, one after the other out of her mouth, each wider than her by the time it gets there.
+      const n = this.view.calm < 1 ? 2 : 4; for (let i = 0; i < n; i++) this.hoop(e.x + e.dx * 0.7, 1.15, e.z + e.dz * 0.7, e.face, 0.3, 2.2 - i * 0.26, BARK_REACH * (0.92 - i * 0.13), i % 2 ? TEAL : 0xa8f6ff, { life: 0.62 - i * 0.03, glow: 4.6 - i * 0.6, deep: 0.9 - i * 0.12, wait: i * 0.075 });
     } else if (e.type === 'roll') {
       for (const p of this.path) p.set(e.x, e.z, this.time, 0); this.at = null;
       this.laid = 0; for (const [side, wide, y, color, glow] of [[0, 0.84, 0.13, GOLD, 2.4], [-1, 0.075, 0.3, GOLD, 3], [1, 0.075, 0.3, GOLD, 3], [-0.86, 0.06, 0.8, 0xffe08a, 3], [0.86, 0.06, 0.8, 0xffe08a, 3], [-0.6, 0.045, 1.35, 0xfff0c0, 3], [0.6, 0.045, 1.35, 0xfff0c0, 3]]) this.ribbon(PATH, 0, 0, 0, 1.25, e.face ?? atan2(e.dx, e.dz), random(), color, glow, side, wide, y + (wide < 0.5 ? between(-0.12, 0.12) : 0), 0);
     } else if (e.type === 'laugh') { this.wall(e.x, e.z, 0, PI, 4.4, GOLD, { h: 0.9, life: 0.6, thick: 1.6 }); this.wall(e.x, e.z, 0, PI, 3.2, 0xfff0c0, { h: 0.5, life: 0.5, wait: 0.08 }); }
     else if (e.type === 'smash') this.wall(e.x, e.z, 0, PI, 3.3, FOE, { h: 0.7, life: 0.45, thick: 1.3 });
-    else if (e.type === 'net') this.wall(e.x, e.z, 0, PI, 3, TEAL, { h: 0.5, life: 0.4, thick: 1 }); else if (e.type === 'turned') this.wall(0, 0, 0, PI, 8.4, GOLD, { h: 0.7, life: 0.7, thick: 2.2 });
+    else if (e.type === 'net') this.wall(e.x, e.z, 0, PI, 3, TEAL, { h: 0.5, life: 0.4, thick: 1 }); else if (e.type === 'turned') { this.wall(0, 0, 0, PI, 8.6, GOLD, { h: 0.7, life: 0.7, thick: 2.2 }); this.wall(0, 0, 0, PI, 7.9, 0xffe2a8, { h: 1.25, life: 0.5, thick: 0.9, glow: 3.4, wait: 0.04 }); }
     else if (e.type === 'shot') this.wall(e.x - e.dx * 0.4, e.z - e.dz * 0.4, atan2(e.dx, e.dz), 0.7, 2.8, WARM, { h: 0.9, y: 0.6, life: 0.3, thick: 1.1 });
   }
   frame(dt, sim) {
@@ -127,7 +147,7 @@ export class Trails {
       const p = this.path, on = b.roll > 0 && b.curl <= 0; if (on) { const far = this.at ? hypot(m.x - this.at.x, m.z - this.at.z) : 9; if (far > 0.3) { const last = p.pop(); last.set(m.x, m.z, this.time, 1); p.unshift(last); this.at = { x: m.x, z: m.z }; this.laid++; } else p[0].set(m.x, m.z, this.time, 1); }
       this.u.uLaid.value = min(1, this.laid / SEGS); for (const q of p) q.w = q.z > 0 ? max(0, 1 - (this.time - q.z) / 0.5) : 0;
     }
-    const netted = this.netUntil > this.time; if (!netted) this.geo.instanceCount = RIBBONS; this.mesh.visible = netted || this.until > this.time; if (!this.mesh.visible && this.time > 600) this.newNight();
+    this.mesh.visible = max(this.netUntil, this.until) > this.time; if (!this.mesh.visible && this.time > 600) this.newNight();
   }
   quality() {}
   newNight() { this.pool.clear(); this.time = this.until = this.netUntil = this.net_ = 0; for (const p of this.path) p.set(0, 0, 0, 0); this.at = null; }

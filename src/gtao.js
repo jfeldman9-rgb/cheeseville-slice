@@ -52,9 +52,11 @@ float openAt(vec2 uv) {
   for (int i = 0; i < 4; i++) { ivec2 e = ivec2(i & 1, i >> 1); vec2 s = texelFetch(tShade, clamp(c + e, ivec2(0), most), 0).rg, w = mix(1. - f, f, vec2(e)); float k = (w.x * w.y + .02) / (.03 + abs(s.g - z)); sum += s.r * k; all += k; }
   return sum / all;
 }
-// Shade takes the sky's light, not the lantern's: what is bright was lit straight on and keeps its light. What is nearly black already
-// is in shade as it is. Open ground is left alone, so the street gets no darker, only its corners do, and what is left in a corner is a deep violet, never grey.
-vec3 shaded(vec3 c, vec2 uv) { float a = clamp((openAt(uv) - .1) / .76, 0., 1.), top = max(c.r, max(c.g, c.b)), hot = smoothstep(.3, 1.2, top), cold = 1. - smoothstep(.006, .07, top); return c * mix(vec3(1.), pow(vec3(a), vec3(1.2, 1.3, 1.)) * .86 + .14, uShade * (1. - .7 * hot) * (1. - .6 * cold)); }
+// Shade takes the sky's light, not the lantern's: what is bright was lit straight on and keeps its light. What is nearly black already, such as Bella's fur, the joints of the
+// paving and the timber of the houses, is in shade as it is, and most of it is spared: one more layer would only turn it to mud. Open ground is left alone, so the street gets no
+// darker, only its corners do. LEFT is what stays in the deepest of them, a dark violet you can still see stone in, never grey and never black.
+const vec3 LEFT = vec3(.27, .25, .35);
+vec3 shaded(vec3 c, vec2 uv) { float a = clamp((openAt(uv) - .1) / .76, 0., 1.), top = max(c.r, max(c.g, c.b)), hot = smoothstep(.3, 1.2, top), cold = 1. - smoothstep(.012, .11, top); return c * mix(vec3(1.), mix(LEFT, vec3(1.), pow(vec3(a), vec3(1.2, 1.28, 1.05))), uShade * (1. - .7 * hot) * (1. - .74 * cold)); }
 `;
 
 export class Gtao {

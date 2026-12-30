@@ -57,6 +57,22 @@ function untie(medley, shape, parts, first) {
   return shape;
 }
 
+// A shadow is no finer than the dots of its map. So where the map is small, as on a phone, everybody throws a plainer one: of all the corners in a cell a few dots wide only the one
+// furthest out is kept, and triangles left without a size go. The same sides face the moon as before, because a map holds only the far side of everything.
+const CELL = 4, WIDEST = 0.12, COARSE = 0.02;       // dots to a cell, and how wide one may get. Maps finer than COARSE, in metres to a dot, get the full shape
+function plainer(geo, cell) {
+  const p = geo.attributes.position, ix = geo.index, n = geo.userData.shell || (ix || p).count, of = geo.userData.loose?.of, at = Array.from({ length: n }, (_, i) => { const c = ix ? ix.getX(i) : i; return [p.getX(c), p.getY(c), p.getZ(c)]; });
+  const mid = [0, 1, 2].map(a => { let lo = Infinity, hi = -Infinity; for (const c of at) { lo = min(lo, c[a]); hi = max(hi, c[a]); } return (lo + hi) / 2; }), best = new Map(), seen = new Set(), points = [], links = [];
+  const cells = at.map((c, i) => { const k = c.reduce((sum, x) => sum * 256 + Math.round(x / cell) + 128, of ? of[i] : 0), l = hypot(c[0] - mid[0], c[1] - mid[1], c[2] - mid[2]), b = best.get(k); if (!b || l > b.l) best.set(k, { l, c }); return k; });
+  for (let i = 0; i < n; i += 3) {
+    const k = cells.slice(i, i + 3), low = k.indexOf(min(...k)), id = `${k[low]} ${k[(low + 1) % 3]} ${k[(low + 2) % 3]}`; if (new Set(k).size < 3 || seen.has(id)) continue;
+    seen.add(id); for (let j = 0; j < 3; j++) { points.push(...best.get(k[j]).c); links.push(of ? of[i + j] : 0); }
+  }
+  const g = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(points, 3)); if (of) g.userData.loose = { of: links }; return g;
+}
+
+// Where a cat's eyes are on his head, just in front of them, and when there is nobody home behind them: stars go round his head, or he is in a net, or on his back in the air.
+const EYE = { y: 0.262, z: 0.42, gap: 0.15 }, DAZED = new Set(['dizzy', 'bagged', 'flail', 'treading']);
 export class Troupe {
   constructor(scene, name) {
     const spec = FACTORIES[name], parts = createCharacter(name), stage = this.stage = Stage.of(scene), keys = this.keys = Object.keys(parts).filter(k => k !== 'hat'), cat = !!LOOSE[name], width = LINE[name] || 0.022, color = spec.rim;
@@ -70,9 +86,11 @@ export class Troupe {
     this.dt = this.was = this.frame = 0; this.memory = Array.from({ length: this.cap }, (_, id) => ({ id, phase: id * 1.7, x: 0, z: 0, frame: -9, node: new Float32Array(ends * NODE), kind: '', shown: new Float32Array(FADED.length * 4), from: new Float32Array(FADED.length * 4), k: 1 })); this.last = [];
     // Where everyone stands, for the shade on the ground: x, height, z, size. Then both feet: x, height, z. shadows.js reads these.
     this.prints = new Float32Array(this.cap * 4); this.feet = new Float32Array(this.cap * 6); this.stood = this.walked = 0;
+    // And where every cat's eyes are and which way they look, for the shine sprites.js lays over them: the middle between them, the way to his left one, then x and z of where he faces.
+    this.eyes = cat ? new Float32Array(this.cap * 8) : null; this.awake = 0;
     const body = keys.map((k, joint) => ({ k, geo: parts[k], joint })), dark = body.map(p => ({ ...p, shell: true })); this.body = untie(this.fill, this.fill.shape(body), body, first);
     // Every part throws its shadow from where it is: swinging paws, ears and tail too. Only the fine detail is left out.
-    const { moving } = stage.shadows; this.shadow = untie(moving, moving.shape(dark), dark, first);
+    this.cast = () => { const { moving } = stage.shadows, list = stage.dot > COARSE ? dark.map(p => ({ ...p, geo: plainer(p.geo, min(WIDEST, stage.dot * CELL)) })) : dark; return untie(moving, moving.shape(list), list, first); };
     // Outlines use the plain shape, without eyes and trim, and only near cats get one. Legs and cats' tails go without. They are only made if somebody asks for ink.
     this.ink = () => {
       const l = stage.lines, list = dark.map(p => ({ ...p, width, color })).filter(p => !p.k.startsWith('leg') && !(p.k === 'tail' && cat)); this.line = untie(l, l.shape(list), list, first);
@@ -85,8 +103,10 @@ export class Troupe {
     if (parts.hat) { this.hatCap = this.cap + (LOOSE[name] || 0); this.hatFirst = stage.room(this.hatCap); this.hatBalls = new Float32Array(this.hatCap * 4); this.hatReach = reach(parts.hat) + width; this.hat = this.fill.shape([{ geo: parts.hat }]); }
     stage.players.push(this);
   }
+  // Made when it is first asked for: by then shadows.js has said how fine its map is.
+  get shadow() { return this.thrown ||= this.cast(); }
   // view.js sets the clock in the middle of a frame, so the springs run one frame behind it. When the game stands still, so do they.
-  begin() { const now = LIGHT.uTime.value; this.dt = max(0, min(0.1, now - this.was)); this.was = now; this.frame++; this.n = this.hats = this.stood = this.walked = 0; this.cut = this.hatCut = Infinity; this.actor?.begin(); }
+  begin() { const now = LIGHT.uTime.value; this.dt = max(0, min(0.1, now - this.was)); this.was = now; this.frame++; this.n = this.hats = this.stood = this.walked = this.awake = 0; this.cut = this.hatCut = Infinity; this.actor?.begin(); }
   // Everyone pushed after this is far away and goes without an outline.
   split() { this.cut = this.n; this.hatCut = this.hats; }
   // Springs have to know who was who a moment ago, and nobody says. So he is whoever stood nearest, and most often whoever came at this place in the row.
@@ -107,7 +127,9 @@ export class Troupe {
     tone.set(tint); if (r.flash) tone.setRGB(1 + r.flash, 1 + r.flash, 1 + r.flash);
     AHEAD.setFromMatrixColumn(root, 2).normalize();
     for (let i = 0; i < keys.length; i++) {
-      const m = this.hang(keys[i], pose[keys[i]]), l = this.loose[keys[i]]; if (l) this.dangle(l, m, me, pose, first, i); else stage.move(first + i, m, tone);
+      const m = this.hang(keys[i], pose[keys[i]]), l = this.loose[keys[i]];
+      if (this.eyes && keys[i] === 'head' && !DAZED.has(ASKED.kind)) { const E = this.eyes, o = this.awake++ * 8; v.set(0, EYE.y, EYE.z).applyMatrix4(m).toArray(E, o); v.setFromMatrixColumn(m, 0).multiplyScalar(EYE.gap).toArray(E, o + 3); v.setFromMatrixColumn(m, 2).normalize(); E[o + 6] = v.x; E[o + 7] = v.z; }
+      if (l) this.dangle(l, m, me, pose, first, i); else stage.move(first + i, m, tone);
       if (keys[i] === 'legL' || keys[i] === 'legR') v.set(0, -0.17, 0.05).applyMatrix4(m).toArray(this.feet, this.walked++ * 3);
     }
     stage.move(first + keys.length, root); const big = k * max(sq, 1 / sqrt(sq)) * max(long, thin);
@@ -144,11 +166,11 @@ export class Troupe {
     this.wear(tmp.multiplyMatrices(root, part.makeTranslation(0, -0.42, 0)), tone.set(0xffffff), this.hatReach * k);
   }
   end() { this.actor?.end(); }
-  // For the stage, once for every picture. Whoever is out of the picture is not drawn, but his shadow can still reach into it.
+  // For the stage, once for every picture. Whoever is out of the picture is not drawn, but his shadow can still reach into it: shadows.js knows whether it does.
   draw({ lines, shadows, ink }) {
     const { stage, fill, balls: b, hatBalls: h } = this; if (ink && !this.line) this.ink();
     for (let i = 0; i < this.n; i++) {
-      const joint = this.first + i * this.step, o = i * 4; shadows.moving.put(this.shadow, joint); if (!stage.sees(b[o], b[o + 1], b[o + 2], b[o + 3])) continue;
+      const joint = this.first + i * this.step, o = i * 4, seen = stage.sees(b[o], b[o + 1], b[o + 2], b[o + 3]); if (seen || !stage.falls || stage.falls(b[o], b[o + 1], b[o + 2], b[o + 3])) shadows.moving.put(this.shadow, joint); if (!seen) continue;
       fill.put(this.body, joint); if (ink && i < this.cut) lines.put(this.line, joint);
     }
     for (let i = 0; i < this.hats; i++) { const joint = this.hatFirst + i, o = i * 4; if (!stage.sees(h[o], h[o + 1], h[o + 2], h[o + 3])) continue; fill.put(this.hat, joint); if (ink && i < this.hatCut) lines.put(this.hatLine, joint); }

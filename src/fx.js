@@ -17,7 +17,7 @@ const quad = new T.PlaneGeometry(2, 2), C = new T.Color();
 const between = (a, b) => a + random() * (b - a);
 
 // Copies of one shape, drawn together. See Pool in sprites.js.
-function pool(n, base, fours) { const g = new T.InstancedBufferGeometry(); g.index = base.index; for (const k in base.attributes) g.setAttribute(k, base.attributes[k]); g.instanceCount = n; return new Pool(n, g, fours); }
+function pool(n, base, fours, ...live) { const g = new T.InstancedBufferGeometry(); g.index = base.index; for (const k in base.attributes) g.setAttribute(k, base.attributes[k]); g.instanceCount = n; return new Pool(n, g, fours, ...live); }
 
 // ring: spreads. warn: a blow is coming, it lands when the fill reaches the edge. bark: the cone it covers. hold: round Bella. dust: torn ring of dust.
 // target: brackets round whoever the bark picked. trap: how near a cat must come; it grows back while the trap does, and closes in when it goes off.
@@ -77,7 +77,7 @@ void main() {
   } else if (kind > 11.5) {                                     // the ropes hang where items.js put them: seven each way, rising toward the pegs
     vec2 p = vP.xy; float high = .42 * pow(min(1., abs(p.x * p.y) / 2.56), 3.); p += vC.xy * (high - .04); vec2 n = p / .53333, id = floor(n + .5), c0 = (n - id) * .53333 - vec2(.014, -.018), d = abs(c0), px2 = fwidth(p) * .7 + .004; float in_ = step(max(abs(p.x), abs(p.y)), 1.64);
     vec2 slide = vec2(texture2D(tGrain, vec2(id.x * .37 + .13, p.y * .21 - uTime * .05)).r, texture2D(tGrain, vec2(p.x * .21 + uTime * .042, id.y * .29 + .57)).r), line = (1. - smoothstep(vec2(.012), vec2(.012) + px2 * 1.6, d)) * smoothstep(.44, .6, slide);
-    float knot = (1. - smoothstep(.016, .05, length(c0 - vec2(.012, -.03)))) * smoothstep(.42, .62, texture2D(tGrain, id * .173 + uTime * .02).r), k = in_ * vC.a * vK.z * min(1.6, max(line.x, line.y) * .85 + knot * 1.3); o = vec4(vec3(2.1, 1.8, 1.2) * k, min(.6, k * .5));
+    float knot = (1. - smoothstep(.016, .05, length(c0 - vec2(.012, -.03)))) * smoothstep(.42, .62, texture2D(tGrain, id * .173 + uTime * .02).r), k = in_ * vC.a * vK.z * min(1.6, max(line.x, line.y) * .85 + knot * 1.3); o = vec4(vec3(1.15, 1., .7) * k, min(.6, k * .5));
   } else if (kind > 10.5) {                                     // streaks that tear upward, a bright crest, and light at its foot
     float x = vP.x, y = vP.y, tear = texture2D(tGrain, vec2(x * 1.3 + vK.z * 3., y * .16 - f * .5)).r, fine = texture2D(tGrain, vec2(x * 3.7 - vK.z, y * .22 - f * 1.1)).b, crest = pow(max(0., 1. - abs(y - .86) / .14), 2.), foot = exp(-y * 7.), side = smoothstep(1., .7, abs(x)), gone = smoothstep(1., .3, f) * smoothstep(0., .05, f);
     float k = side * gone * vC.a * (smoothstep(1., .8, y) * (.14 + .75 * smoothstep(.4, .72, tear) * (.35 + .65 * y)) + crest * (.35 + 1.1 * smoothstep(.3, .75, fine)) + foot * .55); o = vec4(mix(c, vec3(.82, 1., 1.), .3 + .6 * crest) * (1. + 2. * exp(-f * 6.)) * k, min(.8, k * .62));
@@ -134,7 +134,7 @@ export class Effects {
     this.scene = scene; this.renderer = renderer; this.time = 0; this.u = { value: 0 }; this.lights = []; this.flashes = []; this.calm = 1; this.sprites = this.trails = null;       // those two sign in themselves
     const uniforms = { uTime: this.u, uBox: LIGHT.uBox, tGrain: LIGHT.tGrain };
     // a0: x y z born   a1: radius, -, -, life   a2: colour, strength   a3: kind, angle, and for a trap how far it has grown back and how far it has closed
-    this.marks = pool(MARKS, band(), 4); this.marks.n = MARKS - KEPT; this.kept = {}; this.places = new Map(); this.markUntil = 0;
+    this.marks = pool(MARKS, band(), 4, scene, 7, () => this.time); this.marks.n = MARKS - KEPT; this.kept = {}; this.places = new Map(); this.markUntil = 0;
     const mm = this.markMesh = new T.Mesh(this.marks.geo, new T.ShaderMaterial({ name: 'ground marks', vertexShader: MARK_V, fragmentShader: MARK_F, uniforms, transparent: true, premultipliedAlpha: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true })); mm.name = 'effect marks'; mm.frustumCulled = false; mm.renderOrder = 2; scene.add(mm);
     // The cheese map: how high the cheese lies on every spot in town, and how much of it is mozzarella.
     this.map = new T.WebGLRenderTarget(MAP_W, MAP_H, { format: T.RGFormat, type: T.UnsignedByteType, depthBuffer: false, generateMipmaps: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter }); LIGHT.tSplat.value = this.map.texture;
