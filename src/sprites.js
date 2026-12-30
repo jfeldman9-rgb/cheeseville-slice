@@ -76,6 +76,7 @@ void main() {
   vHot = air > .5 ? a4.z * mix(.38 + .62 * exp(-f * 5.), 1., step(1.9, air)) : 0.;
   vC = air > .5 ? vec4(a2.rgb, 1. - smoothstep(.55, 1., f)) : vec4(a2.rgb * mix(vec3(1.), uFig * .74 + uFigMoon * .62 + uLamp * min(lamp, 1.2) * .4 * (1. - body), night), a4.z * (1. - smoothstep(.6, 1., f) * .6));
   vK = vec4(air, a5.z, n > 1.5 ? 0. : smoothstep(.5, 1., f) * .5, air > .5 ? exp(-f * 4.) : night);
+  if (a3.x == ${BOOKS.crown[0]}.0) { vUnder = q; vBody = 2.; }
   if (way < 0.) { vUv = vec4(q, f, 0.); vBody = -1.; }
 }`;
 const FRAG = `
@@ -103,7 +104,17 @@ void main() {
   } else {
     vec2 s = mix(texture2D(tSheet, vUv.xy).rg, texture2D(tSheet, vUv.zw).rg, vMix); a = smoothstep(vK.z, vK.z + vK.y, s.r) * vC.a;
     // Heat runs through the colour's own family: deep orange, orange, yellow, and white only in the heart of something young.
-    if (vK.x > .5) { cover = vK.x - 1.; c = pow(vC.rgb + .004, vec3(mix(1.35, mix(.5, .2, vK.w), smoothstep(.12, .95, s.g)))) * vHot * (.34 + .66 * s.g * s.g); if (vK.x > 1.9) c = vC.rgb * vHot * (.5 + .75 * s.g) + smoothstep(.86, 1., s.g) * .5; }
+    if (vBody > 1.5) {
+      // The crown repeats Bella's ruby. A travelling glint follows its band.
+      float px = clamp(fwidth(vUnder.x) * .6, .015, .13);
+      float d = abs(vUnder.x) + .75 * abs(vUnder.y + .245);
+      float ruby = 1. - smoothstep(.141 - px, .154 + px, d);
+      float line = 1. - smoothstep(.05, .11 + px, abs(vUnder.x - vUnder.y * .34 - 1. + 2. * vK.w));
+      vec3 metal = mix(vec3(.8, .24, .008), vec3(1.4, .99, .45), smoothstep(.1, .74, s.g));
+      metal += .42 * line + .39 * (1. - smoothstep(.13, .18 + px, abs(d - .13)));
+      vec3 stone = mix(vec3(.58, .002, .04), vec3(1., .14, .27), smoothstep(-.4, -.18, vUnder.y));
+      c = vHot * mix(metal, stone, ruby);
+    } else if (vK.x > .5) { cover = vK.x - 1.; c = pow(vC.rgb + .004, vec3(mix(1.35, mix(.5, .2, vK.w), smoothstep(.12, .95, s.g)))) * vHot * (.34 + .66 * s.g * s.g); if (vK.x > 1.9) c = vC.rgb * vHot * (.5 + .75 * s.g) + smoothstep(.86, 1., s.g) * .5; }
     else { c = vC.rgb * mix(mix(vec3(.74, .46, .27), vec3(.44, .38, .6), smoothstep(.4, .8, vK.w)), vec3(1.14, 1.12, 1.08), mix(smoothstep(.3, .82, s.g), s.g, smoothstep(.4, .8, vK.w))); c += (vC.rgb * .5 + .12) * smoothstep(.88, 1., s.g) * (1. - vK.w * .8);
       // Rolling dust has a body: the moon on its shoulder, a dark heart, and a gold belly wherever a lantern or the glowing gap round the court lies under it.
       if (vBody > .5) { float top = smoothstep(-.7, .8, vUnder.x + (s.g - .5) * .9); c *= mix(.42, 1.22, top) * mix(vec3(1.), vec3(.95, .74, .5), min(1., vUnder.y * 1.3)); c += vec3(1.1, .36, .02) * (vUnder.y * (1. - top) * (.08 + 1.2 * s.g * s.g)); } }
@@ -287,9 +298,17 @@ const PLAY = {
     if (!e.n) return; const x = e.x + e.dx * 0.35, z = e.z + e.dz * 0.35; if (!e.third) { s.shock(x, z, 1.35, TEAM.gold, 0.28, 0.9); s.skip(x, z, e.dx, e.dz, 5, TEAM.gold, 0.8); return; }
     // The crown: the biggest blow she has.
     s.view.fx?.pulse(x, 1.16, z, TEAM.gold, 4.15, 2.14, .32);
-    s.blow(x, 1.05, z, e.dx, e.dz, TEAM.gold, 1.6, { sparks: 16, embers: 12 }); s.sparks(x, 0.9, z, 0, 0, 0xffe08a, 8, 1.1, { v: 7, up: 5 }); s.add('crown', x, 2.1, z, 0, 2.6, 0, 0.7, 0xffb020, 0.52, { angle: 0, wait: 0.06 }); s.shock(x, z, 2.7, TEAM.gold, 0.42); s.crack(x + e.dx * 0.3, z + e.dz * 0.3, 2.3, TEAM.fire); s.splash(x + e.dx * 0.5, 0.9, z + e.dz * 0.5, 1.45, TEAM.cheese, 0.5); s.smoke(x, 0.25, z, 8, 0xdcc6b4, 0.46, { v: 3.4, r: 0.6, life: 0.8 });
-    // And it rings: a second front races out behind the first, gold skips off the stones on every side, and pebbles jump.
-    s.shock(x, z, 4.1, 0xffd27a, 0.5, 0.85, 0.06); s.skip(x, z, 0, 0, 16, TEAM.gold, 1.25); s.chips(x, z, 0.9, 7, { v: 3.4, up: 5.2 }); s.roll(x, z, 1.5, 9, { v: 4.6, up: 0.4, size: 0.55, life: 0.8, k: 0.7, color: 0xe0c8ae, wide: 0.4 });
+    // The cut brass ring in trails.js needs open ground. Throw sparks
+    // through its teeth, then let the crown float above the heads.
+    s.blow(x, .91, z, e.dx, e.dz, TEAM.gold, 1.38, { sparks: 12, embers: 8 });
+    s.sparks(x, .83, z, 0, 0, 0xffe08a, 7, 1, { v: 7, up: 5 });
+    s.add('crown', x, 2.33, z, 0, 1.85, 0, .59, 0xffb020, .49, { angle: 0, wait: .063 });
+    s.crack(x + e.dx * .3, z + e.dz * .3, 2.18, TEAM.fire);
+    s.splash(x + e.dx * .68, .34, z + e.dz * .68, .73, TEAM.cheese, .39);
+    s.smoke(x, .18, z, 4, 0xe0cec0, .34, { v: 3.4, r: .76, life: .55 });
+    s.skip(x, z, 0, 0, 12, TEAM.gold, 1.17);
+    s.chips(x, z, 1.18, 6, { v: 3.4, up: 4.4 });
+    s.roll(x, z, 2, 7, { v: 4.1, up: .4, size: .42, life: .72, k: .6, color: 0xe0c8ae, wide: .4, wait: .11 });
   },
   bark(s, e) {
     const a = e.face, x = e.x + e.dx * 0.85, z = e.z + e.dz * 0.85, late = r => (min(6.6, r) / 6.9) ** 1.7 * 0.36; s.add('halo', x, 1.1, z, e.dx * 5, 0, e.dz * 5, 0.24, 0x9cf4ff, 1.9, { k: 1.3 }); s.sparks(x, 1, z, e.dx, e.dz, 0x9cf4ff, 22, 1.1, { spread: 0.95, v: 21, up: 1.4 });

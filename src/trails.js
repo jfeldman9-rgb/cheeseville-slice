@@ -41,8 +41,14 @@ void main() {
     float at = (1. - u) * float(${SEGS}); int i = int(at + .5); vec4 here = uPath[i], a = uPath[max(i - 1, 0)], b = uPath[min(i + 1, ${SEGS})]; vec2 d = a.xy - b.xy; d = dot(d, d) > 1e-6 ? normalize(d) : vec2(s, c); vec2 side = vec2(d.y, -d.x);
     float wide = a3.y; p = vec3(here.x, a3.z, here.y); p.xz += side * (a3.x + (a3.w > .5 ? 0. : v * wide)); if (a3.w > .5) p.y += v * wide; vC.a *= here.w; vSeed = a1.w;
   } else if (kind < 3.5) {                                      // a3: radius, half its width, how far to the side, seed
-    float head = mix(-1.9, 1.75, quick), tail = mix(-1.9, 1.75, pow(smoothstep(.16, 1., f), 1.5)), th = mix(tail, head, u), r = a3.x * (1. + .06 * f); vec2 fwd = vec2(s, c); float x = a3.z + v * a3.y; vN.x = th;
-    p = vec3(uHero.x, a0.y + cos(th) * r, uHero.z) + vec3(fwd.x, 0., fwd.y) * sin(th) * r + vec3(fwd.y, 0., -fwd.x) * x;
+    float head = mix(-1.9, 1.75, quick), tail = mix(-1.9, 1.75, pow(smoothstep(.16, 1., f), 1.5));
+    float th = mix(tail, head, u), r = a3.x * (1. + .06 * f);
+    // Fan the outer strokes as the crown rises, then converge on the blow.
+    vec2 fwd = vec2(s, c);
+    float x = a3.z * (.46 + .69 * max(0., cos(th))) + v * a3.y;
+    vN.x = th;
+    p = vec3(uHero.x, a0.y + cos(th) * r, uHero.z)
+      + vec3(fwd.x, 0., fwd.y) * sin(th) * r + vec3(fwd.y, 0., -fwd.x) * x;
   } else if (kind > 4.5) {                                      // a3: radius at first, radius at last, how far it flies, seed. a1.w: how deep it is
     float go = 1. - pow(1. - f, 1.7), th = u * 6.28319, back = (1. - w) * a1.w * (.35 + .65 * go), R = mix(a3.x, a3.y, go) * (1. - .52 * (1. - w)); vec3 fwd = vec3(s, 0., c);
     p = a0.xyz + fwd * (a3.z * go - back) + (vec3(c, 0., -s) * sin(th) + vec3(0., 1., 0.) * cos(th)) * R; vLand = ${QUAY} - p.z;
@@ -96,6 +102,26 @@ void main() {
     k = max(stroke, wake * .39 + ember * .33) * edge * fade;
     hot = stroke * smoothstep(.14, .76, u) * (1. - smoothstep(.31, .76, f));
     cover = .72;
+  } else if (kind < 1.5 && vSeed < 0.) {
+    // The court's brasswork echoes the third strike. The outer gear has
+    // twelve cut teeth. A smaller circlet of points rises inside it.
+    float tooth = abs(fract(u * 12. + .5) - .5);
+    float px = clamp((fwidth(w) + 8. * fwidth(u)) * .5, .012, .19);
+    if (vSeed > -1.5) {
+      float gear = min(w - .64, max(w - .88, (tooth - .21) * 1.46));
+      float line = band(gear, .047, px), track = band(w - .37, .03, px);
+      float pin = 1. - smoothstep(.05, .1 + px, abs(w - .62) + tooth);
+      k = max(max(line, .62 * track), pin) + .17 * (1. - smoothstep(.0, .18, abs(gear)));
+      hot = max(pin, line * .86);
+    } else {
+      float peak = .41 + .48 * max(0., 1. - tooth * 3.33);
+      float hem = band(w - .18, .043, px), point = band(w - peak, .054, px);
+      k = max(.64 * hem, point) + .16 * smoothstep(.18, .38, w) * step(w, peak);
+      hot = point * smoothstep(.27, .86, w);
+    }
+    k *= smoothstep(0., .15, f) * (1. - smoothstep(.51, .96, f));
+    hot *= 1. - smoothstep(.23, .82, f);
+    cover = .7;
   } else if (kind < 1.5) {                                      // a hard front with streaks dragged behind it
     float grain = texture2D(tGrain, vec2(w * .28 - f * .5 + vSeed, u * 2.2 + vSeed)).b, fine = texture2D(tGrain, vec2(u * 3. + vSeed, w * .2 - f)).r, ends = smoothstep(0., .07, u) * (1. - smoothstep(.93, 1., u)); if (vC.a > 90.) ends = 1.;
     float front = pow(smoothstep(.72, .97, w), 2.6) * (1. - smoothstep(.98, 1., w)), drag = w * w * smoothstep(.36, .72, grain) * .55; k = max(front, drag) * ends * smoothstep(f * f * 1.25 - .25, f * f * 1.25 + .1, fine * .7 + front * .4); hot = front * (1. - smoothstep(.1, .6, f)); cover = .5;
@@ -105,12 +131,35 @@ void main() {
       float lane = w * 7., id = floor(lane), h = fract(sin(id * 12.9 + vSeed * 40.) * 437.58), mid = 1. - abs(id - 3.) / 4., from = mix(.55, .02, mid * (.4 + .6 * h)), t = clamp((u - from) / (1. - from), 0., 1.), x = (fract(lane) - .5 + (h - .5) * .24) / max(.02, (.3 + .17 * mid) * sqrt(t) * (1.1 - .3 * t)), l = max(0., 1. - x * x);
       float grain = texture2D(tGrain, vec2(u * .8 - uTime * 2.1, w * .9)).b, haze = (1. - pow(abs(w * 2. - 1.), 3.)) * u * (.16 + .62 * smoothstep(.3, .7, grain)); k = max(sqrt(l) * smoothstep(0., .4, t) * (.72 + .5 * grain), haze); hot = l * t * t * (.35 + .65 * mid); cover = .8;
     } else { float from = .3 + .5 * vSeed, t = clamp((u - from) / (1. - from), 0., 1.), x = abs(w - .5) * 2. / (.1 + .9 * t); k = sqrt(max(0., 1. - x * x)) * smoothstep(0., .5, t); hot = k * smoothstep(.3, .9, t); cover = .8; } k *= 1. - smoothstep(.96, 1., u);
+  } else if (kind > 4.5 && vSeed < 0.) {
+    // Open arcs round the contact. A bright diamond runs down each one.
+    float slot = abs(fract(u * 8. + .5) - .5);
+    float px = clamp(.56 * fwidth(w), .009, .13);
+    float line = band(w - .77, .056, px) * (1. - smoothstep(.24, .41, slot));
+    float d = abs(w - .74) + slot * 1.38;
+    float jewel = 1. - smoothstep(.115 - px, .165 + px, d);
+    k = max(.65 * line, jewel) * smoothstep(0., .12, f) * (1. - smoothstep(.42, .96, f));
+    hot = max(.58 * line, jewel) * (1. - f);
+    cover = .48;
   } else if (kind > 4.5) {                                      // a hoop: a hard bright lip in front and pressed air behind it, in bands, as sound comes; thinner and torn the older it is
     float grain = texture2D(tGrain, vec2(u * 2. + vSeed, w * .45 - f * .7 + vSeed)).b, lip = pow(smoothstep(.66, .92, w), 1.6) * (1. - smoothstep(.96, 1., w)), wave = .5 + .5 * cos((1. - w) * 21.), air = w * w * (.1 + .42 * wave * wave + .45 * smoothstep(.34, .74, grain));
     k = max(lip, air) * smoothstep(0., .06, f); k *= smoothstep(f * f * 1.2 - .25, f * f * 1.2 + .1, grain * .55 + lip * .5); hot = lip * (1. - smoothstep(.15, .75, f)); cover = .3;
-  } else {                                                      // the crown: a broad gold sweep, bright along the middle, hard along both rims
-    float x = abs(w - .5) * 2. / max(.02, sqrt(u) * (1. - .85 * smoothstep(.82, 1., u))), px = fwidth(w) * 3., grain = texture2D(tGrain, vec2(u * .45 - uTime * 1.2 + vSeed, w * vR.y * 1.3 + vSeed)).b, core = 1. - smoothstep(0., .2 + .2 * u, x), rims = max(blade(x, 1., .28, px), blade(x, .6, .2, px) * .7);
-    k = max(max(core, rims) * smoothstep(0., .3, u), max(0., 1. - x * x) * grain * .7); k *= smoothstep(f * 1.15 - .3, f * 1.15 + .1, grain * .8 + core * .35 + u * .2) * smoothstep(0., .08, u); hot = max(core, rims * .7) * smoothstep(.4, 1., u) * (1. - smoothstep(.2, .6, f)); cover = .6; k *= abs(vR.z) > .5 ? 1. : mix(.3, 1., smoothstep(-.3, .7, vN.x));          // the middle one is thin where it passes over her, and full where it comes down
+  } else {
+    // Gilded filaments drawn over the crown, with light concentrated in
+    // the descending tip and a gap between the two edges of the centre.
+    float sweep = smoothstep(-1.44, .87, vN.x);
+    float taper = sqrt(u) * (1. - smoothstep(.78, 1., u));
+    float x = w - .5, px = clamp(fwidth(w) * .5, .009, .145);
+    float sep = .39 * taper;
+    float rim = band(abs(x) - sep, .055 * taper, px);
+    float core = band(x, .108 * taper, px);
+    float grain = texture2D(tGrain, vec2(u * .51 - uTime + vSeed, w * .37 + vSeed)).b;
+    float veil = (1. - smoothstep(.01, .49 * taper + .012, abs(x))) * grain;
+    float gold = abs(vR.z) > .5 ? max(core, .41 * rim) : max(.85 * rim, .37 * core);
+    k = (gold + .34 * veil) * (.25 + .75 * sweep) * smoothstep(0., .15, u)
+      * (1. - smoothstep(.35, .91, f + .23 * (1. - u)));
+    hot = max(gold, core * .45) * smoothstep(.24, .91, u) * (1. - smoothstep(.19, .56, f));
+    cover = .67;
   }
   float glow = mod(vC.a, 90.); vec3 c = pow(vC.rgb + .004, vec3(mix(mix(1.45, .9, smoothstep(.1, .8, k)), .16, hot))) * (1. + (min(glow, 9.) - 1.) * max(hot * hot, k * k * .22 * (1. - f)));
   float a = clamp(k, 0., 1.) * min(1., glow) * (1. - smoothstep(.7, 1., f));
@@ -140,9 +189,14 @@ export class Trails {
   // A paw round her side. way: 1 from left to right, -1 back again.
   claw(face, way, color, { r = 2.45, inner = 0.85, y = 1.15, tilt = 0.3, life = 0.4, glow = 3.6, wait = 0 } = {}) { this.ribbon(CLAW, 0, y, 0, life, face, way, color, glow, inner, r, tilt * way, random(), wait); }
   // A front that runs outward, all round or only within `half` of where it faces. thick: metres it drags behind it.
-  wall(x, z, face, half, reach, color, { h = 0.6, life = 0.45, glow = 2.6, thick = 1.2, y = 0.14, wait = 0 } = {}) { this.ribbon(WALL, x, y, z, life, face, thick, color, half > 3 ? glow + 90 : glow, half, reach, h, random(), wait); }
-  // A ring that flies the way it faces, from radius `r0` to `r1`, `far` metres in all. deep: metres of it, front to back.
-  hoop(x, y, z, face, r0, r1, far, color, { life = 0.5, glow = 2.6, deep = 0.6, wait = 0 } = {}) { this.ribbon(HOOP, x, y, z, life, face, deep, color, glow, r0, r1, far, random(), wait); }
+  // Negative seeds select a cut pattern instead of a random grain offset.
+  wall(x, z, face, half, reach, color, { h = .6, life = .45, glow = 2.6, thick = 1.2, y = .14, wait = 0, stamp = 0 } = {}) {
+    this.ribbon(WALL, x, y, z, life, face, thick, color, half > 3 ? glow + 90 : glow, half, reach, h, stamp || random(), wait);
+  }
+  // A standing ring. From behind, one sees the air through it.
+  hoop(x, y, z, face, r0, r1, far, color, { life = .5, glow = 2.6, deep = .6, wait = 0, stamp = 0 } = {}) {
+    this.ribbon(HOOP, x, y, z, life, face, deep, color, glow, r0, r1, far, stamp || random(), wait);
+  }
   // A small swipe by someone else, at a spot in the street.
   arc(x, z, r, color, life, face, way, y) { this.ribbon(WALL, x - sin(face) * r * 0.35, y, z - cos(face) * r * 0.35, life * 1.5, face, 0.5, color, 2.4, 0.95, r * 1.15, 0.25 * way, random()); }
   // Mozzarella. The far strings go first, so that the near ones lie over them.
@@ -160,12 +214,16 @@ export class Trails {
         this.claw(e.face, way, GOLD, { y: 1.15 + .1 * low, tilt: .3 + .2 * low, life: .39, glow: 3.1 });
         this.claw(e.face, way, WARM, { r: 2.69, inner: 2.16, y: .95 + .35 * low, tilt: .36 + .16 * low, life: .42, glow: 1.9, wait: .034 });
         this.claw(e.face, way, 0xffedb2, { r: 2.52, inner: 2.26, y: 1.2 + .12 * low, tilt: .28 + .2 * low, life: .26, glow: 4.3 });
+      } else {
+        this.ribbon(CROWN, 0, 1.15, 0, .42, e.face, 0, 0xffcd51, 3.6, 1.75, .49, 0, random());
+        for (const side of [-1, 1]) this.ribbon(CROWN, 0, 1.05, 0, .39, e.face, 0, GOLD, 3, 1.65, .19, side * .82, random(), .016);
       }
-      else { this.ribbon(CROWN, 0, 1.15, 0, 0.5, e.face, 0, GOLD, 4.4, 1.75, 0.62, 0, random()); for (const s of [-1, 1]) this.ribbon(CROWN, 0, 1.05, 0, 0.48, e.face, 0, GOLD, 3.4, 1.65, 0.24, s * 0.92, random(), 0.01); }
     } else if (e.type === 'strike' && e.third && e.n) {
-      // Her crown comes down: one front of gold races out over the stones, a taller one stands up inside it, and a ring bursts open round the spot where it landed.
-      const x = e.x + e.dx * 0.35, z = e.z + e.dz * 0.35, face = atan2(e.dx, e.dz); this.wall(x, z, 0, PI, 3.7, GOLD, { h: 0.6, life: 0.46, thick: 1.3, glow: 3.6 }); this.wall(x, z, 0, PI, 2.3, 0xffe7a6, { h: 1.15, life: 0.32, thick: 0.8, glow: 3.2, wait: 0.03 });
-      this.hoop(x, 1.05, z, face, 0.5, 2.5, 0.5, GOLD, { life: 0.38, glow: 4, deep: 0.55 }); if (this.view.calm === 1) this.hoop(x, 1.05, z, face, 0.3, 1.7, 1.1, 0xfff0c4, { life: 0.3, glow: 3.4, deep: 0.3, wait: 0.05 });
+      const x = e.x + e.dx * .35, z = e.z + e.dz * .35, face = atan2(e.dx, e.dz);
+      this.wall(x, z, face, PI, 3.76, GOLD, { h: .13, life: .49, thick: 1.2, glow: 3, stamp: -1 });
+      this.wall(x, z, face + PI / 12, PI, 2.48, 0xffdf88, { h: .69, life: .35, thick: .77, glow: 2.4, wait: .03, stamp: -2 });
+      this.hoop(x, 1.05, z, face, .5, 2.35, .5, GOLD, { life: .38, glow: 3.2, deep: .51, stamp: -1 });
+      if (this.view.calm === 1) this.hoop(x, 1.05, z, face, .3, 1.62, 1.12, 0xffeeaf, { life: .32, glow: 2.6, deep: .3, wait: .059, stamp: -1 });
     }
     else if (e.type === 'bark') {
       // Three walls of sound, each lower and later than the last, exactly as wide and as far as the bark reaches.

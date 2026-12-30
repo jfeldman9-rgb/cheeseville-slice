@@ -132,3 +132,29 @@ test('the strongest contact lights the street on time, hands off to the next, an
   assert.equal(pos.w, 0);
   assert.equal(calm.fx.lights.length, 0);
 });
+
+test('the clockwork crown rises between two brass rings only on a connected third strike', () => {
+  for (const calm of [1, .35]) {
+    const { trails, sprites } = scene(calm);
+    const send = n => {
+      const e = { type: 'strike', n, third: true, ...at };
+      trails.react(e);
+      sprites.react(e);
+    };
+    send(0);
+    assert.equal(rows(trails.pool).length + rows(sprites.pool).length, 0);
+    send(3);
+    const [gear, coronet, ...arcs] = rows(trails.pool);
+    assert.equal(gear[15], -1);
+    assert.equal(coronet[15], -2);
+    assert.ok(gear[13] > coronet[13] && gear[14] < coronet[14]);
+    assert.ok(gear[3] < coronet[3] && gear[5] > coronet[5]);
+    assert.ok(gear[11] > 90 && coronet[11] > 90);
+    assert.ok(Math.abs(coronet[6] - gear[6] - Math.PI / 12) < 1e-6);
+    assert.equal(arcs.length, calm === 1 ? 2 : 1);
+    for (const row of arcs) assert.equal(row[15], -1);
+    const crowns = rows(sprites.pool).filter(r => r[12] === 63);
+    assert.equal(crowns.length, 1);
+    assert.ok(crowns[0][1] > 2 && crowns[0][3] > coronet[3]);
+  }
+});

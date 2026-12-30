@@ -150,6 +150,10 @@ export class Effects {
   // A handful thrown out in all directions, or mostly along (dx, dz). shape: crumb, drop, star, puff, spark or tuft, see KIND in sprites.js.
   burst(e, shape, n, color, { v = 4, up = 4, y = 0.7, size = 0.12, life = 0.7, spread = PI, r = 0.1 } = {}) {
     const s = this.sprites; if (!s || e.type === 'bark') return;                 // the bark's dust jumps where its front passes, see PLAY.bark in sprites.js
+    // A third hit already throws cheese from each cat. Keep this second
+    // spray below the crown so its three points still read through it.
+    if (e.type === 'strike' && shape === 'drop') { n *= .5; y *= .7; up *= .79; size *= .8; }
+    if (e.type === 'hit' && shape === 'spark') size *= .76;
     const along = e.dx || e.dz ? atan2(e.dx, e.dz) : null; n = ceil(n * this.calm);
     for (let i = 0; i < n; i++) { const a = along === null ? random() * PI * 2 : along + between(-spread, spread), w = v * between(0.45, 1.1), c = Array.isArray(color) ? color[i % color.length] : color; s.add(shape, e.x + sin(a) * r, y + between(-0.1, 0.1), e.z + cos(a) * r, sin(a) * w, up * between(0.5, 1.1), cos(a) * w, life * between(0.75, 1.25), c, size * between(0.7, 1.35)); }
   }
