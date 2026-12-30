@@ -91,8 +91,13 @@ export class View {
     });
   }
   moving(o) { for (let p = o; p; p = p.parent) if (p === this.world.court || p === this.world.great || p === this.moves.all) return true; return false; }
-  // The snow on the far mountains dips into the rock along its lower edge, and 16 bits of depth turn that line into a saw. Lay it on top.
-  liftSnow(g) { const p = g.attributes.position, c = g.attributes.color; for (let i = 0; i < p.count; i++) if (c.getX(i) > 0.6) { const n = Math.round((p.getX(i) + 90) / 15), x = n * 15 - 90, z = -92 - n % 3 * 9; p.setX(i, x + (p.getX(i) - x) * 1.1); p.setZ(i, z + (p.getZ(i) - z) * 1.1); } p.needsUpdate = true; }
+  // The lower half of the snow on the far mountains lies just inside the rock, and 16 bits of depth turn the line where it goes in into a saw.
+  // So each cap ends at that line, a fifth of the way down, and lies a little proud of the rock.
+  liftSnow(g) {
+    const p = g.attributes.position, c = g.attributes.color;
+    for (let i = 0; i < p.count; i++) if (c.getX(i) > 0.6) { const n = Math.round((p.getX(i) + 90) / 15), x = n * 15 - 90, z = -92 - n % 3 * 9, top = (26 + n * 17 % 18) * 1.01 - 2; p.setXYZ(i, x + (p.getX(i) - x) * 0.53, top + (p.getY(i) - top) * 0.5, z + (p.getZ(i) - z) * 0.53); }
+    p.needsUpdate = true;
+  }
   // Shapes that arrive without a `look` get one from their paint. See light.js.
   dressUp(root) { root.traverse(o => { if (o.isMesh && o.material.userData?.kind) dress(o.geometry, o.parent === this.world.court ? COURT_LOOK : null); }); }
   // Comic-book outlines are off unless the page is opened with ?ink=1.
@@ -120,9 +125,10 @@ export class View {
     const thin = on => { for (const f of this.world.fade) for (const m of f.mats) { m.transparent = on; m.needsUpdate = true; } this.renderer.compile(this.scene, this.camera); };
     thin(true); thin(false); for (const m of spare) m.removeFromParent(); this.moves.warmed = true;
     this.renderer.setRenderTarget(this.fx.map); this.renderer.compile(this.fx.stampScene, this.fx.stampCam); this.renderer.setRenderTarget(null);           // cheese landing on the street
-    // A shadow's shader is only built once something throws that shadow, so for one unseen frame everything does, out or not, near or far. three.js skips a batch without a single copy in it.
-    const was = [], set = (o, k, v) => { if (o[k] !== v) { was.push([o, k, o[k]]); o[k] = v; } }; this.scene.traverse(o => { if (o.isMesh && o.castShadow) { set(o, 'frustumCulled', false); if (o.count === 0) set(o, 'count', 1); for (let p = o; p; p = p.parent) set(p, 'visible', true); } });
-    this.shadows.frame(1, this.look, this.pos, REACH_NEAR, 'warm', 0, 1); this.shadows.restore(); this.draw(); for (const [o, k, v] of was) o[k] = v; this.shadows.restore();
+    // A shadow's shader is only built once something throws that shadow, so for two unseen frames everything does, out or not, near or far. Two, because
+    // three.js keeps the last shader if the next thing seems to fit it, and only redraws the town's shadows in the first. Which one a thing gets depends on what came before.
+    const was = [], set = (o, k, v) => { if (o[k] !== v) { was.push([o, k, o[k]]); o[k] = v; } }; this.scene.traverse(o => { if (o.isMesh && o.castShadow) { set(o, 'frustumCulled', false); for (let p = o; p; p = p.parent) set(p, 'visible', true); } });
+    this.shadows.restore(); for (let i = 0; i < 2; i++) { this.shadows.frame(0, this.look, this.pos, REACH_NEAR, 'warm', 0, 1); this.draw(); } for (const [o, k, v] of was) o[k] = v; this.shadows.restore();
   }
   // Draw what is there now: shadows, the scene, then everything post.js does to it.
   draw() { if (this.lost) return; const r = this.renderer; r.setRenderTarget(this.post.target); r.render(this.scene, this.camera); this.post.finish(this.clock); }
