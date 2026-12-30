@@ -19,10 +19,40 @@ const NET_LIFE = 2.62, PRINT_STEP = .26, TRACK_LIFE = .5;
 const VERT = `
 attribute vec4 a0, a1, a2, a3; uniform float uTime; uniform vec3 uHero; uniform vec4 uPath[${SEGS + 1}]; varying vec4 vC, vS, vR; varying vec3 vN; varying float vSeed, vLand;
 const float FAR = 2.;
-vec3 string_(float v, float t, float ang) {                     // up from the edge of the net, twist shut over the cats, wriggle, then go up with the catch
-  float shut = smoothstep(.14, .44, t), up = 1. - pow(1. - clamp(t / .16, 0., 1.), 3.), go = max(0., t - 2.25), wr = shut * (1. - smoothstep(2.2, 2.5, t)), a = ang + shut * 2.3 * v * v + wr * .12 * sin(t * 13.) * v;
-  float lash = 1.7 - .5 * v * v + .32 * sin(v * 5. + ang * 3. - t * 26.) * (1. - shut), pear = .93 * pow(max(sin(3.1416 * min(1., v * .86 + .14)), 0.), .62) * (1. - .16 * v) + .04; pear *= 1. + wr * (.1 * sin(t * 17. + ang * 2.) + .07 * sin(t * 11. + ang * 5. + v * 4.));
-  float r = mix(lash, pear, shut) * (1. - .35 * smoothstep(0., .3, go)), y = mix(v * 3. * up, v * 2.25 + .05, shut) + go * go * 58.; return vec3(sin(a) * r, y, cos(a) * r) + wr * vec3(sin(t * 9.) * .12, 0., cos(t * 7.) * .1) * v;
+// The two hands of the weave meet at a cinched neck. Both the cords
+// and the tie share the cats' lift curve from the view.
+vec3 string_(float v, float t, vec4 cord) {
+  float shut = smoothstep(.105, .425, t), go = max(0., t - 2.25);
+  float wriggle = shut * (1. - smoothstep(2.17, 2.44, t)) * cord.w;
+  float high = 1. - pow(1. - clamp(t / .17, 0., 1.), 3.);
+  float angle, r, y, lean;
+  if (cord.z == 0.) {
+    angle = v * 6.2831853;
+    float twist = angle * 2. + cord.x;
+    r = .188 + .024 * cos(twist);
+    y = 2.15 + .043 * sin(twist);
+    lean = .88;
+  } else {
+    float twist = (v - .455) * 1.79 * cord.z;
+    angle = cord.x + shut * twist + .082 * wriggle * sin(t * 9.) * v;
+    float lash = 1.63 - .45 * v * v + .18 * sin(v * 5. + cord.x * 3. - t * 18.) * cord.w;
+    float bulb = sin(3.141593 * (.15 + .85 * min(v / .878, 1.)));
+    float pear = .119 + .91 * pow(max(0., bulb), .73) + .185 * smoothstep(.878, .997, v);
+    // Both hands move together at the crossing points.
+    pear *= 1. + wriggle * (.058 * sin(t * 12. + angle * 2.) + .036 * sin(t * 9. + angle * 5. + v * 4.));
+    r = mix(lash, pear, shut);
+    // Gather underneath the paws just before lifting the parcel, with
+    // the lowest knot well clear of the foot animation on the way up.
+    float gathered = smoothstep(1.94, 2.23, t) * (1. - smoothstep(0., .16, max(v, 0.)));
+    r *= 1. - gathered;
+    float flute = smoothstep(.89, 1., v) * .085 * cos(3. * cord.x);
+    y = mix(v * 2.55 * high, v * 2.4 + .052 + flute, shut);
+    y -= .137 * gathered;
+    lean = v;
+  }
+  r *= 1. - .19 * smoothstep(0., .3, go);
+  vec2 sway = vec2(sin(t * 8.) * .115, cos(t * 6.) * .088) * wriggle * lean;
+  return vec3(sin(angle) * r + sway.x, y + go * go * 58., cos(angle) * r + sway.y);
 }
 void main() {
   float u = position.x, v = position.y, w = v * .5 + .5, kind = a1.x, L = a1.y, t = uTime - a0.w, f = t / L; if (t < 0. || f >= 1.) { gl_Position = vec4(FAR, FAR, FAR, 1.); return; }
@@ -64,9 +94,20 @@ void main() {
   } else if (kind > 4.5) {                                      // a3: radius at first, radius at last, how far it flies, seed. a1.w: how deep it is
     float go = 1. - pow(1. - f, 1.7), th = u * 6.28319, back = (1. - w) * a1.w * (.35 + .65 * go), R = mix(a3.x, a3.y, go) * (1. - .52 * (1. - w)); vec3 fwd = vec3(s, 0., c);
     p = a0.xyz + fwd * (a3.z * go - back) + (vec3(c, 0., -s) * sin(th) + vec3(0., 1., 0.) * cos(th)) * R; vLand = ${QUAY} - p.z;
-  } else {                                                      // a3: where round the net it starts, how thick
-    vec3 o = string_(u, t, a3.x), d = normalize(string_(u + .02, t, a3.x) - o + vec3(0., 1e-4, 0.)), eye = normalize(cameraPosition - a0.xyz - o), side = normalize(cross(d, eye)); float fat = (a3.y * (1. - .45 * u) + .05 * smoothstep(.9, 1., u)) * (1. + .18 * sin(u * 17. + a3.x * 5.)) * 1.12;
-    p = a0.xyz + o + side * v * fat; vN = side; vS.w = t; vC.a = 1.; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); return;
+  } else {                                                      // net: angle, thickness, handedness, motion
+    vec3 o = string_(u, t, a3), eye = normalize(cameraPosition - a0.xyz - o);
+    vec3 d = string_(u + .012, t, a3) - string_(u - .012, t, a3);
+    vec3 side = normalize(cross(d, eye) + vec3(1e-6, 0., 0.));
+    float front = max(0., dot(o.xz, eye.xz));
+    float fat = a3.y;
+    if (a3.z != 0.) {
+      fat *= (1. - .31 * front) * (1. - .29 * u + .68 * smoothstep(.86, .99, u));
+      fat *= 1. + .124 * sin(u * 17. + a3.x * 5.);
+    }
+    p = a0.xyz + o + side * v * fat;
+    vN = side; vS.w = t; vC = vec4(eye, a3.z == 0. ? smoothstep(.36, .45, t) : 1. - front * .24);
+    gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
+    return;
   }
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
 }`;
@@ -80,9 +121,20 @@ float band(float x, float halfWidth, float px) {
 }
 void main() {
   if (vLand < 0.) discard; float u = vS.x, w = vS.y, kind = vS.z, f = vS.w, k = 0., hot = 0., cover = .5;
-  if (kind > 3.5 && kind < 4.5) {                               // cheese: solid, round, and it shines
-    float x = w * 2. - 1.; vec3 up = vec3(0., 1., 0.), n = normalize(vN * x + normalize(vec3(.1, .75, .66)) * sqrt(max(0., 1. - x * x))); float key = smoothstep(-.2, .6, dot(n, normalize(vec3(.4, .8, .3)))), gleam = smoothstep(.93, .985, dot(n, normalize(vec3(.2, .8, .56))));
-    vec3 c = mix(vec3(.86, .5, .2), vec3(1., .9, .66), key) * mix(uFig + uFigMoon * key, vec3(1.), .35) * (.72 + .28 * smoothstep(1., .7, abs(x))) + uLamp * uLampK * .05 + gleam * .45; float a = 1. - smoothstep(1. - fwidth(x) * 1.5, 1., abs(x));
+  if (kind > 3.5 && kind < 4.5) {
+    float x = w * 2. - 1., px = clamp(.64 * fwidth(x), .017, .93);
+    float round_ = sqrt(max(.0, 1. - x * x));
+    vec3 n = normalize(vN * x + vC.xyz * round_);
+    float key = smoothstep(-.47, .73, dot(n, normalize(vec3(.4, .8, .3))));
+    float gleam = smoothstep(.81, .98, dot(n, normalize(vC.xyz + vec3(-.56, .78, .08))));
+    float groove = .5 + .5 * cos(u * 39. + x * 3. * vR.z + vR.x);
+    float lip = 1. - smoothstep(.63, 1., abs(x));
+    vec3 cream = mix(vec3(.73, .335, .067), vec3(1., .89, .58), key);
+    if (vR.z == 0.) cream = mix(vec3(.32, .075, .008), vec3(1.24, .56, .05), key);
+    vec3 c = cream * mix(uFig * .79 + uFigMoon * key * .42, vec3(1.), .43);
+    c *= (.64 + .36 * lip) * (.89 + .11 * groove);
+    c += uLamp * uLampK * .036 + gleam * (.16 + .26 * groove);
+    float a = vC.a * (1. - smoothstep(1. - px, 1., abs(x)));
     gl_FragColor = vec4(c, 1.);
     #include <colorspace_fragment>
     gl_FragColor = vec4(gl_FragColor.rgb * a, a); return;
@@ -262,8 +314,19 @@ export class Trails {
   arc(x, z, r, color, life, face, way, y) { this.ribbon(WALL, x - sin(face) * r * 0.35, y, z - cos(face) * r * 0.35, life * 1.5, face, 0.5, color, 2.4, 0.95, r * 1.15, 0.25 * way, random()); }
   // Mozzarella. The far strings go first, so that the near ones lie over them.
   net(x, z) {
-    const first = this.netUntil > this.time ? this.net_ : 0; this.net_ = (first + 1) % NETS; const l = Array.from({ length: STRANDS }, (_, k) => k / STRANDS * PI * 2 + between(-0.12, 0.12)).sort((a, b) => cos(a) - cos(b));
-    l.forEach((a, k) => this.pool.put(RIBBONS + first * STRANDS + k, x, 0.12, z, this.time, STRING, NET_LIFE, 0, 0, 1, 1, 1, 1, a, between(0.055, 0.1), 0, 0)); this.netUntil = this.time + NET_LIFE;
+    const first = this.netUntil > this.time ? this.net_ : 0;
+    this.net_ = (first + 1) % NETS;
+    const start = RIBBONS + first * STRANDS, n = STRANDS - 2;
+    const motion = this.view.calm < 1 ? .2 : 1;
+    const cords = Array.from({ length: n }, (_, i) => ({
+      angle: (i + .5) / n * PI * 2, hand: i % 2 ? -1 : 1,
+    })).sort((a, b) => cos(a.angle) - cos(b.angle));
+    const place = (i, angle, width, hand) => this.pool.put(start + i, x, .12, z, this.time,
+      STRING, NET_LIFE, 0, 0, 1, 1, 1, 1, angle, width, hand, motion);
+    cords.forEach(({ angle, hand }, i) => place(i, angle, between(.039, .049), hand));
+    place(n, 0, .046, 0);
+    place(n + 1, PI, .046, 0);
+    this.netUntil = this.time + NET_LIFE;
   }
 
   react(e) {

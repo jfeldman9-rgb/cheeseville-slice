@@ -266,3 +266,31 @@ test('a rolling skid stays on the same stones across frame rates and calms to on
   assert.equal(fast.length, slow.length);
   assert.ok(fast.every((v, i) => Math.abs(v - slow[i]) < 1e-6));
 });
+
+test('the mozzarella weave has opposing strands, a double tie and a brief shower at lift-off', async () => {
+  const { STRANDS } = await import('../src/trails.js');
+  const { BOOKS } = await import('../src/sprites.js');
+  for (const calm of [1, .35]) {
+    const { trails, fx, sprites } = scene(calm);
+    fx.net(at.x, at.z);
+    const net = rows(trails.pool);
+    assert.equal(net.length, STRANDS);
+    assert.equal(net.filter(v => v[14] === 0).length, 2);
+    const count = (STRANDS - 2) / 2;
+    for (const side of [-1, 1]) assert.equal(net.filter(v => v[14] === side).length, count);
+    for (const v of net) {
+      assert.ok(v[13] < .05);
+      assert.equal(v[15] < 1, calm < 1);
+    }
+    sprites.react({ ...at, type: 'net', n: 3 });
+    const stars = rows(sprites.pool).filter(r => r[12] === BOOKS.star[0]);
+    assert.equal(stars.length, calm === 1 ? 6 : 3);
+    assert.ok(stars.every(r => r[3] > 2.2 && r[3] < 2.5 && r[5] > 0));
+    trails.frame(2.43, null);
+    trails.pool.gather();
+    assert.equal(trails.pool.many, STRANDS);
+    trails.frame(.25, null);
+    trails.pool.gather();
+    assert.equal(trails.pool.many, 0);
+  }
+});
