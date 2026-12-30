@@ -39,9 +39,10 @@ function shape(pos, nor, col, look, idx) {
 }
 const lookOf = (made, open) => [...MADE[made], open].map(v => round(clamp(v) * 255));
 // A surface stretched over a grid. `round` steps go round it and join up; rows run along it, either a number of even ones or a list from 0 to 1.
-//   at(u, v) -> [x, y, z]      paint(p, n, u, v) -> [colour, openness, what it is made of, light of its own]
+//   at(u, v) -> [x, y, z]      paint(p, n, u, v) -> [colour, openness, material, glow, position across a lock of fur]
+// On combed fur, smoothness codes 3..25 carry distance across the lock instead. See mat-figure.js.
 const SPECK = 0.0025;                // metres
-function skin(steps, rows, at, paint, { made = 'fur', closed = true, flip = null } = {}) {
+function skin(steps, rows, at, paint, { made = 'fur', closed = true, flip = null, groom = false } = {}) {
   const vs = Array.isArray(rows) ? rows : Array.from({ length: rows + 1 }, (_, j) => j / rows), cols = closed ? steps : steps + 1, P = [], UV = [], mid = [0, 0, 0], faces = [], sum = new Map(); let out = 0;
   // A ring too small to see is a point: otherwise every step round it costs a triangle that never shows.
   for (const v of vs) {
@@ -55,7 +56,19 @@ function skin(steps, rows, at, paint, { made = 'fur', closed = true, flip = null
   for (let j = 0; j < vs.length - 1; j++) for (let i = 0; i < steps; i++) { const a = j * cols + i, b = j * cols + (closed ? (i + 1) % cols : i + 1); tri(a, a + cols, b); tri(b, a + cols, b + cols); }
   const over = flip ?? out < 0, idx = [];
   for (const [a, b, c, n] of faces) { for (const s of new Set([N[a], N[b], N[c]])) for (const k of [0, 1, 2]) s[k] += over ? -n[k] : n[k]; idx.push(a, ...(over ? [c, b] : [b, c])); }
-  const col = [], look = [], nor = N.map(unit); P.forEach((p, i) => { const [c, open = 1, m = made, own = 0] = paint(p, nor[i], ...UV[i]), l = lookOf(m, open); if (own) l[0] = round(255 * own); col.push(c); look.push(l); }); return shape(P, nor, col, look, idx);
+  const col = [], look = [], nor = N.map(unit);
+  P.forEach((p, i) => {
+    // At the roots let the head turn in the light as a single volume.
+    if (groom) {
+      const head = unit(add(p, HEAD.at, -1)), k = 0.82 * (1 - soft(0.1, 0.78, UV[i][1]));
+      nor[i] = unit(mix3(nor[i], head, k));
+    }
+    const [c, open = 1, m = made, own = 0, fiber] = paint(p, nor[i], ...UV[i]), l = lookOf(m, open);
+    if (own) l[0] = round(255 * own);
+    if (fiber !== undefined) l[2] = 3 + round(clamp(fiber) * 22);
+    col.push(c); look.push(l);
+  });
+  return shape(P, nor, col, look, idx);
 }
 // An egg. squash(p, d) may push its corners about; d is the direction from the middle.
 const egg = (steps, rows, [x, y, z], [rx, ry, rz], paint, { squash = null, ...o } = {}) => skin(steps, rows, (u, v) => { const el = PI / 2 - v * PI, d = [cos(el) * sin(u * TAU), sin(el), cos(el) * cos(u * TAU)], p = [x + rx * d[0], y + ry * d[1], z + rz * d[2]]; return squash ? squash(p, d) : p; }, paint, o);
@@ -122,6 +135,52 @@ const cheeks = (p, d) => [p[0] * (1 + 0.09 * soft(0.35, -0.35, d[1]) * soft(-1, 
 function spot(az, el, h = HEAD) {
   const a = az * DEG, e = el * DEG, d = [cos(e) * sin(a), sin(e), cos(e) * cos(a)], at = cheeks([0, 1, 2].map(k => h.at[k] + h.r[k] * d[k]), d), out = unit([0, 1, 2].map(k => d[k] / h.r[k])), down = unit([sin(e) * sin(a) * h.r[0], -cos(e) * h.r[1], sin(e) * cos(a) * h.r[2]]); return { at, out, down };
 }
+// Long locks on the back of a head. Each row starts just under the skull,
+// swells out over the row below and turns up at the tips. A slight parting
+// sends the two sides in opposite directions. The ridges have their own grain.
+function nape(b, rows, { root, tips, shine = 0, softCoat = false }) {
+  let seed = 13;
+  for (const { count, arc, from, to, reach, roll, sweep = 12, fine = false, cuts = 4 } of rows) {
+    b.fine = fine;
+    const step = 2 * arc / (count - 1), base = HEAD.r[0] * Math.sqrt(1 - ((from - HEAD.at[1]) / HEAD.r[1]) ** 2) - 0.024;
+    for (let i = 0; i < count; i++) {
+      const j = dice(seed++), k = dice(seed++), offset = i * step - arc + (j - 0.5) * step * 0.3;
+      const end = to + (k - 0.5) * 0.078 + 0.028 * (offset / arc) ** 2;
+      const A = lin(root), B = lin(tips[floor(j * tips.length)]);
+      b.join(skin(cuts, [0, 0.34, 0.64, 0.84, 1], (u, v) => {
+        const side = 2 * u - 1, fan = (1 - v ** 2.6) * (0.76 + 0.38 * sin(PI * v));
+        const bend = (offset < -4 ? -1 : 1) * (sweep + 7 * j) * v * (1.6 * v - 0.6);
+        const a = (180 + offset + bend + side * step * fan * 0.81) * DEG;
+        const r = mix(base, reach + (j - 0.5) * 0.04, v * (2 - v)) + roll * sin(v * PI)
+          - 0.068 * side * side * fan;
+        return [r * sin(a), mix(from, end, v) + 0.038 * v * side * side * fan, r * cos(a) * 0.91];
+      }, (p, n, u, v) => {
+        const ridge = 1 - abs(2 * u - 1), feather = v ** (softCoat ? 0.83 : 1.77);
+        const c = mix3(A, B, feather * (0.12 + 0.64 * ridge + 0.24 * v));
+        return [c, 0.5 + 0.5 * (0.73 * ridge + 0.27 * v), 'fur', shine * v * v * (0.5 + 0.5 * ridge), u];
+      }, { closed: false, flip: false, groom: true }));
+    }
+  }
+  b.fine = false;
+}
+
+// Broad cheek tufts. Each root is buried in its neighbour and its tip
+// curls back up, giving a soft stepped outline when seen from either side.
+function fluff(b, layers, { root, tip, shine = 0, steps = 6 }) {
+  const A = lin(root), B = lin(tip);
+  for (const s of [-1, 1]) for (const [at, end, lift, wide, depth] of layers) {
+    b.join(skin(steps, [0, 0.33, 0.63, 0.86, 1], (u, v) => {
+      const a = TAU * u, t = sin(a), w = wide * (1 - v ** 2) * (0.85 + 0.21 * sin(v * PI));
+      const h = mix(at, lift, v) - 0.064 * sin(v * PI);
+      return [s * mix(0.233, end, v), h + t * w, 0.08 - v * depth + cos(a) * w * 1.3];
+    }, (p, n, u, v) => {
+      const crest = 0.5 + 0.5 * sin(u * TAU);
+      return [mix3(A, B, v ** 1.36 * (0.4 + crest * 0.6)), 0.71 + 0.29 * crest,
+        'fur', shine * v ** 2 * crest, crest];
+    }, { groom: true }));
+  }
+}
+
 // Rows of fur. Each: el, the range of az it covers, how many, how long and wide, and how far (degrees) it stands off the head.
 function mane(b, rows, o) {
   let id = 1; for (const { el, from, to, n, long, wide, off = 24, curl = 0.25, steps = 3, tips = o.tips, ...paint } of rows) for (let i = 0; i < n; i++) {
@@ -383,10 +442,13 @@ function bella() {
   torso(p.body, { fur: FUR, belly: GREY }); collar(p.body, { color: RED, hidden: true });
   p.body.join(lock([0, 0.5, 0.2], [0, -1, 0.3], [0, 0.2, 1], 0.1, 0.12, { root: GREY, tip: TIP, steps: 2 }));
   skull(h, { fur: FUR, top: TOP, under: UNDER });
-  // Her shape against the street is her fur: long locks fall down the back of her head to the cape, and four plump tufts sweep up and out at each cheek.
-  h.fine = true; mane(h, [{ el: 24, from: 104, to: 256, n: 7, long: 0.27, wide: 0.2, off: 5, curl: 0.12, tips: [0x7a6eaa, 0x665b90, 0x877bb8], shine: 0.55 }, { el: -24, from: 80, to: 280, n: 9, long: 0.22, wide: 0.2, off: 26, tips: [0x9b8fce, 0x877aba, 0xaca0dc], shine: 0.8 }], f); h.fine = false;           // these lie on her and on her cape, and change neither her outline nor her shadow
-  mane(h, [{ el: 0, from: 92, to: 268, n: 8, long: 0.27, wide: 0.2, off: 13, curl: 0.2, tips: [0x8a7ebc, 0x766aa4, 0x988ccb], shine: 0.68 }], f);
-  for (const s of [-1, 1]) for (const [az, el, long, wide, back] of [[88, 17, 0.26, 0.25, 0.75], [82, -3, 0.3, 0.27, 0.62], [76, -22, 0.29, 0.26, 0.5], [68, -41, 0.23, 0.22, 0.35]]) { const { at, out } = spot(s * az, el); h.join(tuft(add(at, out, -0.05), [s, el / 90 - 0.12, -back], [s * 0.1, 1, 0], long, wide, { root: FUR, tip: 0x8c80ba, late: 1.4, shine: 0.62 })); }
+  nape(h, [
+    { count: 9, arc: 82, from: 0.385, to: -0.067, reach: 0.413, roll: 0.026 },
+    { count: 7, arc: 68, from: 0.546, to: 0.122, reach: 0.433, roll: 0.051, sweep: 8, fine: true },
+  ], { root: 0x291f35, tips: [0x8676ad, 0x6d6194, 0x9582ba], shine: 0.82 });
+  fluff(h, [[0.39, 0.462, 0.425, 0.125, 0.19], [0.294, 0.544, 0.315, 0.141, 0.202],
+    [0.188, 0.566, 0.181, 0.144, 0.154], [0.09, 0.443, 0.05, 0.118, 0.128]],
+    { root: FUR, tip: 0x796899, shine: 0.58 });
   for (const s of [-1, 1]) { ear(h, s, { x: 0.232, y: 0.43, wide: 0.118, tall: 0.27, tilt: 0.34, inner: 0xd9708f, fur: FUR, tip: 0x453d5c, rows: 5, steps: 9 }); eye(h, s, { iris: 0xffa51f, r: 0.112, gap: 0.158 }); brow(h, s, 0x6f6292, { y: 0.394, x: 0.093, long: 0.14, rise: -0.07 }); h.join(lock([s * 0.17, 0.47, 0.06], [s * 0.5, 1, 0.1], [0, 0, 1], 0.09, 0.07, { ...f, steps: 2 })); }
   muzzle(h, { fur: 0x807090 }); crown(h, 0.535, 0xe3173d, { r: 0.205, tall: 0.18 });
   bow(h, [-0.275, 0.53, 0.09], 0xf01f49, 1.05);
@@ -401,8 +463,12 @@ function indy() {
   // A thin gold belt with her badge on it, and a tuft on her chest.
   p.body.fine = true; p.body.join(turned(16, [[0.252, 0.262], [0.262, 0.25], [0.263, 0.226], [0.25, 0.214]], plain(0x5b2f1c), { made: 'hide', deep: 0.9 })); p.body.join(egg(10, 3, [0, 0.238, 0.238], [0.042, 0.042, 0.016], plain(GOLD), { made: 'gold' })); p.body.fine = false;
   for (const i of [-1, 0, 1]) p.body.join(lock([i * 0.05, 0.5 - abs(i) * 0.01, 0.17], [i * 0.45, -1, 0.35], [0, 0.2, 1], 0.12 - abs(i) * 0.02, 0.085, { root: GREY, tip: TIP, steps: 2 }));
-  for (const s of [-1, 1]) for (const [az, el, long, wide] of [[84, -4, 0.17, 0.16], [78, -22, 0.2, 0.17], [68, -40, 0.17, 0.15]]) { const { at, out } = spot(s * az, el); h.join(tuft(add(at, out, -0.05), [s, el / 90 - 0.16, -0.4], [s * 0.1, 1, 0], long, wide, { root: FUR, tip: TIP, late: 1.5, steps: 5, rows: 4, shine: 0.45 })); }
-  h.fine = true; mane(h, [{ el: -6, from: 116, to: 244, n: 5, long: 0.16, wide: 0.2, off: 7, curl: 0.15, tips: [0x7f74aa, 0x6d6290], shine: 0.58 }, { el: -26, from: 104, to: 256, n: 7, long: 0.18, wide: 0.19, off: 16, curl: 0.2, tips: [0x9b8fce, 0x897dba, 0xaca0dc], shine: 0.78 }], { root: 0x221d2f, crest: 0.6 }); h.fine = false;
+  fluff(h, [[0.309, 0.448, 0.267, 0.11, 0.1], [0.221, 0.499, 0.157, 0.122, 0.085],
+    [0.121, 0.43, 0.056, 0.106, 0.052]], { root: FUR, tip: TIP, shine: 0.46, steps: 5 });
+  nape(h, [
+    { count: 7, arc: 77, from: 0.37, to: 0.012, reach: 0.343, roll: 0.042, sweep: 8, fine: true, cuts: 4 },
+    { count: 6, arc: 61, from: 0.516, to: 0.154, reach: 0.396, roll: 0.044, fine: true },
+  ], { root: 0x241e33, tips: [0x766693, 0x9180b1, 0x8574a8], shine: 0.83 });
   for (const i of [-1, 0, 1]) h.join(tuft([i * 0.055, 0.545, 0.05], [i * 0.45, 1, -0.1], [i * 0.3, 0.2, -1], 0.17 - abs(i) * 0.05, 0.085, { root: FUR, tip: TIP, steps: 5, rows: 3 }));
   // Her ears are most of her outline: as tall as the rest of her head, rimmed in pale gold, and they bend in the wind.
   for (const s of [-1, 1]) { ear(h, s, { x: 0.25, y: 0.37, wide: 0.2, tall: 0.68, tilt: 0.66, inner: 0xe2685c, edge: 0xffd98c, fur: FUR, tip: 0x554c72, steps: 10, rows: 7, cup: 0.8, flops: 2 }); eye(h, s, { iris: 0xffa51f, r: 0.112, gap: 0.158 }); brow(h, s, 0x8b81a8, { y: 0.396, x: 0.093, long: 0.14, rise: 0.12 }); }
@@ -423,10 +489,13 @@ function indy() {
 function pom() {
   const p = parts(), FUR = 0xf08a28, TOP = 0xffb14a, CREAM = 0xffeec4, TEAL = 0x1787ad, h = p.head;
   tunic(p.body, { color: TEAL, stripe: 0x7fe6ea, belt: 0x2b2356, crowd: true }); collar(p.body, { color: 0x156480, crowd: true, wide: 1.05 }); skull(h, { fur: FUR, top: TOP, under: 0xa04a16, mask: 0x9c4f20, chops: CREAM, crowd: true });
-  // A Pomeranian is mostly mane: three tiers of it, twice as wide as his body, burnt orange underneath and cream at the tips, so he reads as a small sun.
-  const f = { root: 0xa84712, tips: [0xffd08a, 0xffe6b8, 0xffbf5e, CREAM], late: 0.9, crest: 0.45 };
-  h.fine = true; mane(h, [{ el: 12, from: 92, to: 268, n: 7, long: 0.29, wide: 0.23, off: 14, curl: 0.2 }], f); h.fine = false; mane(h, [{ el: -14, from: 100, to: 260, n: 7, long: 0.31, wide: 0.23, off: 27 }, { el: -36, from: 50, to: 310, n: 9, long: 0.25, wide: 0.22, off: 38 }], f);
-  for (const s of [-1, 1]) for (const [az, el, long, wide, back] of [[90, 12, 0.3, 0.25, 0.45], [82, -6, 0.35, 0.3, 0.35], [74, -25, 0.33, 0.3, 0.25], [58, -46, 0.26, 0.25, 0.1]]) { const { at, out } = spot(s * az, el); h.join(tuft(add(at, out, -0.06), [s, el / 90 - 0.12, -back], [s * 0.1, 1, 0], long, wide, { root: 0xd06c22, tip: CREAM, late: 1.05, steps: 5, rows: 4 })); }
+  nape(h, [
+    { count: 9, arc: 90, from: 0.285, to: -0.123, reach: 0.418, roll: 0.064, cuts: 3 },
+    { count: 7, arc: 73, from: 0.459, to: 0.046, reach: 0.496, roll: 0.062, fine: true, cuts: 3 },
+  ], { root: 0xc15714, tips: [0xffcf7a, 0xffebb8, 0xffb648, CREAM], softCoat: true });
+  fluff(h, [[0.371, 0.489, 0.378, 0.138, 0.13], [0.276, 0.585, 0.262, 0.15, 0.158],
+    [0.176, 0.571, 0.121, 0.149, 0.115], [0.08, 0.473, 0.018, 0.145, 0.104]],
+    { root: 0xd5661d, tip: CREAM, steps: 5 });
   ruff(p.body, [[0.6, 0.15, 5, 0.2, 0.75]], { root: 0xc86a24, tip: CREAM, wide: 0.18, from: -108, to: 78 });
   for (const s of [-1, 1]) { ear(h, s, { x: 0.325, y: 0.42, wide: 0.12, tall: 0.31, tilt: 0.52, inner: 0xffc79a, fur: FUR, tip: 0xffcf85, steps: 6, rows: 3, z: 0.02 }); eye(h, s, { iris: 0x35d3dd, r: 0.104, gap: 0.152, y: 0.245, crowd: true }); brow(h, s, 0x7a3a16, { y: 0.341, x: 0.08, long: 0.14, rise: 0.04 }); }
   muzzle(h, { fur: CREAM, crowd: true }); helmet(h, { shell: 0x7fd6ee, band: 0x2b2356, gem: 0x7a3cff, plume: 0xff3a35, crowd: true });

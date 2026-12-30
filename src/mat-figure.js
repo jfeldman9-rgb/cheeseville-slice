@@ -114,8 +114,20 @@ const BODY = `
   if (muzzle) { sm = .12; ao = 1.; }
   // Fur is drawn in fine strands that run down from the crown of the head, a little wavy and in clumps. The sheet is read at a sharpness worked out here, because the angle jumps where a full turn ends.
   vec3 at = vLP * uGrain; float soft_ = (1. - me) * (1. - smoothstep(.55, .7, sm)), fur = (1. - me) * (1. - smoothstep(.18, .32, sm)), cloth = soft_ - fur; vec4 spots = texture2D(tGrain, vec2(at.x + at.z * .7, at.y * .5) * 2.4);
-  float fuzz = spots.g - .5, clump = spots.r - .5, strand = textureLod(tGrain, vec2(at.y * 2.2 + clump * .16, atan(at.x, at.z + .0001) * .95493 + clump * .07), log2(length(fwidth(at)) * max(122. / (length(at.xz) + .02), 282.))).b - .5;
-  n = normalize(n + vec3(strand * .7 + fuzz * .2, fuzz * .2, -strand * .5) * .3 * fur); alb *= (1. + (strand * .34 + clump * .42 + fuzz * .1) * fur) * mix(vec3(1.), uFur, fur);
+  float fuzz = spots.g - .5, clump = spots.r - .5;
+  vec2 fibers = vec2(at.y * 2.2, atan(at.x, at.z + .0001) * .95493);
+  float span = length(fwidth(at)) * max(122. / (length(at.xz) + .02), 282.);
+  // On a swept lock the roughness byte records distance across the lock.
+  // Follow the curve right to the tip, then let the mip chain take over.
+  if (vLook.z > .006 && vLook.z < .105) {
+    float across = (vLook.z * 255. - 3.) / 22.;
+    fibers = vec2((at.y - abs(at.x)) * .67, across * .46 + .23 * at.z);
+    span = length(fwidth(fibers)) * 106.;
+  }
+  fibers += vec2(clump * .16, clump * .056);
+  float strand = textureLod(tGrain, fibers, log2(max(span, .01))).b - .5;
+  n = normalize(n + vec3(strand * .7 + fuzz * .2, fuzz * .2, -strand * .5) * .3 * fur);
+  alb *= (1. + (strand * .51 + clump * .31 + fuzz * .13) * fur) * mix(vec3(1.), uFur, fur);
   // One shadow for everything: the town's, everyone else's, and what her own head throws on her cape.
   float both = moonlight(), sh = mix(.36, 1., both), nv = max(dot(n, v), .02), nl = dot(n, l), up = n.y * .5 + .5, shut = ao * mix(.42, 1., smoothstep(-.02, .5, vWP.y)), rough = max(.14, 1. - sm);
   vec4 lamp = lantern(vWP, vec3(0.), open_); float lit = min(lamp.w, 1.1) * (1. - .75 * k), nk = dot(n, lamp.xyz);
@@ -134,8 +146,8 @@ const BODY = `
   float velvet = fur * smoothstep(.35, .75, uHero);
   vec3 bank = normalize(v + vec3(-.65, .48, .06));
   float softKey = smoothstep(-.25, .95, dot(n, bank));
-  vec3 plum = mix(vec3(.74, .58, .85), vec3(.98, .88, 1.), softKey);
-  c += velvet * plum * (.056 + .075 * softKey + .038 * up) * mix(.22, 1., shut * shut)
+  vec3 plum = mix(vec3(.76, .56, .87), vec3(.92, .75, .96), softKey);
+  c += velvet * plum * (.053 + .065 * softKey + .028 * up) * mix(.22, 1., shut * shut)
     * (1. + strand * .44 + clump * .16) * mix(1., .76, k);
   // Cloth keeps its colour in the dark.
   c += alb * cloth * (.07 + .1 * uHero) * uRimK * ao;
