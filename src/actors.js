@@ -57,6 +57,8 @@ function untie(medley, shape, parts, first) {
   return shape;
 }
 
+// Where a cat's eyes are on his head, just in front of them, and when there is nobody home behind them: stars go round his head, or he is in a net, or on his back in the air.
+const EYE = { y: 0.262, z: 0.42, gap: 0.15 }, DAZED = new Set(['dizzy', 'bagged', 'flail', 'treading']);
 export class Troupe {
   constructor(scene, name) {
     const spec = FACTORIES[name], parts = createCharacter(name), stage = this.stage = Stage.of(scene), keys = this.keys = Object.keys(parts).filter(k => k !== 'hat'), cat = !!LOOSE[name], width = LINE[name] || 0.022, color = spec.rim;
@@ -70,6 +72,8 @@ export class Troupe {
     this.dt = this.was = this.frame = 0; this.memory = Array.from({ length: this.cap }, (_, id) => ({ id, phase: id * 1.7, x: 0, z: 0, frame: -9, node: new Float32Array(ends * NODE), kind: '', shown: new Float32Array(FADED.length * 4), from: new Float32Array(FADED.length * 4), k: 1 })); this.last = [];
     // Where everyone stands, for the shade on the ground: x, height, z, size. Then both feet: x, height, z. shadows.js reads these.
     this.prints = new Float32Array(this.cap * 4); this.feet = new Float32Array(this.cap * 6); this.stood = this.walked = 0;
+    // And where every cat's eyes are and which way they look, for the shine sprites.js lays over them: the middle between them, the way to his left one, then x and z of where he faces.
+    this.eyes = cat ? new Float32Array(this.cap * 8) : null; this.awake = 0;
     const body = keys.map((k, joint) => ({ k, geo: parts[k], joint })), dark = body.map(p => ({ ...p, shell: true })); this.body = untie(this.fill, this.fill.shape(body), body, first);
     // Every part throws its shadow from where it is: swinging paws, ears and tail too. Only the fine detail is left out.
     const { moving } = stage.shadows; this.shadow = untie(moving, moving.shape(dark), dark, first);
@@ -86,7 +90,7 @@ export class Troupe {
     stage.players.push(this);
   }
   // view.js sets the clock in the middle of a frame, so the springs run one frame behind it. When the game stands still, so do they.
-  begin() { const now = LIGHT.uTime.value; this.dt = max(0, min(0.1, now - this.was)); this.was = now; this.frame++; this.n = this.hats = this.stood = this.walked = 0; this.cut = this.hatCut = Infinity; this.actor?.begin(); }
+  begin() { const now = LIGHT.uTime.value; this.dt = max(0, min(0.1, now - this.was)); this.was = now; this.frame++; this.n = this.hats = this.stood = this.walked = this.awake = 0; this.cut = this.hatCut = Infinity; this.actor?.begin(); }
   // Everyone pushed after this is far away and goes without an outline.
   split() { this.cut = this.n; this.hatCut = this.hats; }
   // Springs have to know who was who a moment ago, and nobody says. So he is whoever stood nearest, and most often whoever came at this place in the row.
@@ -107,7 +111,9 @@ export class Troupe {
     tone.set(tint); if (r.flash) tone.setRGB(1 + r.flash, 1 + r.flash, 1 + r.flash);
     AHEAD.setFromMatrixColumn(root, 2).normalize();
     for (let i = 0; i < keys.length; i++) {
-      const m = this.hang(keys[i], pose[keys[i]]), l = this.loose[keys[i]]; if (l) this.dangle(l, m, me, pose, first, i); else stage.move(first + i, m, tone);
+      const m = this.hang(keys[i], pose[keys[i]]), l = this.loose[keys[i]];
+      if (this.eyes && keys[i] === 'head' && !DAZED.has(ASKED.kind)) { const E = this.eyes, o = this.awake++ * 8; v.set(0, EYE.y, EYE.z).applyMatrix4(m).toArray(E, o); v.setFromMatrixColumn(m, 0).multiplyScalar(EYE.gap).toArray(E, o + 3); v.setFromMatrixColumn(m, 2).normalize(); E[o + 6] = v.x; E[o + 7] = v.z; }
+      if (l) this.dangle(l, m, me, pose, first, i); else stage.move(first + i, m, tone);
       if (keys[i] === 'legL' || keys[i] === 'legR') v.set(0, -0.17, 0.05).applyMatrix4(m).toArray(this.feet, this.walked++ * 3);
     }
     stage.move(first + keys.length, root); const big = k * max(sq, 1 / sqrt(sq)) * max(long, thin);

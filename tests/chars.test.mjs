@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { read, examine } from '../tools/check-glb.mjs';           // also tells Node where "three" is
 
-const T = await import('three'), { poseOf, ASKED, BLOW } = await import('../src/actors.js'), { createCharacter, PIVOT, FACTORIES } = await import('../src/characters.js'), { ASSET_MANIFEST, fileFor, wanted, faults, hitAt } = await import('../src/assets.js'), { Hero, clipFor } = await import('../src/hero.js'), { Sim } = await import('../src/sim.js');
+const T = await import('three'), { poseOf, ASKED, BLOW, Troupe } = await import('../src/actors.js'), { createCharacter, PIVOT, FACTORIES } = await import('../src/characters.js'), { ASSET_MANIFEST, fileFor, wanted, faults, hitAt } = await import('../src/assets.js'), { Hero, clipFor } = await import('../src/hero.js'), { Sim } = await import('../src/sim.js');
 const ENTRY = ASSET_MANIFEST.chr_bella, LENGTH = { idle: 4 / 3, idle_look: 2, run: 2 / 3, crown_combo_1: 1 / 3, crown_combo_2: 1 / 3, crown_combo_3: 16 / 30, bark: 0.6, wheel_roll: 0.8, hit_react: 1 / 3, curl_up_recover: 2, laugh: 4 / 3, victory: 4 / 3, window_rest: 8 / 3 }, len = n => LENGTH[n];
 
 // One whole combo out of the real simulation: for every step of each swing, what view.js would ask for, and the step on which the blow landed.
@@ -73,4 +73,34 @@ test('without the flag nothing loads; with it, a model that will not load leaves
     globalThis.location = { search: '?bella=glb' }; const h = new Hero(view); for (let i = 0; i < 200 && h.state === 'loading'; i++) await new Promise(f => setTimeout(f, 10)); h.frame(0.016, null); h.newNight();
     assert.equal(h.state, 'failed'); assert.equal(view.troupes.bella.actor, null); assert.equal(said.length, 1); assert.match(said[0], /built-in Bella/); assert.equal(h.bytes(), 0);
   } finally { console.warn = warn; globalThis.location = before; }
+});
+
+// ---------- close up, from behind ----------
+// The corners of a part, by what they are made of. The fourth look is how open a spot is, the first how much light of its own it keeps.
+const corners = g => { const { position: p, look: l, color: c } = g.attributes; return Array.from({ length: p.count }, (_, i) => ({ x: p.getX(i), y: p.getY(i), z: p.getZ(i), own: l.getX(i), metal: l.getY(i), smooth: l.getZ(i), lum: 0.2126 * c.getX(i) + 0.7152 * c.getY(i) + 0.0722 * c.getZ(i) })); };
+
+test('what is sewn on a cape is not behind the tail', () => {
+  for (const [name, wide] of [['bella', 0.13], ['indy', 0.12], ['pom', 0.12]]) {
+    const p = createCharacter(name), sign = corners(p.cape).filter(c => c.metal > 0.5 && c.metal < 0.6 && Math.abs(c.smooth - 0.74) < 0.01), tail = corners(p.tail), way = Math.sign(tail.reduce((s, c) => s + c.x, 0)); assert.ok(sign.length > 8, `${name} has a sign`);
+    const mid = sign.reduce((s, c) => s + c.x, 0) / sign.length; assert.ok(mid * way < 0.03, `${name}: his tail is on the ${way > 0 ? 'left' : 'right'}, and so is his sign, ${mid.toFixed(2)} m out`); for (const c of sign) assert.ok(Math.abs(c.x - mid) < wide + 0.02 && c.z < 0, name);
+  }
+});
+
+test('capes have a second line of gold above the hem, and it throws no shadow', () => {
+  for (const name of ['bella', 'indy', 'pom']) {
+    const g = createCharacter(name).cape, gold = corners(g).filter(c => c.metal > 0.95), low = Math.min(...gold.map(c => c.y)), high = gold.filter(c => c.y > low + 0.07); assert.ok(high.length > 20, `${name}: ${high.length} corners of it`); assert.ok(gold.every(c => c.y < -0.3), 'it runs near the hem, not across his back');
+  }
+});
+
+test('black fur is layered: dark at the root, pale at the tip, and never brighter than a glint', () => {
+  for (const name of ['bella', 'indy']) {
+    const fur = corners(createCharacter(name).head).filter(c => c.metal === 0 && c.smooth < 0.2 && c.z < 0.05), lit = fur.filter(c => c.own > 0.3), deep = fur.filter(c => c.lum < 0.025); assert.ok(lit.length > 20, `${name}: ${lit.length} tips catch the light`); assert.ok(deep.length > lit.length * 2, `with more dark between them: ${deep.length} to ${lit.length}`);
+    assert.ok(Math.max(...fur.map(c => c.own * c.lum)) < 0.24, 'a highlight, not a lamp'); const mean = l => l.reduce((s, c) => s + c.lum, 0) / l.length; assert.ok(mean(lit) > 4 * mean(deep), name); assert.ok(mean(fur) < 0.09, `${name} is still black: ${mean(fur).toFixed(3)}`);
+  }
+});
+
+test('a cat says where his eyes are, and nobody with stars round his head does', () => {
+  const cats = new Troupe(new T.Scene(), 'grunt'); cats.begin(); cats.push({ x: 2, z: -5, yaw: 0, scale: 1.2 }, poseOf('idle', 0)); cats.push({ x: 0, z: -5, yaw: Math.PI / 2 }, poseOf('run', 0.1)); cats.push({ x: 4, z: -5, yaw: 0 }, poseOf('dizzy', 0)); cats.end(); assert.equal(cats.stood, 3); assert.equal(cats.awake, 2);
+  const [x, y, z, sx, , , fx, fz] = cats.eyes; assert.ok(Math.abs(x - 2) < 0.12 && y > 0.8 && y < 1.5 && z > -5 + 0.25 && z < -5 + 0.75, `${[x, y, z]}`); assert.ok(Math.abs(sx - 0.18) < 0.02, 'as far apart as he is big'); assert.ok(fz > 0.95 && Math.abs(fx) < 0.2, 'he looks along his way'); assert.ok(cats.eyes[14] > 0.9, 'and so does the next'); cats.begin(); assert.equal(cats.awake, 0);
+  assert.equal(new Troupe(new T.Scene(), 'bella').eyes, null, 'heroes keep theirs to themselves');
 });
