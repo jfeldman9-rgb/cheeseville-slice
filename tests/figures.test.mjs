@@ -7,7 +7,7 @@ import { registerHooks } from 'node:module';
 const lib = new URL('../vendor/three.module.js', import.meta.url).href;
 registerHooks({ resolve: (name, from, next) => name === 'three' ? { url: lib, shortCircuit: true } : next(name, from) });
 const T = await import('three');
-const { createCharacter } = await import('../src/characters.js');
+const { createCharacter, PIVOT } = await import('../src/characters.js');
 const cast = ['bella', 'indy', 'pom', 'grunt', 'zoomie', 'chonk'];
 
 function faceOf(name) {
@@ -69,7 +69,7 @@ test('Bella shows a ruby in both camera directions and still fits below the shop
   const { head } = createCharacter('bella'), p = head.attributes.position;
   let top = 0;
   for (let i = 0; i < p.count; i++) top = Math.max(top, p.getY(i));
-  assert.ok((top + 0.6) * 1.57 < 2.23);
+  assert.ok((top + PIVOT.head[1]) * 1.57 < 2.23);
   for (const side of [-1, 1]) {
     const ray = new T.Raycaster(new T.Vector3(0, 0.602, side), new T.Vector3(0, 0, -side));
     const hit = ray.intersectObject(new T.Mesh(head))[0];
@@ -78,6 +78,20 @@ test('Bella shows a ruby in both camera directions and still fits below the shop
       const c = head.attributes.color;
       assert.ok(c.getX(i) > 2 * c.getY(i) && c.getX(i) > c.getZ(i));
     }
+  }
+});
+
+test('the entire perimeter of the embroidered panel bends with the surrounding velvet', () => {
+  for (const name of ['bella', 'indy', 'pom']) {
+    const { cape } = createCharacter(name), { position: p, normal: n, look: l } = cape.attributes;
+    const stitch = new Set(), velvet = new Set();
+    for (let i = 0; i < p.count; i++) {
+      const point = [p.getX(i), p.getY(i), p.getZ(i), n.getX(i), n.getY(i), n.getZ(i), cape.userData.loose.of[i]].join();
+      if (l.getY(i) === 0) velvet.add(point);
+      if (l.getY(i) === 147 / 255 && [l.getX(i), l.getW(i)].some(t => t === 0 || t === 1)) stitch.add(point);
+    }
+    assert.ok(stitch.size >= 12, name);
+    for (const point of stitch) assert.ok(velvet.has(point), name);
   }
 });
 

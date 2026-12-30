@@ -30,7 +30,9 @@ const TINT = `vHit = uHit; vFace = vec2(0.);
       bPosition.y -= .037 * vFace.y * (1. - smoothstep(.12, .55, look.w));
     }
     // Only batch.js lets a corner be moved. Loose cloth stirs more the further it is from the neck, in and out from the body.
-    float loose = step(.495, look.z) * step(look.z, .525), hang = clamp(-position.y * 1.9, 0., 1.), gust = uTime * 3.3 + instanceMatrix[3].x * 1.9 + instanceMatrix[3].z * 1.3;
+    // Metal byte 147 is the embroidered velvet panel (characters.js).
+    float loose = max(step(.495, look.z) * step(look.z, .525), 1. - step(.5, abs(255. * look.y - 147.)));
+    float hang = clamp(-position.y * 1.9, 0., 1.), gust = uTime * 3.3 + instanceMatrix[3].x * 1.9 + instanceMatrix[3].z * 1.3;
     bPosition += normalize(vec3(position.x, 0., position.z - .121)) * (loose * hang * hang * (.028 * sin(gust + position.x * 8.) + .014 * sin(gust * 2.1 - position.y * 13. + position.x * 5.)));
   #endif`;
 const PARS = `varying float vHit; varying vec2 vFace; uniform vec3 uRim, uOn, uFur; uniform float uHero, uLift, uGrain;
@@ -93,6 +95,44 @@ vec3 smile(vec2 p, vec3 fur) {
   }
   return mix(fur, ink, max(line, .82 * min(1., dots)));
 }
+// The cloth under a crest uses the very same mesh, including its bends and
+// wind. The drawing is in the two coordinates of that panel. Its alpha is
+// the fraction of each pixel covered by gold thread.
+vec4 embroidery(vec2 p) {
+  float px = clamp(length(fwidth(p)) * .4, .008, .3), x = abs(p.x);
+  float d, cut = 0., stone = 0., shine_ = 0.;
+  vec3 gold = mix(vec3(.93, .36, .024), vec3(1., .79, .25), smoothstep(-.68, .47, p.y));
+  if (uHero > .9) {
+    // Bella's three pearls, ruby, and the curved binding below the crown.
+    float y = p.y + .09 * (1. - x * x);
+    float peak = max(.76 - 2.08 * x, x * 1.26 - .39);
+    d = max(max(x - .63 - .2 * y, -.58 - y), y - peak);
+    d = min(d, min(length(p - vec2(0., .72)), length(vec2(x, p.y) - vec2(.748, .505))) - .111);
+    cut = 1. - smoothstep(.013, .032 + px, abs(y + .398));
+    stone = 1. - smoothstep(.17 - px, .17 + px, x + abs(y + .071) * .67);
+    shine_ = disc(p - vec2(-.036, -.09), .041, px);
+  } else if (uHero > .5) {
+    // The three holes in Indy's cheddar and the cut across its rind.
+    p.x = -p.x;
+    d = max(max(x - .78, -.57 - p.y), max(p.y - .22 - .578 * p.x, p.y - 1.24 + 1.18 * p.x));
+    float holes = min(length(p - vec2(.375, -.284)) - .132, length(p + vec2(.325, .365)) - .097);
+    d = max(d, -min(holes, length(p - vec2(.078, -.067)) - .081));
+    cut = 1. - smoothstep(.016, .037 + px, abs(p.y + .19 - .213 * p.x));
+  } else {
+    // A compass star with a blue centre on each guard's cloak.
+    vec2 a = abs(p);
+    d = max(a.x, a.y) + 2.1 * min(a.x, a.y) - .845;
+    d = min(d, abs(a.x - a.y) + .38 * (a.x + a.y) - .35);
+    stone = disc(p, .18, px);
+    shine_ = disc(p - vec2(-.06, .06), .045, px);
+    gold = mix(gold, vec3(1., .95, .78), .38);
+  }
+  gold = mix(gold, vec3(1., .93, .52), smoothstep(-.072 - px, -.02, d) * .82);
+  gold = mix(gold, vec3(.4, .082, .013), cut);
+  gold = mix(gold, uHero > .9 ? vec3(.84, .008, .046) : vec3(.056, .25, .87), stone);
+  return vec4(mix(gold, vec3(1.), shine_), 1. - smoothstep(-px, px, d));
+}
+
 `;
 const BODY = `
   #include <map_fragment>
@@ -111,7 +151,13 @@ const BODY = `
     c = eyeColor((vLook.xw - .5) * 2.4, alb, n, v);
   } else {
   bool muzzle = vLook.z > .965;
-  if (muzzle) { sm = .12; ao = 1.; }
+  float emit = vLook.x;
+  if (muzzle) { sm = .12; ao = 1.; emit = .093; }
+  if (vLook.z > .73 && abs(255. * vLook.y - 147.) < .5) {
+    vec4 mark = embroidery(vLook.xw * 2. - 1.);
+    alb = mix(alb, mark.rgb, mark.a);
+    me = mark.a * .55; sm = mix(.51, .74, mark.a); ao = 1.; emit = mark.a * .23;
+  }
   // Fur is drawn in fine strands that run down from the crown of the head, a little wavy and in clumps. The sheet is read at a sharpness worked out here, because the angle jumps where a full turn ends.
   vec3 at = vLP * uGrain; float soft_ = (1. - me) * (1. - smoothstep(.55, .7, sm)), fur = (1. - me) * (1. - smoothstep(.18, .32, sm)), cloth = soft_ - fur; vec4 spots = texture2D(tGrain, vec2(at.x + at.z * .7, at.y * .5) * 2.4);
   float fuzz = spots.g - .5, clump = spots.r - .5;
@@ -127,6 +173,7 @@ const BODY = `
   fibers += vec2(clump * .16, clump * .056);
   float strand = textureLod(tGrain, fibers, log2(max(span, .01))).b - .5;
   n = normalize(n + vec3(strand * .7 + fuzz * .2, fuzz * .2, -strand * .5) * .3 * fur);
+  alb *= 1. + (clump * .21 + fuzz * .18) * cloth;
   alb *= (1. + (strand * .51 + clump * .31 + fuzz * .13) * fur) * mix(vec3(1.), uFur, fur);
   // One shadow for everything: the town's, everyone else's, and what her own head throws on her cape.
   float both = moonlight(), sh = mix(.36, 1., both), nv = max(dot(n, v), .02), nl = dot(n, l), up = n.y * .5 + .5, shut = ao * mix(.42, 1., smoothstep(-.02, .5, vWP.y)), rough = max(.14, 1. - sm);
@@ -149,8 +196,9 @@ const BODY = `
   vec3 plum = mix(vec3(.76, .56, .87), vec3(.92, .75, .96), softKey);
   c += velvet * plum * (.053 + .065 * softKey + .028 * up) * mix(.22, 1., shut * shut)
     * (1. + strand * .44 + clump * .16) * mix(1., .76, k);
-  // Cloth keeps its colour in the dark.
-  c += alb * cloth * (.07 + .1 * uHero) * uRimK * ao;
+  // Broad nap on the satin folds, with narrow threads visible up close.
+  float silk = smoothstep(.15, .84, 1. - nv) * smoothstep(-.45, .84, n.y);
+  c += alb * cloth * (.07 + .1 * uHero + silk * .23) * uRimK * ao;
   vec3 f0 = mix(vec3(.045), alb, me), h = normalize(l + v), hl = normalize(lamp.xyz + v), t = normalize(vec3(.001, 1., 0.) - n * n.y);
   // A band of moonlight lies across the strands, as on combed hair. Satin takes a broader one along its folds.
   float lie = dot(normalize(t + n * (strand * .55 - .1)), h), comb = pow(max(0., 1. - lie * lie), 22.) * smoothstep(-.1, .55, nl) * sh * ao, gloss = pow(max(dot(n, h), 0.), 16.) * sh * ao;
@@ -160,7 +208,7 @@ const BODY = `
   if (sm > .5) glint += mirror(reflect(-v, n), rough, .35 + .65 * min(1., lit)) * bend(f0, nv, sm) * mix(.3, 1., shut) * 1.35 * (1. - soft_);
   // Cast metal picks up a broken band of warm windows below a cool sky.
   // Soften both banks of the reflection as a buckle shrinks on screen.
-  if (vLook.y > .45) {
+  if (me > .45 && vLook.y > .45) {
     vec3 r = reflect(-v, n);
     float y = r.y + .085 * r.x, px = min(.33, fwidth(y));
     float skyline = smoothstep(-.13 - px, .08 + px, y);
@@ -186,7 +234,7 @@ const BODY = `
   // Down into the shade at everybody's feet.
   c *= mix(vec3(.55, .56, .62), vec3(1.), smoothstep(.02, .53, vWP.y));
   // Fur, cloth and bright edges stay under the glow, or they lay a haze over whoever wears them. Gold and steel may still glint.
-  c = below(c + alb * (muzzle ? .13 : vLook.x * 1.4)) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
+  c = below(c + alb * emit * 1.4) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
   if (muzzle) c = smile((vLook.xw - .5) / .49, c);
   }
   c = mix(c, vec3(1.7), vHit * .92);`;
