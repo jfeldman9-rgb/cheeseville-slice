@@ -8,7 +8,7 @@ import { town } from './paint.js';
 import { banner } from './mat-town.js';
 import { Fixed } from './batch.js';
 import { Kit, INK, trim, inSight } from './kit.js';
-import { ivy, planting, fir } from './foliage.js';
+import { ivy, planting, fir, gnarl } from './foliage.js';
 import { createCharacter } from './characters.js';
 import { DIALS, BRAZIERS } from './props.js';
 import { STORES, HOME, HOUSES, LAMPS, LAMP_Y } from './config.js';
@@ -358,6 +358,33 @@ function goods(k) {
   stand(k);
 }
 
+// ---------- the road out of town ----------
+// What the Gate frames: a dark cart road, two old gateposts, what is left of a wall, pines bent over the road, and in the mist behind them the ruin of an older gate.
+// The cats come up this road, and their eyes have to stay the brightest thing on it. So nothing here is lit, all of it stands dark against the mist, and out of their way.
+const RUIN = -43, POST = -28.6, soft = (a, b, v) => { const f = min(1, max(0, (v - a) / (b - a))); return f * f * (3 - 2 * f); };
+// The land out there: level as far as the cats start, then the road climbs a brow between two banks and is gone behind it. What lies beyond is only shapes in the mist.
+const rise = (x, z) => { const a = abs(x); return 1.8 * soft(-30, -35.5, z) * (1 - 0.6 * soft(-37.5, -50, z)) * (1 - soft(11, 17, a)) + (0.5 + 0.25 * sin(z * 0.6 + (x > 0 ? 2 : 0))) * soft(3.1, 6, a) * (1 - soft(8, 16.5, a)) * soft(-20.5, -27, z); };
+function pass(k) {
+  const NIGHT = 0x2b2447, stone = (...a) => k.vary(NIGHT, 0.16).block(...a); k.open = 0.72;
+  // The paving ends a few steps outside, and trodden earth over old flags goes on. It lies just over the paved road, whose puddles would shine all the way to the hills.
+  const Z = [-21, -25, -28.5, -30.5, -32, -33.6, -35.5, -38, -43, -50, -58], N = Z.length - 1, at0 = (X, w) => (u, v) => { const x = X[round(u * (X.length - 1))], z = Z[round(v * N)]; return [x, rise(x, z) + (abs(x) < 3 ? 0.016 : abs(x) > 16 ? -0.1 : -0.012), z - (v ? 0 : w * sin(x * 2.3))]; };
+  k.of('flag').sheet(5, N, at0([-2.98, -1.9, -0.7, 0.7, 1.9, 2.98], 0.5), (u, v) => { const i = round(u * 5), q = (i === 1 || i === 4 ? 0.72 : 1) * (0.86 + 0.26 * sin(v * 40 + i * 2)); return [0.046 * q, 0.04 * q, 0.072 * q, 0.75]; });
+  for (const s of [-1, 1]) k.of('wild').sheet(5, N, at0([2.96, 4.1, 5.8, 8.4, 12, 17].map(x => s * x).sort((a, b) => a - b), 0), (u, v) => { const q = 0.62 + 0.2 * sin(v * 31 + u * 9 + s); return [0.013 * q, 0.034 * q, 0.034 * q, 0.6]; });
+  // The gateposts, with the cats' banners hung on them. One leans and has kept its ball; the other has lost its head.
+  for (const s of [-1, 1]) k.at(s * 4.3, 0, POST, s * 0.12, () => {
+    k.of('block'); const n = s < 0 ? 7 : 6; for (let i = 0; i < n; i++) stone(k.r(-0.05, 0.05), 0.27 + i * 0.56, k.r(-0.04, 0.04), 0.96 - i * 0.02, 0.55, 0.92, { c: 0.05, ry: k.r(-0.08, 0.08), faces: i === n - 1 ? 'lruf' : 'lrf', foot: i ? 1 : 0.5 });
+    if (s < 0) { stone(0, 4.02, 0, 1.24, 0.2, 1.2, { c: 0.05, faces: 'lrduf' }); k.turn(0, 4.11, 0, [[0.2, 0], [0.13, 0.09], [0.29, 0.24], [0.32, 0.42], [0.2, 0.62], [0, 0.7]], 7); } else { stone(0.12, 3.52, 0, 0.6, 0.36, 0.7, { c: 0.06, rz: 0.3, faces: 'lruf' }); stone(1.05, 0.2, 0.7, 0.7, 0.42, 0.62, { c: 0.07, ry: 0.7, rz: 0.12, faces: 'lruf' }); }
+  }, 0, s * 0.05);
+  // A low wall on both sides, broken here and there.
+  k.of('block'); for (const s of [-1, 1]) [0.95, 0.88, 0.46, 0, 0.7, 1.02, 0.34, 0.8, 0.52].forEach((h, i, l) => { h = l[(i + (s > 0 ? 4 : 0)) % l.length]; if (h) stone(s * (3.5 + k.r(-0.1, 0.12)), h / 2 - 0.06 + rise(3.5, -34.5 - i * 1.95), -34.5 - i * 1.95, 0.6, h, 1.78, { c: 0.07, ry: k.r(-0.06, 0.06), rx: k.r(-0.05, 0.05), faces: 'lruf' }); });
+  // The older gate. Half of its arch still stands.
+  const A = 2.35, G = rise(0, RUIN) - 0.1, Y = G + 1.95, n = 12, at = (i, r) => { const a = PI * (1 - i / n); return [cos(a) * r, Y + sin(a) * r]; };
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) stone(s * (A + 0.52 + k.r(-0.03, 0.03)), G + 0.32 + i * 0.65, RUIN, 1.1 - (i % 2) * 0.12, 0.63, 1.1, { c: 0.06, ry: k.r(-0.05, 0.05), faces: 'lruf', foot: i ? 1 : 0.5 });
+  for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 10, 11]) { const t = A + (i % 2 ? 0.78 : 0.92) - (i === 7 ? 0.24 : 0), g = 0.05; k.vary(NIGHT, 0.16).cut([at(i + g, A), at(i + 1 - g, A), at(i + 1 - g, t), at(i + g, t)], RUIN - 0.5, 0.98 + (i % 2) * 0.06, { c: 0.05 }); }
+  for (const [x, z, s, ry] of [[1.5, -41.6, 0.62, 0.5], [2.3, -42.1, 0.5, 1.1], [-4.6, -42, 0.7, 0.3]]) stone(x, rise(x, z) + s * 0.36, z, s * 1.3, s * 0.8, s, { c: 0.07, ry, rz: 0.14, faces: 'lruf' });
+  k.open = 1; for (const [x, z, h, lean] of [[-6.4, -30.5, 7.4, 1.9], [6.9, -34.2, 8.2, -2.5], [-5.2, -38.6, 7.2, 2.1], [5.1, -46.8, 7.8, -1.9], [-4.9, -50, 8.4, 1.6], [9, -28.4, 6.8, -1.3], [-9.6, -35.6, 8.6, 1.4], [10.2, -41.5, 9.2, -1.2]]) k.at(0, rise(x, z), 0, 0, () => gnarl(k, x, z, h, lean));
+}
+
 function rest(b) {
   const k = new Kit(b, 4242);
   // Beds and terraces between the streets.
@@ -370,11 +397,11 @@ function rest(b) {
   low(k, 12.5, 13.2, 11.4, 21, 0.9); low(k, -16, 13, 21.4, 22, 0.6, 1.0); k.at(0, 0, 22.02, 0, () => { for (const [x, w2, n, c] of [[-14.2, 2.2, 44, 5], [-7, 1.7, 34, 0], [-2.2, 1.5, 30, 4], [3, 2.3, 46, 0], [10.2, 1.8, 36, 5]]) ivy(k, x, 0.3, w2, 0.8, n, { down: true, z: 0.08, blossoms: c, color: 0xffd9e6 }); }); for (const x of [-9.5, 0, 9.5]) k.pier(x, 21.7, 0.5, 0.9, 'ball'); k.at(-15.5, 0, 0, PI / 2, () => { ivy(k, -11.4, 0.1, 2.6, 2.1, 100); ivy(k, 1.6, 0.1, 2.2, 2.0, 80, { blossoms: 8 }); ivy(k, 9.8, 0.1, 2.4, 2.0, 80); }); k.at(0, 0, -17.55, 0, () => { ivy(k, -14.9, 0.1, 2.4, 3.2, 120); ivy(k, -7.4, 0.1, 1.3, 2.6, 60); ivy(k, 6.2, 0.1, 1.6, 2.8, 80); });
   gate(k); clock(k); for (const [x, z, out] of LAMPS) k.lantern(x, LAMP_Y, z, out || 0);
   // Rods for the banners, crooked poles for the invaders' own.
-  for (const [x, y, z, s, cat] of FLAGS) { if (!cat) { if (abs(x) > 5) { k.of('beam', INK.oak).pipe([[x - 0.72 * s, y + 0.02, z + 0.02], [x + 0.72 * s, y + 0.02, z + 0.02]], 0.035, 5); k.of('gold', INK.gold); for (const e of [-1, 1]) k.turn(x + e * 0.74 * s, y - 0.04, z + 0.02, [[0, 0], [0.065, 0.06], [0, 0.12]], 6); } continue; } const e = x < 0 ? -1 : 1; k.of('post', INK.dark).pipe([[x + e * 0.8, 0, z - 0.06], [x + e * 0.88, 1.6, z - 0.06], [x + e * 0.76, 3.9, z - 0.06]], [0.09, 0.07, 0.05], 5); k.pipe([[x + e * 0.95, y + 0.04, z - 0.03], [x - e * 0.75, y + 0.05, z - 0.03]], 0.04, 4); k.of('iron', INK.iron).turn(x + e * 0.76, 3.85, z - 0.06, [[0.07, 0], [0.1, 0.08], [0, 0.42]], 5); }
-  for (let i = 0; i < 34; i++) { const s = i % 2 ? 1 : -1; fir(k, s * (6 + (i * 5.3) % 40), -24 - (i * 7.7) % 40, 3.4 + (i % 4) * 1.05, 1.55); }
+  for (const [x, y, z, s, cat] of FLAGS) { if (!cat) { if (abs(x) > 5) { k.of('beam', INK.oak).pipe([[x - 0.72 * s, y + 0.02, z + 0.02], [x + 0.72 * s, y + 0.02, z + 0.02]], 0.035, 5); k.of('gold', INK.gold); for (const e of [-1, 1]) k.turn(x + e * 0.74 * s, y - 0.04, z + 0.02, [[0, 0], [0.065, 0.06], [0, 0.12]], 6); } continue; } const e = x < 0 ? -1 : 1; if (z < -25) { k.of('post', INK.dark).pipe([[x + e * 0.95, y + 0.04, z - 0.03], [x - e * 0.75, y + 0.05, z - 0.03]], 0.04, 4); continue; } k.of('post', INK.dark).pipe([[x + e * 0.8, 0, z - 0.06], [x + e * 0.88, 1.6, z - 0.06], [x + e * 0.76, 3.9, z - 0.06]], [0.09, 0.07, 0.05], 5); k.pipe([[x + e * 0.95, y + 0.04, z - 0.03], [x - e * 0.75, y + 0.05, z - 0.03]], 0.04, 4); k.of('iron', INK.iron).turn(x + e * 0.76, 3.85, z - 0.06, [[0.07, 0], [0.1, 0.08], [0, 0.42]], 5); }
+  for (let i = 0; i < 34; i++) { const s = i % 2 ? 1 : -1, x = 6 + (i * 5.3) % 40; if (x > 11) fir(k, s * x, -24 - (i * 7.7) % 40, 3.4 + (i % 4) * 1.05, 1.55); }
   // Some stand close under the walls, for whoever looks out over them from the alley or the cellar.
   for (const [x, z, h] of [[-19.4, -13, 3.9], [-21.6, -8.6, 3.3], [-19.7, -3.4, 3.5], [-22.4, 0.6, 4], [-20, 5.4, 3.2], [-21.8, 10.2, 3.8], [-19.6, 15.6, 3.4], [20.8, -6.4, 3.8], [22.6, -1.6, 3.3], [20.6, 2.6, 3.6], [22.4, 7.6, 3.9], [20.9, 13, 3.3]]) fir(k, x, z, h, 1.35);
-  return b;
+  { const out = new Kit(b, 77); out.fine(() => pass(out)); } return b;
 }
 
 export class Town {
@@ -383,7 +410,7 @@ export class Town {
     const still = this.still = new Fixed();
     // What fadeFor() in world.js thins out: the box to test, the outline that shows instead, and the house on its own.
     this.fade = HOUSES.map((spec, i) => { const b = new Builder(), f = house(b, ...spec, i); f.piece = still.add(b); scene.add(f.edges); return f; });
-    const others = still.add(rest(new Builder())), land = new Builder(); new Kit(land).of('wild', 0x26493c).flat([-350, -0.06, 150], [350, -0.06, 150], [350, -0.06, -270], [-350, -0.06, -270], [0, 1, 0]); still.add(land, { casts: false });      // the land all round
+    const others = still.add(rest(new Builder())), land = new Builder(); { const k = new Kit(land).of('wild', 0x26493c); for (const [x0, x1, z0, z1] of [[-350, 350, -270, -150], [-350, -150, -150, 150], [150, 350, -150, 150]]) k.flat([x0, -0.06, z1], [x1, -0.06, z1], [x1, -0.06, z0], [x0, -0.06, z0], [0, 1, 0]); } still.add(land, { casts: false });      // the land further out than the meadow of backdrop.js
     // The two sides of town, with the houses, are columns of their own: whoever walks up Main Street does not pay for the gardens behind them. The land shows in every picture.
     trim(still.build(scene, 'town', paint)); inSight(still, [...this.fade.map(f => [f.piece, 0]), [others + 1, -1], [others, 1]], { edges: [-8, 8], above: !Kit.rich });
     this.fade.forEach((f, i) => { const mat = town(), m = f.ghost = new T.Mesh(still.piece(f.piece), mat); f.mats = [mat]; m.name = `house ${i}, see-through`; m.receiveShadow = true; m.visible = false; scene.add(m); });

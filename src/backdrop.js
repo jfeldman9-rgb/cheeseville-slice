@@ -104,6 +104,8 @@ void main() {
   vec3 grass = (uHaze * .34 + uTop * .5) * vec3(.62, 1.05, .8) * (.7 + .6 * texture2D(tGrain, p * .19).r);
   vec3 c = mix(grass, mix(uHaze, uMist, .2 + .3 * b), clamp(lower * (.5 + .45 * deepen) * (.6 + .4 * uThick) + .5 * flat_, 0., 1.));
   c = mix(c, mix(uHaze, uMist, .3 + 1.1 * a * upper), clamp(upper * (.35 + .6 * deepen) * (.6 + .4 * uThick) + .35 * flat_, 0., .94)); c = mix(c, mix(uLow, uHaze, .35), smoothstep(52., 120., length(p)));
+  // North of the Gate the woods close in on the road. The mist lies thin and dark there, so that whoever comes up it comes out of the night.
+  float wood = (1. - smoothstep(-28., -18., p.y)) * smoothstep(-74., -58., p.y) * (1. - smoothstep(5., 24., abs(p.x))); c = mix(c, uTop * .7 + uLow * .22, wood * (.74 - .3 * a * upper));
   gl_FragColor = vec4(c, 1.);
   ${DONE}
 }`;
@@ -117,6 +119,12 @@ const HILLS = [
   [-3.6, 128, 10, 19, 3, 6], [5, 132, 10.5, 18, 3, 6], [-15.5, 146, 35, 30, 4, 11], [16.5, 148, 33, 29, 4, 11], [-26.5, 152, 45, 33, 5, 12], [27.5, 150, 44, 33, 5, 12], [-42, 148, 41, 33, 4, 10], [42, 150, 45, 35, 4, 10], [-55, 150, 46, 36, 4, 9], [56, 146, 41, 34, 4, 9], [-71, 146, 43, 36, 4, 7], [72, 148, 44, 36, 4, 7],
   ...Array.from({ length: 11 }, (_, i) => [88 + i * 18.4, 108 + (i * 37) % 34, 27 + (i * 17) % 15, 32 + (i * 7) % 7, 3, 5]),
 ];
+// How a crest comes down from the summit: [how far along it, how high]. Second summits, cliffs and shoulders, so that no mountain is a cone and no two sides of one are alike.
+const CRESTS = [
+  [[0, 1], [0.1, 0.83], [0.19, 0.89], [0.31, 0.6], [0.48, 0.57], [0.62, 0.3], [0.8, 0.23], [1, 0]], [[0, 1], [0.13, 0.7], [0.3, 0.68], [0.4, 0.43], [0.52, 0.49], [0.7, 0.22], [1, 0]],
+  [[0, 1], [0.22, 0.9], [0.34, 0.56], [0.43, 0.61], [0.6, 0.29], [0.78, 0.27], [1, 0]], [[0, 1], [0.08, 0.8], [0.26, 0.64], [0.37, 0.7], [0.5, 0.36], [0.68, 0.3], [1, 0]],
+];
+const downhill = (c, f) => { let i = 1; while (i < c.length - 1 && c[i][0] < f) i++; const [a, y] = c[i - 1], [b, z] = c[i]; return y + (z - y) * max(0, min(1, (f - a) / (b - a))); };
 const toss = (a, b) => { const v = sin(a * 127.1 + b * 311.7) * 43758.5453; return v - floor(v); };
 function range() {
   // `color` holds how far up a corner is, a number of its mountain, and how far off that stands: 0 to 1, and 3 to 4 for a fir. None of the first goes over a half: view.js takes anything redder for the snow caps
@@ -125,13 +133,15 @@ function range() {
   HILLS.forEach(([deg, r, h, w, ribs, rows], i) => {
     const a = deg * PI / 180, rx = cos(a), rz = sin(a), cx = rz * r, cz = -rx * r, K = rows > 7 ? 4 : 2, cols = (ribs - 1) * K, first = pos.length / 3, far = r < 120 ? (r - 96) / 200 : 0.52 + (r - 126) / 200, steep = toss(i, 3) < 0.5 ? -1 : 1, lean = (toss(i, 4) - 0.5) * 0.3 * w;
     // Every rib has a length, a sag and two horns of its own.
-    const rib = Array.from({ length: ribs }, (_, k) => { const end = k === 0 || k === ribs - 1, t = n => toss(i * 7 + k, n); return { long: end ? ((k === 0) === (steep < 0) ? 0.86 + 0.16 * t(1) : 1.26 + 0.3 * t(1)) : 0.72 + 0.4 * t(1), sag: 0.95 + 0.5 * t(2), horns: [[0.2 + 0.14 * t(3), 0.05 + 0.1 * t(4), 0.1], [0.46 + 0.2 * t(5), 0.05 + 0.11 * t(6), 0.13]], bend: (t(7) - 0.5) * 0.5 }; });
+    const rib = Array.from({ length: ribs }, (_, k) => { const end = k === 0 || k === ribs - 1, t = n => toss(i * 7 + k, n); return { long: end ? ((k === 0) === (steep < 0) ? 0.86 + 0.16 * t(1) : 1.26 + 0.3 * t(1)) : 0.72 + 0.4 * t(1), sag: 0.95 + 0.5 * t(2), line: end ? CRESTS[(i * 3 + (k ? 2 + i % 2 : 0)) % 4] : null, horns: [[0.2 + 0.14 * t(3), 0.05 + 0.1 * t(4), 0.1], [0.46 + 0.2 * t(5), 0.05 + 0.11 * t(6), 0.13]], bend: (t(7) - 0.5) * 0.5 }; });
+    // The summit is a short broken edge with its highest tooth somewhere along it, not a point. Every other massif has a broad one.
+    const top = w * (i % 2 ? 0.03 + 0.04 * toss(i, 8) : 0.08 + 0.07 * toss(i, 8)), apex = 0.15 + 0.7 * toss(i, 9), high = (n, v) => { const o = rib[n]; if (o.line) return downhill(o.line, v); let y = (1 - v) ** o.sag; for (const [at, tall, wide] of o.horns) y += tall * max(0, 1 - Math.abs(v - at) / wide); return y; };
     for (let j = 0; j <= rows; j++) for (let c = 0; c <= cols; c++) {
-      const q = c / K, k = min(ribs - 2, floor(q)), t = q - k, A = rib[k], B = rib[k + 1], mix = n => A[n] + (B[n] - A[n]) * t, crest = 1 - Math.abs(sin(t * PI)) ** 0.8, f = j / rows, own = t < 0.5 ? A : B, edge = c === 0 || c === cols;
-      let y = (1 - f) ** mix('sag') * (1 - 0.24 * (1 - crest) * sin(min(1, f * 1.4) * PI)); for (const [at, tall, wide] of own.horns) y += tall * crest * max(0, 1 - Math.abs(f - at) / wide); if (j && j < rows) y += (toss(i * 91 + c, j) - 0.5) * (edge ? 0.055 : 0.04);
-      const an = (q / (ribs - 1) - 0.5) * 3.5 + mix('bend') * f + (j && !edge ? (toss(i * 53 + c, j + 40) - 0.5) * 0.12 : 0), out = w * f ** (0.9 + 0.25 * crest) * mix('long') * (0.86 + 0.24 * crest), side = sin(an) * out + lean * (1 - f), fore = max(-0.2, cos(an)) * out * 0.8;
+      const q = c / K, k = min(ribs - 2, floor(q)), t = q - k, A = rib[k], B = rib[k + 1], mix = n => A[n] + (B[n] - A[n]) * t, crest = 1 - Math.abs(sin(t * PI)) ** 0.8, f = j / rows, edge = c === 0 || c === cols;
+      let y = (high(k, f) * (1 - t) + high(k + 1, f) * t) * (1 - 0.26 * (1 - crest) * sin(min(1, f * 1.4) * PI)) - (Math.abs(q / (ribs - 1) - apex) * (i % 2 ? 0.16 : 0.3) + 0.09 * toss(i * 17 + c, 60) * (1 - crest * 0.6)) * (1 - f) ** 4; if (j && j < rows) y += (toss(i * 91 + c, j) - 0.5) * (edge ? 0.05 : 0.04);
+      const an = (q / (ribs - 1) - 0.5) * 3.5 + mix('bend') * f + (j && !edge ? (toss(i * 53 + c, j + 40) - 0.5) * 0.12 : 0), out = w * f ** (0.9 + 0.25 * crest) * mix('long') * (0.86 + 0.24 * crest), side = sin(an) * out + lean * (1 - f) + top * (q / (ribs - 1) - 0.5) * 2 * (1 - f), fore = max(-0.2, cos(an)) * out * 0.8;
       put(cx + rx * side - rz * fore, h * y - 1.2, cz + rz * side + rx * fore, y, toss(i, 7), far, an);
-      if (j && c) { const p = first + (j - 1) * (cols + 1) + c, q2 = p + cols + 1; if (j > 1) idx.push(p - 1, q2, p); idx.push(p - 1, q2 - 1, q2); }
+      if (j && c) { const p = first + (j - 1) * (cols + 1) + c, q2 = p + cols + 1; idx.push(p - 1, q2, p, p - 1, q2 - 1, q2); }
     }
   });
   // Behind all of them the main chain: one long ragged line, too far off to show more than its shape.
@@ -159,7 +169,7 @@ export class Backdrop {
     // The sky goes first and covers everything, all the way round.
     this.skyMat = paint(SKY, { side: T.BackSide, depthWrite: false, depthTest: false }); add('sky', new T.Mesh(new T.SphereGeometry(DOME_R, 40, 14, 0, PI * 2, 0, PI * 0.54), this.skyMat), -4).intersectsFrustum = skyward;
     // Stars: most are faint, a few are bright, and they twinkle, more so near the horizon.
-    const st = [], sk = []; for (let i = 0; i < 620; i++) { const a = i * 2.39996, y = 0.05 + 0.93 * ((i * 0.61803 + 0.13) % 1) ** 1.5, r = Math.sqrt(1 - y * y), s = (i * 0.7549 + 0.3) % 1; st.push(sin(a) * r * 300, y * 300, -cos(a) * r * 300); sk.push(0.8 + 2.3 * s ** 7, 0.22 + 0.78 * s ** 3, i % 7 / 7); }
+    const st = [], sk = []; for (let i = 0; i < 620; i++) { const a = i * 0.754878 % 1 * PI * 2, y = 0.05 + 0.93 * ((i * 0.56984 + 0.13) % 1) ** 1.5, r = Math.sqrt(1 - y * y), s = (i * 0.61803 + 0.3) % 1; st.push(sin(a) * r * 300, y * 300, -cos(a) * r * 300); sk.push(0.8 + 2.3 * s ** 7, 0.22 + 0.78 * s ** 3, i % 7 / 7); }
     const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.Float32BufferAttribute(st, 3)); sg.setAttribute('star', new T.Float32BufferAttribute(sk, 3));
     this.stars = add('stars', new T.Points(sg, new T.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending, uniforms: { uTime, uFade: u.uFade, uSharp: this.sharp = { value: 1 } },
       vertexShader: `attribute vec3 star; varying vec4 vC; uniform float uTime, uFade, uSharp; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_PointSize = max(1.6, star.x * 1.7) * uSharp;
@@ -172,8 +182,9 @@ export class Backdrop {
     mm.color = mm.uniforms.uColor.value = new T.Color(0.5, 0.43, 0.3); const moon = new T.Mesh(new T.PlaneGeometry(2, 2), mm); moon.position.copy(MOON); moon.scale.setScalar(MOON_R); this.moonDisc = add('moon', moon, -3); moon.updateMatrixWorld();
     boxed(moon, [new T.Box3().setFromObject(moon)]);
     this.far = add('mountains', new T.Mesh(range(), paint(ROCKS, { side: T.DoubleSide, vertexShader: 'attribute vec3 color; attribute float fall; varying vec3 vP, vK, vN; varying float vF; void main() { vP = position; vN = normal; vF = fall; vK = color * vec3(2., 1., 2.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }' })), -1); this.far.intersectsFrustum = skyward;
-    // One big flat picture under the town, a hand above the bare land in town.js. It is drawn wherever the walls end, so no view ever looks into nothing.
-    boxed(this.field = add('meadow', new T.Mesh(new T.PlaneGeometry(300, 300).rotateX(-PI / 2).translate(0, -0.03, 0), paint(FIELD)), 1), [block(-150, 150, -1, 0, -150, -18.8), block(-150, 150, -1, 0, 22, 150), block(-150, -17.9, -1, 0, -19, 22.2), block(17.9, 150, -1, 0, -19, 22.2)]);
+    // One big flat picture under the town. It is drawn wherever the walls end, so no view ever looks into nothing. It goes last and leaves no depth behind: nothing lies under it, and seen edge on from
+    // far away, flat ground would come out striped in the shade gtao.js works out from the depth on a desktop.
+    boxed(this.field = add('meadow', new T.Mesh(new T.PlaneGeometry(300, 300).rotateX(-PI / 2).translate(0, -0.03, 0), paint(FIELD, { depthWrite: false })), 1), [block(-150, 150, -1, 0, -150, -18.8), block(-150, 150, -1, 0, 22, 150), block(-150, -17.9, -1, 0, -19, 22.2), block(17.9, 150, -1, 0, -19, 22.2)]);
   }
   // sky: the key's own colour of the hour. leak: how far the morning has come, 0 to 2. day: 0 to 1, how light it is.
   set(sky, leak, day) {

@@ -73,6 +73,24 @@ test('the mountains are cheap, never touched by the old snow fix in view.js, and
   for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); if (v.z < 0 && abs(side(v) - side(moon)) < 0.02) top = Math.max(top, up(v)); } assert.ok(top < up(moon), `the pass reaches ${round(top * 180 / PI * 10) / 10} degrees, the moon stands at ${round(up(moon) * 180 / PI * 10) / 10}`);
 });
 
+// What stands where in the one mesh the mountains are: color.b is half of how far off, 0 to 1 for rock and 3 to 4 for a fir.
+const rocks = () => { const B = new Backdrop(Object.assign(new T.Scene(), { fog: new T.Fog(0, 1, 2) })), { position: p, color: c } = B.far.geometry.attributes, l = []; for (let i = 0; i < p.count; i++) l.push({ x: p.getX(i), y: p.getY(i), z: p.getZ(i), up: c.getX(i) * 2, far: c.getZ(i) * 2 }); return { B, l }; };
+test('from the street the mountains are a ragged skyline of two ranges and a chain behind them, and no two sides of it are alike', () => {
+  const { l } = rocks(), e = [0, 4, 17], line = far => { const h = new Array(61).fill(0); for (const v of l) { if (!far(v.far)) continue; const a = atan2(v.x - e[0], e[2] - v.z) * 180 / PI, i = round(a + 30); if (v.z < 0 && i >= 0 && i <= 60) h[i] = Math.max(h[i], atan2(v.y - e[1], hypot(v.x - e[0], v.z - e[2])) * 180 / PI); } return h; };
+  const front = line(f => f < 0.5), back = line(f => f > 0.5 && f < 0.9), chain = line(f => f > 1 && f < 2), sky = front.map((v, i) => Math.max(v, back[i], chain[i])), tops = sky.filter((v, i) => i && i < 60 && v > sky[i - 1] && v >= sky[i + 1]), mean = tops.reduce((n, v) => n + v, 0) / tops.length;
+  assert.ok(tops.length >= 9, `${tops.length} peaks`); assert.ok(Math.sqrt(tops.reduce((n, v) => n + (v - mean) ** 2, 0) / tops.length) > 1.5, 'high ones and low ones'); for (const [n, h] of [['front', front], ['back', back], ['chain', chain]]) assert.ok(h.filter(v => v > 2).length > 20, `the ${n} range is there`);
+  assert.ok(sky.reduce((n, v, i) => n + abs(v - sky[60 - i]), 0) / 61 > 1.5, 'the left is no mirror of the right'); assert.ok(Math.min(...sky.slice(28, 33)) < mean - 3, 'and the pass is low');
+});
+test('a belt of firs stands outside the walls, and none of them on the road', () => {
+  const firs = rocks().l.filter(v => v.far > 2.5); assert.ok(firs.length > 1500); let north = 0;
+  for (const v of firs) { const r = hypot(v.x, v.z); assert.ok(r > 36 && r < 75 && v.y < 14, `a fir at ${round(v.x)}, ${round(v.z)}`); if (v.z < -20 && abs(v.x) > 9) north++; assert.ok(!(v.z < 0 && v.z > -58 && abs(v.x) < 4.5), `one stands on the road at ${round(v.x)}, ${round(v.z)}`); } assert.ok(north > 500);
+});
+test('the moon and the stars are the last things in the picture, so whatever stands in front hides them, wherever the moon is hung', () => {
+  const { B } = rocks(); for (const o of [B.moonDisc, B.stars]) assert.ok(o.material.depthTest && !o.material.depthWrite, o.name); assert.match(B.moonDisc.material.vertexShader, /gl_Position\.z = gl_Position\.w \* \.9999/); assert.ok(!/moon/.test(fs.readFileSync('src/town.js', 'utf8').split('class Town ')[1]), 'and the town need not know about it');
+  // Not in a row: of the patches of sky ten degrees wide and high, most hold a star.
+  const p = B.stars.geometry.attributes.position, held = new Set(); for (let i = 0; i < p.count; i++) held.add(`${Math.floor((atan2(p.getX(i), -p.getZ(i)) / PI + 1) * 18)},${Math.floor(Math.asin(p.getY(i) / 300) * 18 / PI)}`); assert.ok(held.size > 220, `${held.size} of 324 patches`);
+});
+
 test('no camera in the game looks into nothing: the sky is all round, and the meadow is there wherever the walls end', () => {
   const s = Object.assign(new T.Scene(), { fog: new T.Fog(0, 1, 2) }), B = new Backdrop(s), sky = s.children.find(o => o.name === 'sky');
   for (const [x, z] of [[0, -30], [0, 30], [30, 0], [-30, 0]]) for (const o of [sky, B.stars, B.far]) assert.ok(seen(o, [0, 5, 0], [x, 8, z]), `${o.name} toward ${x}, ${z}`);
