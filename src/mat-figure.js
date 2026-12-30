@@ -179,7 +179,8 @@ const BODY = `
   alb *= 1. + (clump * .21 + fuzz * .18) * cloth;
   alb *= (1. + (strand * .51 + clump * .31 + fuzz * .13) * fur) * mix(vec3(1.), uFur, fur);
   // One shadow for everything: the town's, everyone else's, and what her own head throws on her cape.
-  float both = moonlight(), sh = mix(.36, 1., both), nv = max(dot(n, v), .02), nl = dot(n, l), up = n.y * .5 + .5, shut = ao * mix(.42, 1., smoothstep(-.02, .5, vWP.y)), rough = max(.14, 1. - sm);
+  float still = townShadow(), both = min(still, castShadow());
+  float sh = mix(.36, 1., both), nv = max(dot(n, v), .02), nl = dot(n, l), up = n.y * .5 + .5, shut = ao * mix(.42, 1., smoothstep(-.02, .5, vWP.y)), rough = max(.14, 1. - sm);
   vec4 lamp = lantern(vWP, vec3(0.), open_); float lit = min(lamp.w, 1.1) * (1. - .75 * k), nk = dot(n, lamp.xyz);
   // Cats and Poms get more of the night's light than Bella, so that they come out lighter than the street they run on, and she darker. The town may dim round the fight; nobody in it does.
   float lift = mix(uLift, 1., k) * sqrt(max(1., stage(vWP.xz))); vec3 sky = mix(uFig, uFig2, k) * lift, moon = mix(uFigMoon, uFigMoon2, k) * lift, lampc = mix(uOn, vec3(1., .86, .7), .25);
@@ -199,6 +200,10 @@ const BODY = `
   vec3 plum = mix(vec3(.76, .56, .87), vec3(.92, .75, .96), softKey);
   c += velvet * plum * (.053 + .065 * softKey + .028 * up) * mix(.22, 1., shut * shut)
     * (1. + strand * .44 + clump * .16) * mix(1., .76, k);
+  // On black coats most of a lantern's colour comes from the tips of the
+  // hairs. Sweep the warm band across the cheek as the lamp goes by.
+  float tips = smoothstep(.04, .93, nk + strand * .23) * (.42 + .58 * (1. - nv));
+  c += vec3(1., .425, .16) * velvet * lit * shut * (.021 + .39 * tips);
   // Broad nap on the satin folds, with narrow threads visible up close.
   float silk = smoothstep(.15, .84, 1. - nv) * smoothstep(-.45, .84, n.y);
   c += alb * cloth * (.07 + .1 * uHero + silk * .23) * uRimK * ao;
@@ -225,7 +230,7 @@ const BODY = `
   }
   // The edge decides whether somebody reads, and what he stands on decides which edge that is. on_: 1 on bright stone, 0 in the shade. On bright stone everybody is closed by a dark line, and the moon
   // only touches what faces it. In the shade the line turns bright, for dark heroes all the way round, and their black fur holds a little more of the sky, so that they are lighter than the ground there.
-  float on_ = smoothstep(.55, 1.1, lum(uShade + uMoon * townShadow()) * open_ * stage(vWP.xz) + 1.6 * lit) * (1. - k);
+  float on_ = smoothstep(.55, 1.1, lum(uShade + uMoon * still) * open_ * stage(vWP.xz) + 1.6 * lit) * (1. - k);
   float edge = smoothstep(mix(.6, .52, uHero), mix(.74, .67, uHero), away) * mix(.4 + .6 * open_, 1., (1. - on_) * uHero) * mix(.3, 1., ao), side = smoothstep(-.15, .5, dot(n, normalize(vec3(l.x * .9, .55, -.6)))) * smoothstep(-.6, .1, n.y), flame = smoothstep(.05, .7, nk) * lit, pale = 1. - smoothstep(.12, .6, uHero), rim_ = mix(edge * mix(side, 1., .85 * uHero), side * mix(.5 * smoothstep(.3, .46, away) * (1. - smoothstep(.5, .64, away)), edge, pale), on_);
   c += sky * vec3(.98, .84, 1.08) * (.11 * uHero * fur * (1. - on_) * (1. - pale) * mix(.6, 1., up) * mix(.6, 1., ao));
   c *= 1. - mix(mix(.4, .86, on_), mix(.3, .84, on_), pale) * smoothstep(mix(.42, .5, pale), mix(.8, .86, pale), away) * (1. - side * (1. - .75 * on_)) * (1. - .5 * min(1., flame)) * mix(soft_, 1., pale);

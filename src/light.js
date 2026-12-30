@@ -112,11 +112,12 @@ float cloud(vec2 p) { vec2 q = p * .13 + vec2(uTime * .031, uTime * .017); retur
     return .25 * (texture(map, p + vec3(vec2(-.8, -.35) * e, 0.)) + texture(map, p + vec3(vec2(.35, -.8) * e, 0.)) + texture(map, p + vec3(vec2(.8, .35) * e, 0.)) + texture(map, p + vec3(vec2(-.35, .8) * e, 0.)));
   }
   float townShadow() { return tent(directionalShadowMap[0], vDirectionalShadowCoord[0], directionalLightShadows[0]); }
-  float moonlight() { return min(townShadow(), tent(directionalShadowMap[1], vDirectionalShadowCoord[1], directionalLightShadows[1])); }
+  float castShadow() { return tent(directionalShadowMap[1], vDirectionalShadowCoord[1], directionalLightShadows[1]); }
 #else
   float townShadow() { return 1.; }
-  float moonlight() { return 1.; }
+  float castShadow() { return 1.; }
 #endif
+float moonlight() { return min(townShadow(), castShadow()); }
 
 // Lantern light at a spot. xyz: the way to the flame. w: how strong. It falls off fast, so that each lantern is an island of gold with moonlight between them. The map knows the direction on the ground and the strength,
 // and the strength says how far off the flame is, so the height of the flame does the rest.
@@ -124,7 +125,9 @@ float airLamp = 0., airCloud = .5;            // how strongly lanterns light the
 vec4 lantern(vec3 p, vec3 n, out float sky) {
   vec4 g = texture2D(tGlow, (p.xz + n.xz * .5 - uBox.xy) * uBox.zw); vec2 d = g.rg * 2. - 1.0039; float k = g.b * ${MOST.toFixed(2)}, l = length(d); sky = g.a;
   float off = ${REACH.toFixed(2)} * sqrt(max(0., 1. - sqrt(min(k * .8, 1.)))) * min(1., 1.25 * l / max(k, .04));
-  return vec4(normalize(vec3(d / max(l, .02) * off, max(-1.2, ${LAMP_Y.toFixed(2)} - p.y)).xzy), airLamp = pow(k, 2.3) * .82 * uLampK * (1. - smoothstep(3.2, 6.5, p.y)));
+  vec3 ray = vec3(d / max(l, .02) * off, max(-1.2, ${LAMP_Y.toFixed(2)} - p.y)).xzy;
+  airLamp = pow(k, 2.3) * .82 * uLampK * (1. - smoothstep(3.2, 6.5, p.y));
+  return vec4(ray * inversesqrt(max(.0001, dot(ray, ray))), airLamp);
 }
 // How open a spot is to the sky, baked from above at load. r: at street level, g: on top of whatever stands there.
 float opening(vec3 p, vec3 n) {
