@@ -1,7 +1,7 @@
 // Run: node --test tests/*.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RANGE, BEAT, plot, heading, heightOf, fade, blips, Beat } from '../src/radar.js';
+import { RANGE, BEAT, plot, heading, heightOf, fade, blips, Beat, Radar } from '../src/radar.js';
 import { nightView } from '../src/frame.js';
 import { Sim } from '../src/sim.js';
 import { Audio } from '../src/audio.js';
@@ -64,4 +64,21 @@ test('the pulse starts on the drum while the music can be heard, and keeps 120 B
   assert.equal(BEAT, 0.5); a.ctx.currentTime += 9; near(beat.since(a, 10.1), 0.1, 'the drum has stopped', 1e-6);
   a.muted = true; for (const time of [10.1, 10.6, 11.1]) near(beat.since(a, time), 0.1, 'sound off', 1e-6);
   near(beat.since(new Audio(), 3.25), 0.25, 'before the first tap'); near(beat.since(null, 3.25), 0.25, 'no audio given');
+});
+
+test('the radar draws on every browser: its glass and brass are painted once, and older Safari gets by without a conic gradient', () => {
+  const pages = []; let calm = false;
+  // Just enough of a page to draw on. Every canvas counts what is done to it, and a context that lacks conic gradients is what Safari had before 16.1.
+  const paper = conic => { const did = {}, g = new Proxy({}, { get: (o, k) => k === 'createConicGradient' && !conic ? undefined : /Gradient$/.test(String(k)) ? (...a) => { did[k] = (did[k] || 0) + 1; assert.ok(a.every(Number.isFinite), k); return { addColorStop: at => assert.ok(at >= 0 && at <= 1) }; } : k in o ? o[k] : (...a) => { did[k] = (did[k] || 0) + 1; assert.ok(a.every(v => typeof v !== 'number' || Number.isFinite(v)), `${String(k)} was given ${a}`); }, set: (o, k, v) => { o[k] = v; return true; } }); const c = { width: 280, height: 280, did, getContext: () => g }; pages.push(c); return c; };
+  const had = [globalThis.document, globalThis.matchMedia, globalThis.Path2D];
+  try {
+    for (const conic of [true, false]) {
+      pages.length = 0; globalThis.document = { createElement: () => paper(conic) }; globalThis.matchMedia = () => ({ get matches() { return calm; } }); globalThis.Path2D = class {}; calm = false;
+      const screen = paper(conic), radar = new Radar(screen), s = sim(), view = { pos: { x: 0, z: 20 }, look: { x: 0, z: 0 } }, [, glass, beam] = pages; put(s, 'chonk', 3, 9.5); put(s, 'grunt', -5, 0, { carry: true });
+      assert.equal(glass.did.createConicGradient || 0, conic ? 1 : 0); const once = JSON.stringify([glass.did, beam.did]);
+      for (let i = 0; i < 90; i++) { s.time = i / 60; radar.draw(s, view, null); }
+      assert.equal(screen.did.clearRect, 90); assert.equal(screen.did.drawImage, 180, 'the glass and the beam, every frame'); assert.equal(JSON.stringify([glass.did, beam.did]), once, 'neither is painted again'); assert.equal(radar.beats, 2, 'a second and a half is two beats and a bit');
+      calm = true; radar.draw(s, view, null); assert.equal(radar.pulse, null); assert.equal(screen.did.drawImage, 181, 'no beam for anyone who asked for less movement');
+    }
+  } finally { [globalThis.document, globalThis.matchMedia, globalThis.Path2D] = had; }
 });
