@@ -71,18 +71,19 @@ vec3 puddle(vec3 p, vec3 v, vec3 r, float foot) {
   vec2 s = (p.xz - v.xz / max(v.y, .25) * 9.) * 1.15, cell = floor(s), h = fract(sin(vec2(dot(cell, vec2(12.99, 78.23)), dot(cell, vec2(39.35, 11.14)))) * 4375.85); s = fract(s) - .2 - h * .6;
   float star = step(.45, fract(h.x * 7.3 + h.y)) * exp(-dot(s, s) / (.0007 + foot * foot * 1.5)) * (.4 + .6 * h.x) * (.7 + .3 * sin(uTime * (1. + h.y * 2.) + h.x * 40.)) * (1. - c) * (1. - morning(p));
   vec2 at = vec2(atan(r.x, -r.z) * .15915494 + .5, asin(clamp(r.y, -1., 1.)) * .31830989 + .5); vec3 m = textureLod(tMirror, at, 2.).rgb;
-  return uSkyUp * vec3(.6, .78, 1.1) * mix(.075, .46, c * c) + uShine * (m.b * m.b * .1 * (.3 + c) + star * .8) + uLamp * m.g * m.g * .4 * uLampK;
+  float light = smoothstep(.75, 1.05, uSkyUp.r / max(uSkyUp.b, .001));                 // at dusk and dawn the sky is rosy and bright, and so is the water
+  return uSkyUp * mix(vec3(.6, .78, 1.1), vec3(1.), light) * mix(mix(.075, .24, light), mix(.46, .7, light), c * c) + uShine * (m.b * m.b * .1 * (.3 + c) + star * .8 * (1. - light)) + uLamp * m.g * m.g * .4 * uLampK;
 }
 // Slow, soft ripples: they bend what the water shows without breaking it up.
 vec2 ripple(vec2 p) { return (vec2(texture2D(tGrain, p * .21 + uTime * vec2(.009, .006)).r, texture2D(tGrain, p.yx * .19 - uTime * vec2(.007, .01)).r) - .5) * .11; }
 `;
 // ---------- the open street ----------
 const PAVED = `
-  // The pictures end 26 m north of the court. The road runs on into the dark, so out there it goes back and forth over its last stretch.
+  // The pictures end 26 m north of the court. The road runs on into the dark, so out there it goes back and forth over its last stretch, and stays dry. The town dries too as the camera climbs to the planning map, where a puddle would be a blot.
   vec2 px = dFdx(p.xz), py = dFdy(p.xz), here = vec2(p.x, max(p.z, -25.8) + 6.6 - abs(mod(max(0., -25.8 - p.z), 13.2) - 6.6)), uv = (here - uBox.xy) * uBox.zw; float foot = max(length(px), length(py)), calm = 1. / (1. + foot * foot * 900.);
   #define EDGE(q) (texture2D(tPlan, q).r * .25 - .03)
   // The joints are 3 cm deep, so what lies in them shifts against the stones as you move.
-  vec3 land = texture2D(tShade, uv).rgb; float d = EDGE(uv), t = clamp(d / .058, 0., 1.); vec2 at = here - v.xz / max(v.y, .35) * .032 * (1. - t) * (1. - t); uv = (at - uBox.xy) * uBox.zw; d = EDGE(uv);
+  vec3 land = texture2D(tShade, uv).rgb; land.b *= smoothstep(-31., -25.8, p.z) * (1. - smoothstep(36., 70., cameraPosition.y)); float d = EDGE(uv), t = clamp(d / .058, 0., 1.); vec2 at = here - v.xz / max(v.y, .35) * .032 * (1. - t) * (1. - t); uv = (at - uBox.xy) * uBox.zw; d = EDGE(uv);
   const float E = .023; vec2 down = vec2(d - EDGE(uv + vec2(E, 0.) * uBox.zw), d - EDGE(uv + vec2(0., E) * uBox.zw)) / E;
   float id = floor(texelFetch(tPlan, ivec2(uv * vec2(textureSize(tPlan, 0))), 0).g * 255. + .5), tone = floor(id / 16.) / 15., own = fract(id * .618034);
   vec3 f = faceOf(at, own, foot); vec4 slow = texture2D(tGrain, at * .047), g = texture2D(tGrain, at * .37);

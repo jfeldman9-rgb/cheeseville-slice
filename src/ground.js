@@ -8,8 +8,8 @@ import { kerb, block } from './court.js';
 import { BOX } from './glow.js';
 import { LAMPS } from './config.js';
 
-// The pictures that tools/bake-gate.mjs draws. The game does not wait for them: it starts on plain stone, and they take their places together once all three are there or
-// have failed, so nobody sees water without stones. Only uniforms change, so no shader is built for it. In Node there are no pictures.
+// The pictures that tools/bake-gate.mjs draws. The game does not wait for them: it starts on plain stone, and they take their places together once all three are
+// there. If one fails, the street stays plain: water without stones would look worse. Only uniforms change, so no shader is built for it. In Node there are no pictures.
 // Never `await` them out here: Safari before 27 can run a module that imports a waiting one too soon, and then there is no game at all.
 const picture = file => typeof Image === 'undefined' ? null : new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = new URL('../assets/' + file, import.meta.url).href; });
 const PICTURES = { tPlan: picture('bake/gate_plan.png'), tShade: picture('bake/gate_shade.png'), tFace: picture('env/ground/stone.png') };
@@ -31,7 +31,7 @@ const DRAINS = [[-2.09, 11.3], [2.09, 10.5], [-2.09, -12.3], [2.09, -9.7], [-12.
 
 export class Ground {
   constructor(scene) {
-    this.textures = Object.keys(PICTURES).map(k => PAVING[k].value = texture(...PLAIN[k])); this.dressed = Promise.all(Object.values(PICTURES)).then(all => all.forEach((image, i) => image && dress(this.textures[i], image))); PAVING.tLamps.value = lamps();
+    this.textures = Object.keys(PICTURES).map(k => PAVING[k].value = texture(...PLAIN[k])); this.dressed = Promise.all(Object.values(PICTURES)).then(all => all.every(Boolean) && all.forEach((image, i) => dress(this.textures[i], image))); PAVING.tLamps.value = lamps();
     // The town, and the road that leads away from its gate.
     const g = new T.BufferGeometry(), pos = [], idx = []; for (const [x0, x1, z0, z1] of [[-18, 18, -18.9, 22.1], [-2.9, 2.9, -51, -18.9]]) { const n = pos.length / 3; pos.push(x0, 0, z0, x0, 0, z1, x1, 0, z1, x1, 0, z0); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); }
     g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(pos.map((v, i) => i % 3 === 1 ? 1 : 0), 3)); g.setIndex(idx);
