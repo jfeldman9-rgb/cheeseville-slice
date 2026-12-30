@@ -61,12 +61,23 @@ void main() {
   ${DONE}
 }`;
 // Rock and snow. Facets are lit from the side, as a painter would do it; the foot of every range stands in mist.
-const ROCKS = `varying vec3 vP; varying vec3 vK; uniform vec3 uTop, uLow, uGlow, uCloud, uHaze, uMist, uMoonAt; uniform float uDawn;
+const ROCKS = `varying vec3 vP, vK, vN; uniform vec3 uTop, uLow, uGlow, uCloud, uHaze, uMist, uMoonAt; uniform float uDawn;
 ${NOISE}
+float rocks(vec2 s, float w) { return mix(texture2D(tGrain, vP.xy * s + vK.y).r, texture2D(tGrain, vP.zy * s + vK.y * 3.).r, w); }
+// Big smooth lumps, worked out rather than read: a stretched picture shows its squares as soon as light falls across it.
+float bit(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float lumps(vec3 p) {
+  vec3 i = floor(p), f = p - i, e = vec3(1., 0., 0.); f = f * f * f * (f * (f * 6. - 15.) + 10.);
+  vec4 a = mix(vec4(bit(i), bit(i + e), bit(i + e.yxy), bit(i + e.xxy)), vec4(bit(i + e.yyx), bit(i + e.xyx), bit(i + e.yxx), bit(i + 1.)), f.z); vec2 b = mix(a.xy, a.zw, f.y); return mix(b.x, b.y, f.x);
+}
 void main() {
-  vec3 n = normalize(cross(dFdx(vP), dFdy(vP))), side = normalize(vec3(-vP.z, 0., vP.x)); float lit = clamp(dot(n, normalize(side * -.75 + vec3(0., .55, 0.) - normalize(vec3(vP.x, 0., vP.z)) * .3)) * 1.25 + .12, 0., 1.);
-  float streak = texture2D(tGrain, vec2(dot(vP, side) * .034 + vK.y, vP.y * .013)).r, fine = texture2D(tGrain, vec2(dot(vP, side) * .11, vP.y * .05 + vK.y)).r;
-  float snow = smoothstep(-.035, .05, vK.x - .56 + (streak - .5) * .62 + (fine - .5) * .2 + (n.y - .4) * .2), far_ = vK.z;
+  vec3 sx = dFdx(vP), sy = dFdy(vP), side = normalize(vec3(-vP.z, 0., vP.x)), n = cross(sx, sy); n = normalize(n); n = normalize(n + normalize(vN) * 1.1);
+  // Gullies run down the slope and ledges break them up. They tilt the light too, or the big facets would look like folded paper.
+  float w = smoothstep(.3, .7, abs(n.x) / (abs(n.x) + abs(n.z) + .001)), streak = lumps(vP * vec3(.17, .06, .17) + 200. + vK.y * 40.), fine = rocks(vec2(.12, .045), w), slope = n.y;
+  float h = (1. - abs(streak * 2. - 1.)) * 4.2 + (1. - abs(fine * 2. - 1.)) * 1.5; vec3 r1 = cross(sy, n), r2 = cross(n, sx); float det = dot(sx, r1);
+  n = normalize(abs(det) * n - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2) * .8);
+  float lit = clamp(dot(n, normalize(side * -.75 + vec3(0., .55, 0.) - normalize(vec3(vP.x, 0., vP.z)) * .3)) * 1.25 + .12, 0., 1.);
+  float snow = smoothstep(-.035, .05, vK.x - .56 + (streak - .5) * .4 + (fine - .5) * .42 + (slope - .4) * .2), far_ = vK.z;
   vec3 pale = uMist * 2.1 + uCloud * .3, rock = mix(uLow * .24 + uTop * .55, uHaze + uMist * .32, lit) * (.72 + .5 * fine), ice = mix(uLow * .3 + uMist * .62 + uTop * .6, pale, lit);
   vec3 c = mix(rock, ice, snow), air = mix(uLow, uHaze, .35);
   c = mix(c, air, clamp(.18 + .34 * far_ + .8 * exp(-max(vP.y, 0.) * .13), 0., 1.));
@@ -83,10 +94,10 @@ void main() {
   vec3 v = normalize(vP - cameraPosition); float flat_ = 1. - smoothstep(.06, .34, -v.y); vec2 deep = v.xz / max(.3, -v.y);
   // Two layers of mist, the upper one nearer to you, so that it slides over the lower one as you move. Where the upper one thins out, the lower one lies in its shade.
   float a = texture2D(tGrain, (p - deep * 1.6) * .0236 + uTime * vec2(.0036, .0013)).r, b = texture2D(tGrain, p * .043 - uTime * vec2(.0018, .0041) + .3).r, slow = texture2D(tGrain, p * .0085 + uTime * .0009).a, fine = texture2D(tGrain, (p - deep * 1.2) * .11 + uTime * vec2(.007, -.002)).r;
-  float upper = smoothstep(.4, .78, a * .6 + slow * .28 + fine * .22), lower = smoothstep(.34, .7, b * .7 + fine * .3), deepen = smoothstep(-2., 16., out_);
+  float upper = smoothstep(.34, .7, a * .6 + slow * .2 + fine * .22), lower = smoothstep(.22, .62, b * .7 + fine * .3), deepen = smoothstep(-9., 12., out_);
   vec3 grass = (uHaze * .34 + uTop * .5) * vec3(.62, 1.05, .8) * (.7 + .6 * texture2D(tGrain, p * .19).r);
-  vec3 c = mix(grass, mix(uHaze, uMist, .16 + .2 * b), clamp(lower * (.45 + .5 * deepen) * (.6 + .4 * uThick) + .5 * flat_, 0., 1.));
-  c = mix(c, mix(uHaze, uMist, .4 + .75 * a * upper), clamp(upper * (.3 + .62 * deepen) * (.6 + .4 * uThick) + .35 * flat_, 0., .94)); c = mix(c, mix(uLow, uHaze, .35), smoothstep(52., 120., length(p)));
+  vec3 c = mix(grass, mix(uHaze, uMist, .2 + .3 * b), clamp(lower * (.5 + .45 * deepen) * (.6 + .4 * uThick) + .5 * flat_, 0., 1.));
+  c = mix(c, mix(uHaze, uMist, .3 + 1.1 * a * upper), clamp(upper * (.35 + .6 * deepen) * (.6 + .4 * uThick) + .35 * flat_, 0., .94)); c = mix(c, mix(uLow, uHaze, .35), smoothstep(52., 120., length(p)));
   gl_FragColor = vec4(c, 1.);
   ${DONE}
 }`;
@@ -111,7 +122,7 @@ function range() {
     }
   });
   // `color` holds how far up the mountain a corner is, a number of its own, and how far off it stands. None of it goes over a half: view.js takes anything redder for the snow caps of an older range.
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new T.Float32BufferAttribute(kind, 3)); g.setIndex(idx); return g;
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new T.Float32BufferAttribute(kind, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 
 export class Backdrop {
@@ -134,7 +145,7 @@ export class Backdrop {
     const mm = new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, fog: false, vertexShader: 'varying vec2 vQ; void main() { vQ = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: MOONLIT, uniforms: { tGrain, uTime, uFade: this.moonFade = { value: 1 }, uColor: { value: null } } });
     mm.color = mm.uniforms.uColor.value = new T.Color(0.5, 0.43, 0.3); const moon = new T.Mesh(new T.PlaneGeometry(2, 2), mm); moon.position.copy(MOON); moon.scale.setScalar(MOON_R); this.moonDisc = add('moon', moon, -3); moon.updateMatrixWorld();
     boxed(moon, [new T.Box3().setFromObject(moon)]);
-    this.far = add('mountains', new T.Mesh(range(), paint(ROCKS, { side: T.DoubleSide, vertexShader: 'attribute vec3 color; varying vec3 vP, vK; void main() { vP = position; vK = color * vec3(2., 1., 2.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }' })), -1); this.far.intersectsFrustum = skyward;
+    this.far = add('mountains', new T.Mesh(range(), paint(ROCKS, { side: T.DoubleSide, vertexShader: 'attribute vec3 color; varying vec3 vP, vK, vN; void main() { vP = position; vN = normal; vK = color * vec3(2., 1., 2.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }' })), -1); this.far.intersectsFrustum = skyward;
     // One big flat picture under the town, a hand above the bare land in town.js. It is drawn wherever the walls end, so no view ever looks into nothing.
     boxed(this.field = add('meadow', new T.Mesh(new T.PlaneGeometry(300, 300).rotateX(-PI / 2).translate(0, -0.03, 0), paint(FIELD)), 1), [block(-150, 150, -1, 0, -150, -18.8), block(-150, 150, -1, 0, 22, 150), block(-150, -17.9, -1, 0, -19, 22.2), block(17.9, 150, -1, 0, -19, 22.2)]);
   }

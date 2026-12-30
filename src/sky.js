@@ -53,8 +53,8 @@ export { times };
 //   stage           how much brighter the fight is than the key asks for. The town around it is darker by half as much
 export const NIGHT = {
   dusk: { shadeK: [1.5, 1.45, 1.9], moonK: [1.5, 1.3, 1.42], shine: [1.6, 1.1, 1], mirror: [0.5, 0.3, 0.42], stage: 0 },
-  deep: { shadeK: [1.15, 1.75, 2.7], moonK: [0.7, 0.92, 1.18], shine: [1.5, 1.95, 2.7], mirror: [0.36, 0.42, 0.66], stage: 0.3 },
-  midnight: { shadeK: [1.9, 2.7, 2.1], moonK: [2.5, 2.65, 1.45], shine: [1.1, 1.9, 2.9], mirror: [0.22, 0.36, 0.62], stage: 0.75 },
+  deep: { shadeK: [1.5, 2.05, 2.85], moonK: [0.7, 0.92, 1.18], shine: [1.5, 1.95, 2.7], mirror: [0.36, 0.42, 0.66], stage: 0.4 },
+  midnight: { shadeK: [2.3, 3.1, 2.3], moonK: [2.5, 2.65, 1.45], shine: [1.1, 1.9, 2.9], mirror: [0.22, 0.36, 0.62], stage: 0.62 },
   dawn: { shadeK: [1, 1, 1.1], moonK: [1.12, 1, 0.94], shine: [2.1, 1.5, 1.1], mirror: [0.75, 0.6, 0.68], stage: 0 },
 };
 
@@ -63,10 +63,10 @@ export const NIGHT = {
 //   top, low, glow    the sky overhead, along the horizon, and round the moon                                cloud    the lit side of the clouds
 export const AIR = {
   dusk: { haze: [0.19, 0.085, 0.26], mist: [0.5, 0.27, 0.55], thick: 0.7, top: [0.036, 0.024, 0.15], low: [0.5, 0.13, 0.27], glow: [1.05, 0.44, 0.2], cloud: [0.85, 0.3, 0.32] },
-  deep: { haze: [0.034, 0.066, 0.165], mist: [0.2, 0.285, 0.5], thick: 0.9, top: [0.004, 0.008, 0.04], low: [0.024, 0.06, 0.18], glow: [0.16, 0.25, 0.5], cloud: [0.1, 0.15, 0.3] },
-  midnight: { haze: [0.014, 0.05, 0.11], mist: [0.105, 0.225, 0.37], thick: 1, top: [0.002, 0.006, 0.026], low: [0.012, 0.046, 0.12], glow: [0.1, 0.22, 0.42], cloud: [0.055, 0.12, 0.22] },
+  deep: { haze: [0.034, 0.066, 0.165], mist: [0.24, 0.34, 0.58], thick: 0.95, top: [0.004, 0.008, 0.04], low: [0.024, 0.06, 0.18], glow: [0.16, 0.25, 0.5], cloud: [0.1, 0.15, 0.3] },
+  midnight: { haze: [0.014, 0.05, 0.11], mist: [0.13, 0.275, 0.44], thick: 1, top: [0.002, 0.006, 0.026], low: [0.012, 0.046, 0.12], glow: [0.1, 0.22, 0.42], cloud: [0.055, 0.12, 0.22] },
   dawn: { haze: [0.5, 0.33, 0.42], mist: [1.02, 0.7, 0.6], thick: 0.85, top: [0.15, 0.2, 0.5], low: [1.05, 0.5, 0.34], glow: [1.5, 0.82, 0.36], cloud: [1.25, 0.62, 0.46] },
 };
 
 // How bright each hour is before the tone curve. The colours of the finished picture are in assets/lut/, made by tools/make-lut.mjs.
-export const EXPOSURE = { dusk: 1.2, deep: 1, midnight: 1.06, dawn: 1.05 };
+export const EXPOSURE = { dusk: 1.16, deep: 0.9, midnight: 1.02, dawn: 1.02 };

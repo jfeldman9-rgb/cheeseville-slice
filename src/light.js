@@ -102,7 +102,7 @@ float airLamp = 0., airCloud = .5;            // how strongly lanterns light the
 vec4 lantern(vec3 p, vec3 n, out float sky) {
   vec4 g = texture2D(tGlow, (p.xz + n.xz * .5 - uBox.xy) * uBox.zw); vec2 d = g.rg * 2. - 1.0039; float k = g.b * ${MOST.toFixed(2)}, l = length(d); sky = g.a;
   float off = ${REACH.toFixed(2)} * sqrt(max(0., 1. - sqrt(min(k * .8, 1.)))) * min(1., 1.25 * l / max(k, .04));
-  return vec4(normalize(vec3(d / max(l, .02) * off, max(-1.2, ${LAMP_Y.toFixed(2)} - p.y)).xzy), airLamp = pow(k, 2.) * uLampK * (1. - smoothstep(3.2, 6.5, p.y)));
+  return vec4(normalize(vec3(d / max(l, .02) * off, max(-1.2, ${LAMP_Y.toFixed(2)} - p.y)).xzy), airLamp = pow(k, 1.85) * uLampK * (1. - smoothstep(3.2, 6.5, p.y)));
 }
 // How open a spot is to the sky, baked from above at load. r: at street level, g: on top of whatever stands there.
 float opening(vec3 p, vec3 n) {
@@ -125,7 +125,7 @@ vec3 airOver(vec3 c, vec3 p) {
   #ifdef USE_FOG
     float far_ = clamp((vFogDepth - fogNear) / (fogFar - fogNear), 0., 1.), low = exp(-max(p.y, 0.) * .5), near_ = max(airPool(p.xz) * step(.001, uStage.z), step(500., fogNear));
     float bank = 1. - .6 * airCloud, veil = uThick * low * (1. - near_) * (.08 + .26 * bank), k = 1. - (1. - far_ * far_ * (3. - 2. * far_) * mix(.5, .92, low)) * (1. - veil);
-    vec3 air = mix(uHaze, uMist, .35 + .4 * low * bank); air += uLamp * vec3(1., .72, .46) * min(airLamp, 1.2) * .5 * low;
+    float glow_ = min(airLamp, 1.) * low; vec3 air = mix(uHaze, uMist, .35 + .4 * low * bank) * (1. - .7 * glow_) + uLamp * vec3(1., .74, .5) * .62 * glow_;
     return mix(c, air, k);
   #else
     return c;
@@ -134,7 +134,7 @@ vec3 airOver(vec3 c, vec3 p) {
 
 // Plain light stays under the 1.2 where post.js starts to glow. Only flames, windows, glints and effects glow: a street or a cat that does lays a haze over everyone near it.
 vec3 below(vec3 c) { return c / (1. + .8 * max(0., max(c.r, max(c.g, c.b)) - .75)); }
-const float LAMP = 5.4;
+const float LAMP = 6.4;
 // Light on anything that stands still. alb: its paint, as seen in full moonlight in Deep Night. sm: smoothness. me: metal. ao: how open it is.
 // key: how much moon gets there. wet: 1 lets lanterns draw long streaks.
 vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, float wet) {
@@ -142,12 +142,16 @@ vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, 
   float nv = max(dot(n, v), .02), rough = max(.12, 1. - sm), warm = smoothstep(.12, .5, alb.r - alb.b);         // cheese stays warm when the stones go blue
   sky = mix(sky, 1., k * .6); airCloud = cloud(p.xz); key *= mix(.42 + .58 * airCloud, 1., max(k, .7 * airPool(p.xz) * step(.001, uStage.z))) * sky; ao *= sky;      // clouds cross the moon, but hardly over the fight
   vec3 cheese = mix(uCheese, uCheese2, k), dim = mix(mix(uShade, uShade2, k), cheese * .26, warm), moon = mix(mix(uMoon, uMoon2, k), cheese * .8, warm);
+  // Brown wood under a blue moon would go black. The eye knows it is wood, so it stays a little browner and lighter than it really would.
+  float wood = smoothstep(.02, .1, alb.r - alb.b) * (1. - warm) * (1. - me) * (1. - k) * .75; dim = mix(dim, lum(dim) * vec3(1.9, 1.2, .8), wood); moon = mix(moon, lum(moon) * vec3(1.65, 1.1, .75), wood);
   float nl = clamp((dot(n, l) + .25) / 1.1, 0., 1.), lit = lamp.w / (1. + .3 * lamp.w) * (1. - .8 * k), nk = max(dot(n, lamp.xyz) * .9 + .1, 0.);
   // A flame's light reddens as it fades, so the rim of a pool turns amber and rose where it meets the moonlight, not grey.
   // Close to the flame the eye is used to its colour, so the moon counts for less there.
   // That keeps gold gold: added to full moonlight it would only turn the street beige.
   float core = smoothstep(.02, .62, lit); vec3 lampc = mix(uLamp, vec3(1., .66, .42), .2) * mix(vec3(1.22, .62, .42), vec3(1.04, 1.02, .8), core), body = alb * (1. - me * .9);
-  vec3 c = body * (dim * (.62 + .5 * n.y) * ao + moon * nl * key) * (1. - .68 * core) * stage(p.xz);
+  // Walls get light thrown up from the moonlit paving, most of it low down: a house front in the shade is deep blue, never black.
+  float up_ = (1. - abs(n.y)) * (.55 + .45 * exp(-max(p.y, 0.) * .45)) * sky;
+  vec3 c = body * (dim * ((.74 + .38 * n.y) * ao + .55 * up_) + moon * (nl * key + .07 * up_)) * (1. - .68 * core) * stage(p.xz);
   // Light things under a lantern would burn out, so the brighter the paint, the less it takes. The strength has a soft ceiling too, for a flash on top of a lantern.
   c += body * lampc * lit * nk * LAMP / (1. + 2.4 * lum(alb)) * (.35 + .65 * ao);
   // Light that has bounced off the lit street comes back on everything near it.
