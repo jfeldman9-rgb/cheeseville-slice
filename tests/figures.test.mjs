@@ -95,6 +95,20 @@ test('the entire perimeter of the embroidered panel bends with the surrounding v
   }
 });
 
+test('the three holes in the cheddar sword go through both flats', () => {
+  const { armR } = createCharacter('indy'), mesh = new T.Mesh(armR);
+  for (const side of [1, -1]) {
+    const across = (y, z) => new T.Raycaster(new T.Vector3(side, y - 0.238, z), new T.Vector3(-side, 0, 0)).intersectObject(mesh);
+    for (const [y, z] of [[0.018, 0.348], [-0.018, 0.533], [0.047, 0.718]]) {
+      assert.equal(across(y, z).length, 0);
+      for (const dz of [-0.05, 0.05]) {
+        const hit = across(y, z + dz)[0];
+        assert.ok(hit && hit.face.normal.x * side > 0.9);
+      }
+    }
+  }
+});
+
 test('expressions follow the pose and the game clock, preserving tint and hit flashes', async () => {
   const { Troupe, poseOf } = await import('../src/actors.js'), { LIGHT } = await import('../src/light.js');
   const bella = new Troupe(new T.Scene(), 'bella'), was = LIGHT.uTime.value;

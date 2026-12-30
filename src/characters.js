@@ -299,7 +299,11 @@ function plaster(b) {
 const TORSO = [[0.001, 0.09], [0.15, 0.105], [0.235, 0.19], [0.262, 0.31], [0.235, 0.43], [0.18, 0.53], [0.13, 0.61]];
 function torso(b, { fur, belly, wide = 1, crowd }) {
   const F = lin(fur), B = lin(belly), D = mix3(F, lin(BLACK), 0.35); solid(b, inLathe(TORSO.slice(1).map(([r, y]) => [r * wide, y]), { deep: 0.9 }));
-  b.join(turned(crowd ? 10 : 14, TORSO.map(([r, y]) => [r * wide, y]), (p, n) => { const k = soft(0.25, 0.75, n[2]) * soft(0.52, 0.4, p[1]) * soft(0.1, 0.2, p[1]); return [mix3(mix3(D, F, soft(0.08, 0.3, p[1])), B, k), mix(0.4, 1, soft(0.05, 0.3, p[1])) * mix(1, 0.45, soft(0.42, 0.6, p[1]))]; }, { deep: 0.9 }));
+  b.join(turned(crowd ? 10 : 14, TORSO.map(([r, y]) => [r * wide, y]), (p, n) => {
+    const chest = soft(0.42, 0.95, n[2]) * soft(0.11, 0.39, p[1]);
+    const c = mix3(mix3(D, F, soft(0.08, 0.31, p[1])), B, chest);
+    return [c, mix(0.38, 1, soft(0.06, 0.34, p[1])) * mix(1, 0.56, soft(0.43, 0.6, p[1])), 'fur', chest * 0.16];
+  }, { deep: 0.9 }));
 }
 // A short tunic with a flared skirt, a belt and whatever is sewn on its front.
 function tunic(b, { color, trim = GOLD, belt = 0x2a1f3d, stripe = null, wide = 1, crowd, sign = null }) {
@@ -455,12 +459,36 @@ function cape(b, { color, lining, hem = GOLD, long = 0.55, neck = 0.17, wide = 0
   joints[0] = [0, 0, 0];
   done({ kind: 'cape', own: true, at: joints }, (x, y) => -y / long > 0.76 ? 2 : -y / long > 0.42 ? 1 : 0);
 }
-// A rolled collar and a round clasp with a star.
-function collar(b, { color, wide = 1, y = 0.6, clasp = true, crowd, trim = GOLD, made = 'cloth', hidden = false }) {          // hidden: under a mane, where only its gold edge shows
-  b.fine = true; const n = crowd ? 9 : 14; if (!hidden) b.join(turned(n, [[0.172, y + 0.02], [0.192, y - 0.004], [0.172, y - 0.03]].map(([r, h]) => [r * wide, h]), plain(color, 0.85), { made, deep: 0.94 }));
-  if (!crowd) b.join(turned(n, [[0.19, y - 0.008], [0.199, y - 0.018], [0.182, y - 0.032]].map(([r, h]) => [r * wide, h]), plain(trim), { made: 'gold', deep: 0.94 }));
-  if (clasp) { const z = 0.186 * wide; b.join(egg(12, 4, [0, y - 0.045, z + 0.012], [0.062, 0.062, 0.022], plain(trim), { made: 'gold' })); b.join(skin(8, 1, (u, v) => { const k = round(u * 8) % 2 ? 0.013 : 0.045; return [sin(u * TAU) * k * v, y - 0.045 + cos(u * TAU) * k * v, z + 0.037 - v * 0.004]; }, plain(0xfff6d8), { made: 'glint', flip: true })); } b.fine = false;
+// Turn the ends of the cloak over the shoulders. The clasp sits below the
+// chin, on the high point of the roll. Shadow gathers in the fold above it.
+function collar(b, { color, stone, crowd = false }) {
+  const K = lin(color), shade = mix3(K, lin(0x190920), 0.67);
+  b.fine = true;
+  b.join(skin(crowd ? 8 : 10, [0, 0.46, 0.84, 1], (u, v) => {
+    const a = (u * 2 - 1) * 1.96, front = max(0, cos(a)), wave = sin(v * PI);
+    const x = (0.19 + 0.054 * v + 0.013 * wave) * sin(a);
+    const z = (0.206 + 0.032 * v + 0.025 * wave) * cos(a);
+    return [x, 0.595 - 0.065 * front ** 2 - (0.038 + 0.04 * front) * v, z];
+  }, (p, n, u, v) => [v === 1 ? lin(GOLD) : v === 0 ? shade : K,
+    0.69 + 0.31 * v, 'cloth', v === 1 ? 0.23 : 0.07], { closed: false, flip: false }));
+  jewel(b, [0, 0.497, 0.249], 0, crowd ? 0.056 : 0.068, stone, { sides: crowd ? 6 : 8, tall: 1 });
+  b.fine = false;
 }
+
+// Three overlapping locks make a lighter bib just below the brooch.
+function bib(b, fur, tip) {
+  const F = lin(fur), T = lin(tip);
+  b.fine = true;
+  for (const i of [-1, 0, 1]) b.join(skin(3, [0, 0.56, 1], (u, v) => {
+    const x = i * (0.048 + v * 0.044) + (u - 0.5) * 0.124 * (1 - v ** 2);
+    const y = 0.51 - (0.169 - abs(i) * 0.055) * v;
+    const z = 0.179 + 0.094 * v + (0.04 + 0.019 * sin(u * PI)) * sin(v * PI) - 1.9 * x * x;
+    return [x, y, z];
+  }, (p, n, u, v) => [mix3(F, T, v * (0.63 + 0.37 * sin(u * PI))), 0.68 + 0.32 * v, 'fur', 0.21 * v, u],
+  { closed: false, flip: false }));
+  b.fine = false;
+}
+
 // The brush, including its tip, is one continuous skin on three links.
 // Broad curls follow the spine on both sides. Each turns out at the end.
 function tail(b, { path, wide, fur, tip, steps = 7, rows = 8, bands = null, curls = 0, shine = 0, brush = false }) {
@@ -662,8 +690,9 @@ function skull(b, { fur, top, under, crowd, mask = null, chops = null }) {
 // ---------- the cast ----------
 function bella() {
   const p = parts(), FUR = 0x2f293d, TOP = 0x463d5d, UNDER = 0x16121f, TIP = 0x685c8b, GREY = 0x4b435f, RED = 0xe0173f, h = p.head, f = { root: 0x251f33, tip: TIP, crest: 0.6 };
-  torso(p.body, { fur: FUR, belly: GREY }); collar(p.body, { color: RED, hidden: true });
-  p.body.join(lock([0, 0.5, 0.2], [0, -1, 0.3], [0, 0.2, 1], 0.1, 0.12, { root: GREY, tip: TIP, steps: 2 }));
+  torso(p.body, { fur: FUR, belly: 0x726486 });
+  collar(p.body, { color: RED, stone: 0xf61742 });
+  bib(p.body, GREY, 0x9986b2);
   skull(h, { fur: FUR, top: TOP, under: UNDER });
   nape(h, [
     { count: 9, arc: 82, from: 0.385, to: -0.067, reach: 0.413, roll: 0.026 },
@@ -681,12 +710,52 @@ function bella() {
     [-0.439, 0.265, -0.153], [-0.287, 0.422, -0.097]], wide: 0.116, fur: FUR, tip: 0x8c80ba, curls: 7, steps: 8, rows: 10, shine: 0.64 });
   cape(p.cape, { color: RED, lining: 0x5a0a1e, wide: 0.49, long: 0.53, deep: 0.039, velvet: 1, stitch: { v: 0.8, rise: 0.024 }, sign: { k: 0.124, side: 10 } }); return p;
 }
+// Extra Sharp. The cutting edge and the two flats share a tapered outline.
+// Cut right through the cheddar so the street shows through on either face.
+function sword(b) {
+  const done = loosen(b), X = -0.012, H = -0.238;
+  const flats = [[-0.048, 0.188], [0.048, 0.188], [0.072, 0.281], [0.096, 0.815], [0.048, 0.977], [-0.05, 0.813], [-0.07, 0.281]];
+  const edge = [[-0.085, 0.173], [0.085, 0.173], [0.099, 0.272], [0.133, 0.824], [0.048, 1.047], [-0.087, 0.826], [-0.099, 0.272]];
+  const holes = [[0.018, 0.348, 0.036], [-0.018, 0.533, 0.027], [0.047, 0.718, 0.032]];
+  const n = 8, sides = flats.length, depth = 0.023;
+  const three = (x, y, z) => [X + x, H + y, z];
+  const curves = holes.map(([y, z, r]) => Array.from({ length: n }, (_, i) =>
+    new T.Vector2(y + r * cos(TAU * i / n), z + r * sin(TAU * i / n))));
+  const outline = flats.map(p => new T.Vector2(...p));
+  const tris = T.ShapeUtils.triangulateShape(outline, curves), points = outline.concat(...curves);
+  for (const side of [-1, 1]) {
+    const a = lin(0xec730c), h = lin(0xffdf5f);
+    const pos = points.map(p => three(side * depth, p.x, p.y));
+    const col = points.map((p, i) => mix3(a, h, soft(-0.086, 0.075, p.x) * (i < sides ? 1 : 0.55)));
+    const ix = tris.flatMap(([i, j, k]) => side > 0 ? [i, j, k] : [i, k, j]);
+    b.join(shape(pos, points.map(() => [side, 0, 0]), col, points.map(() => lookOf('cheese', 1)), ix));
+    b.join(skin(sides, 1, (u, v) => three(v ? 0 : side * depth, ...(v ? edge : flats)[round(u * sides)]),
+      (p, m, u, v) => [lin(v ? 0xfff3c2 : 0xffc02b), 1, 'gold', v ? 0.32 : 0.1], { flip: side < 0 }));
+  }
+  for (const circle of curves) b.join(skin(n, 1, (u, v) => {
+    const p = circle[round(u * n)];
+    return three((2 * v - 1) * depth, p.x, p.y);
+  }, (p, m) => [mix3(lin(0x953e09), lin(0xffcb36), soft(-0.52, 0.77, m[1])), 0.68, 'hide'], { flip: false }));
+  // Crescent guard, grip and ruby counterweight.
+  b.join(tube(7, [0, 0.07, 0.29, 0.5, 0.71, 0.93, 1],
+    t => three(0, (t - 0.5) * 0.375, 0.16 + 0.057 * (2 * t - 1) ** 2),
+    t => t === 0 || t === 1 ? 0 : 0.024 + 0.03 * sin(PI * t) ** 4,
+    (p, m) => [mix3(lin(0xbc5e09), lin(0xffdf63), soft(-0.6, 0.38, m[2])), 1, 'gold']));
+  b.fine = true;
+  b.join(tube(6, 1, t => three(0, 0, -0.07 + t * 0.23), () => 0.029, plain(0x924821), { made: 'hide' }));
+  b.join(egg(6, 3, three(0, 0, -0.079), [0.044, 0.044, 0.041], plain(0xf0123a), { made: 'gem' }));
+  b.fine = false;
+  done({ kind: 'held', side: -1, at: [three(0, 0, 0.05), three(0, 0, 1.05)] }, () => 0);
+}
+
 function indy() {
   const p = parts(), FUR = 0x2a2537, TOP = 0x413a58, TIP = 0x7a7099, GREY = 0x453e57, TEAL = 0x0fa3a6, h = p.head;
-  torso(p.body, { fur: FUR, belly: 0x504a63, wide: 0.94 }); collar(p.body, { color: TEAL, wide: 1.08 }); skull(h, { fur: FUR, top: TOP, under: 0x16121f });
+  torso(p.body, { fur: FUR, belly: 0x73678a, wide: 0.94 });
+  collar(p.body, { color: TEAL, stone: 0x13e5c4 });
+  bib(p.body, GREY, 0x9a8fb5);
+  skull(h, { fur: FUR, top: TOP, under: 0x16121f });
   // A thin gold belt with her badge on it, and a tuft on her chest.
   p.body.fine = true; p.body.join(turned(16, [[0.252, 0.262], [0.262, 0.25], [0.263, 0.226], [0.25, 0.214]], plain(0x5b2f1c), { made: 'hide', deep: 0.9 })); p.body.join(egg(10, 3, [0, 0.238, 0.238], [0.042, 0.042, 0.016], plain(GOLD), { made: 'gold' })); p.body.fine = false;
-  for (const i of [-1, 0, 1]) p.body.join(lock([i * 0.05, 0.5 - abs(i) * 0.01, 0.17], [i * 0.45, -1, 0.35], [0, 0.2, 1], 0.12 - abs(i) * 0.02, 0.085, { root: GREY, tip: TIP, steps: 2 }));
   fluff(h, [[0.309, 0.448, 0.267, 0.11, 0.1], [0.221, 0.499, 0.157, 0.122, 0.085],
     [0.121, 0.43, 0.056, 0.106, 0.052]], { root: FUR, tip: TIP, shine: 0.46, steps: 5 });
   nape(h, [
@@ -703,18 +772,12 @@ function indy() {
     [0.446, 0.213, -0.165], [0.399, 0.387, -0.133], [0.259, 0.544, -0.108]],
     wide: 0.079, fur: FUR, tip: 0x9681b8, brush: true, shine: 0.72, rows: 12, steps: 6 });
   cape(p.cape, { color: TEAL, lining: 0x06343d, wide: 0.46, long: 0.53, deep: 0.036, velvet: 0.8, stitch: { v: 0.81, rise: 0.022 }, sign: { k: 0.119, side: -6 } });
-  // Extra Sharp, the cheddar sword: a broad tapering blade with a bevel down the middle and holes in it, a gold guard and a ruby in the pommel. It turns in her paw.
-  const a = p.armR, done = loosen(a), Y = lin(0xff9f1a), Z = lin(0xffe27a), X = -0.012, H = -0.238;
-  a.join(skin(4, [0, 0.12, 0.76, 1], (u, v) => { const k = u * TAU, w = v < 0.05 ? 0.07 : v < 0.2 ? 0.088 : v < 0.8 ? 0.104 : 0.002; return [X + cos(k) * 0.026 * (v < 0.9 ? 1 : 0.1), H + sin(k) * w + 0.05 * v * v, 0.17 + v * 0.86]; }, (q, n) => [mix3(Y, Z, soft(-0.15, 0.75, n[1])), 1], { made: 'cheese' }));
-  // Its upper edge is honed, and a gleam lies along each flat of it: both catch the moon from hilt to tip. rim: how far out on the blade, from the ridge to the edge.
-  a.fine = true; for (const e of [-1, 1]) for (const [inner, outer, off, from, to] of [[0.74, 1.03, 0.0018, 0.1, 0.985], [0.34, 0.5, 0.0022, 0.16, 0.8]]) a.join(skin(1, [from, 0.45, Math.min(to, 0.78), to].filter((v, k, l) => !k || v > l[k - 1]), (u, v) => { const w = v < 0.8 ? 0.088 + 0.016 * clamp((v - 0.12) / 0.64) : mix(0.104, 0.004, (v - 0.76) / 0.24), rim = u ? inner : outer; return [X + e * (0.026 * max(0, 1 - rim) * (v < 0.9 ? 1 : 0.3) + off), H + w * rim + 0.05 * v * v, 0.17 + v * 0.86]; }, plain(0xfff3cf), { made: 'glint', closed: false, flip: e < 0 })); a.fine = false;
-  a.join(turnedTo(egg(8, 4, [0, 0, 0], [0.04, 0.17, 0.034], (q, n) => [mix3(lin(0xcc720c), lin(0xffd24e), soft(-0.5, 0.6, n[1] + n[2])), 1], { made: 'gold' }), 0, 0, 0, X, H, 0.155));
-  a.fine = true; a.join(tube(6, 2, t => [X, H, -0.05 + t * 0.19], () => 0.026, plain(0x7a4a22), { made: 'hide' })); a.join(egg(7, 4, [X, H, -0.07], [0.042, 0.042, 0.036], plain(0xe3173d), { made: 'gem' })); for (const [y, z, r] of [[0.02, 0.36, 0.03], [-0.03, 0.55, 0.024], [0.03, 0.72, 0.019]]) for (const e of [-1, 1]) a.join(skin(7, 1, (u, v) => [X + e * (0.0275 - 0.16 * abs(y)), H + y + 0.05 * ((z - 0.17) / 0.86) ** 2 + cos(u * TAU) * r * v, z + sin(u * TAU) * r * v], plain(0xb85d00), { flip: e > 0 })); a.fine = false;
-  done({ kind: 'held', side: -1, at: [[X, H, 0.05], [X, H, 1.05]] }, () => 0); return p;
+  sword(p.armR);
+  return p;
 }
 function pom() {
   const p = parts(), FUR = 0xf08a28, TOP = 0xffb14a, CREAM = 0xffeec4, TEAL = 0x1787ad, h = p.head;
-  tunic(p.body, { color: TEAL, stripe: 0x7fe6ea, belt: 0x2b2356, crowd: true }); collar(p.body, { color: 0x156480, crowd: true, wide: 1.05 }); skull(h, { fur: FUR, top: TOP, under: 0xa04a16, mask: 0x9c4f20, chops: CREAM, crowd: true });
+  tunic(p.body, { color: TEAL, stripe: 0x7fe6ea, belt: 0x2b2356, crowd: true }); collar(p.body, { color: 0x156480, stone: 0x50e5ff, crowd: true }); skull(h, { fur: FUR, top: TOP, under: 0xa04a16, mask: 0x9c4f20, chops: CREAM, crowd: true });
   nape(h, [
     { count: 9, arc: 90, from: 0.285, to: -0.123, reach: 0.418, roll: 0.064, cuts: 3 },
     { count: 7, arc: 73, from: 0.459, to: 0.046, reach: 0.496, roll: 0.062, fine: true, cuts: 3 },
