@@ -64,27 +64,27 @@ class Recoil {
 
 // The town again for the low camera, cut into small squares. It looks far up the street, where a stretch from the first thing in sight to the last would be most
 // of the town, though a good part of that is off to the sides or behind a house. So only the squares in sight are drawn, the nearest first, from one list of
-// corners. The list is written anew when another square comes into sight, with a little to spare, so while she runs that is a few times a second.
+// corners. The list is written anew when another square comes into sight, with a little to spare, or when a good part of it has left. While she runs that is a few times a second.
 const SQUARE = 2.5, SPARE = 0.5, EYE = new T.Frustum(), LENS_OF = new T.Matrix4(), WIDER = new T.Box3();
 class Squares {
-  // fixed: from batch.js. houses: those of its pieces that can turn see-through. They are drawn on their own while they are.
-  constructor(scene, fixed, houses = []) {
-    const { full, mesh, ranges } = fixed, p = mesh.geometry.attributes.position.array, Index = full.constructor, g = new T.BufferGeometry(), all = new Map(), at = new T.Vector3(), house = new Array(full.length / 3); this.old = fixed.parts;
+  // fixed: from batch.js. houses: those of its pieces that can turn see-through. They are drawn on their own while they are. size: metres to a side.
+  constructor(scene, fixed, houses = [], size = SQUARE) {
+    const { full, mesh, ranges } = fixed, p = mesh.geometry.attributes.position.array, Index = full.constructor, g = new T.BufferGeometry(), all = new Map(), at = new T.Vector3(), house = new Array(full.length / 3); this.old = fixed.parts; this.n = 0;
     for (const f of houses) { const { start, count } = ranges[f.piece]; house.fill(f, start / 3, (start + count) / 3); }
     for (let q = 0; q < full.length; q += 3) {
-      const x = floor((p[full[q] * 3] + p[full[q + 1] * 3] + p[full[q + 2] * 3]) / 3 / SQUARE), z = floor((p[full[q] * 3 + 2] + p[full[q + 1] * 3 + 2] + p[full[q + 2] * 3 + 2]) / 3 / SQUARE), of = house[q / 3], X = [0, 1, 2].map(i => p[full[q + i] * 3]), Z = [0, 1, 2].map(i => p[full[q + i] * 3 + 2]), long = max(...X) - min(...X) > SQUARE || max(...Z) - min(...Z) > SQUARE, key = `${x},${z},${of ? of.piece : ''},${long}`;          // one long wall would put its whole square in sight
+      const x = floor((p[full[q] * 3] + p[full[q + 1] * 3] + p[full[q + 2] * 3]) / 3 / size), z = floor((p[full[q] * 3 + 2] + p[full[q + 1] * 3 + 2] + p[full[q + 2] * 3 + 2]) / 3 / size), of = house[q / 3], X = [0, 1, 2].map(i => p[full[q + i] * 3]), Z = [0, 1, 2].map(i => p[full[q + i] * 3 + 2]), long = max(...X) - min(...X) > size || max(...Z) - min(...Z) > size, key = `${x},${z},${of ? of.piece : ''},${long}`;          // one long wall would put its whole square in sight
       let c = all.get(key); if (!c) all.set(key, c = { l: [], box: new T.Box3(), of, z, on: false }); for (let i = 0; i < 3; i++) { const n = full[q + i]; c.l.push(n); c.box.expandByPoint(at.fromArray(p, n * 3)); }
     }
     this.list = [...all.values()].sort((a, b) => b.z - a.z); for (const c of this.list) { c.l = Index.from(c.l); c.box.expandByScalar(0.1); c.box.getSize(at); c.big = max(at.x, at.z) > SQUARE * 2; }
     for (const k in mesh.geometry.attributes) g.setAttribute(k, mesh.geometry.attributes[k]); g.setIndex(this.index = new T.BufferAttribute(new Index(full.length), 1).setUsage(T.DynamicDrawUsage)); g.setDrawRange(0, 0);
-    const m = this.mesh = new T.Mesh(g, mesh.material); m.name = `${mesh.name}, square by square`; m.matrixAutoUpdate = m.frustumCulled = false; m.receiveShadow = true; m.layers.mask = 0; scene.add(m);
+    const m = this.mesh = new T.Mesh(g, mesh.material); m.name = `${mesh.name}, square by square`; m.matrixAutoUpdate = m.frustumCulled = false; m.receiveShadow = mesh.receiveShadow; m.renderOrder = mesh.renderOrder; m.layers.mask = 0; scene.add(m);
   }
   // EYE is ready. hidden: whether a box is behind a house.
   draw(on, hidden) {
     this.mesh.layers.mask = on ? 1 : 0; if (!on) return; for (const m of this.old) m.layers.mask = 0;
-    let fresh = false; for (const c of this.list) { const see = c.of?.ghost.visible ? false : EYE.intersectsBox(c.box) && (c.big || !hidden(c.box)); if (see && !c.on || c.on && c.of?.ghost.visible) { fresh = true; break; } } if (!fresh) return;
+    let fresh = false, seen = 0; for (const c of this.list) { const away = c.of?.ghost.visible, see = !away && EYE.intersectsBox(c.box) && (c.big || !hidden(c.box)); if (see) seen += c.l.length; if (see && !c.on || c.on && away) { fresh = true; break; } } if (!fresh && seen >= this.n * 0.8) return;
     let n = 0; const to = this.index; for (const c of this.list) { c.on = !c.of?.ghost.visible && EYE.intersectsBox(WIDER.copy(c.box).expandByScalar(SPARE)) && (c.big || !hidden(c.box)); if (c.on) { to.array.set(c.l, n); n += c.l.length; } }
-    to.clearUpdateRanges(); to.addUpdateRange(0, n); to.needsUpdate = true; this.mesh.geometry.setDrawRange(0, n);
+    to.clearUpdateRanges(); to.addUpdateRange(0, n); to.needsUpdate = true; this.mesh.geometry.setDrawRange(0, this.n = n);
   }
 }
 
@@ -128,7 +128,8 @@ export class View {
   // shadows of cats who stand outside the fighters' shadow map anyway.
   thinOut() {
     const { scene, camera, skyline: line } = this, W = this.world, stage = Stage.of(scene), dark = stage.shadows.moving, { sees } = stage, { put } = dark, before = scene.onBeforeRender, eye = camera.position;
-    const lots = [new Squares(scene, W.town.still, W.fade.filter(f => f.piece !== undefined)), new Squares(scene, this.foliage.still)]; if (this.desktop?.plants) lots.push(new Squares(scene, this.desktop.plants)); this.lots = lots;
+    const lots = [new Squares(scene, W.town.still, W.fade.filter(f => f.piece !== undefined)), new Squares(scene, this.foliage.still)]; if (this.desktop?.plants) lots.push(new Squares(scene, this.desktop.plants));
+    const hills = W.backdrop.far, range = hills?.geometry.index && new Squares(scene, { full: hills.geometry.index.array, mesh: hills, ranges: [], parts: [hills] }, [], 40); if (range) lots.push(range); this.lots = lots;          // they stand all round the town
     const behind = (x, y, z, r) => { const dx = x - eye.x, dz = z - eye.z, l = hypot(dx, dz); if (l < 4) return false; for (const k of [0, 1, -1]) if (!line.hides(eye, x - dz / l * r * k, y, z + dx / l * r * k, 4)) return false; return true; };
     const hidden = ({ min: a, max: b }) => behind((a.x + b.x) / 2, b.y + 0.9, (a.z + b.z) / 2, hypot(b.x - a.x, b.z - a.z) / 2 + 0.2);
     stage.sees = (x, y, z, r) => sees.call(stage, x, y, z, r) && !(this.shoulder && behind(x, y + r, z, r));
@@ -136,7 +137,7 @@ export class View {
     scene.onBeforeRender = (r, s, c, to) => {
       before.call(scene, r, s, c, to); const mirror = this.desktop?.mirror?.cam, on = this.shoulder && (c === camera || c === mirror) && !highUp(camera); for (const l of lots.slice(1)) for (const m of l.old) m.layers.mask = 1;
       // The puddles see the same squares upside down, so there what is above and below the picture counts too.
-      if (on) { EYE.setFromProjectionMatrix(LENS_OF.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth); if (mirror) EYE.planes[2].copy(EYE.planes[3].copy(EYE.planes[4])); } for (const l of lots) l.draw(on, hidden);
+      if (on) { EYE.setFromProjectionMatrix(LENS_OF.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth); if (mirror) EYE.planes[2].copy(EYE.planes[3].copy(EYE.planes[4])); } for (const l of lots) l.draw(on && !(l === range && c === mirror), hidden);          // no mountain is in a puddle
     };
   }
   // Is the low camera the one behind her now? The title, the maps and the dawn have views of their own.

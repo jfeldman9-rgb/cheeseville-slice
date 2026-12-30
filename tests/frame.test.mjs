@@ -208,12 +208,13 @@ function depths(cam, w, h, lists) {
 test('what the low camera leaves out of the town changes no pixel, and saves a fifth of it on an upright phone', () => {
   const v = LOWS[0], fixed = [world.town.still, foliage.still], corners = f => f.mesh.geometry.attributes.position.array; v.shadows = { near: { target: { position: new V3() } } }; v.thinOut(); let cost = 0, was = 0;
   for (const l of LOWS) { v.size = l.size; v.camera.aspect = l.size.w / l.size.h; for (const [x, z] of [[0, 9.5], [0, 0], [-12.8, 4], [10, 0], [-6, 16], [0, 20], [-8, -10]]) {
-    stand(v, x, z, { yaw: x > 6 ? LOW_TURN : 0, wide: 0, lean: 0 }); v.camera.updateProjectionMatrix(); scene.onBeforeRender(null, scene, v.camera, null); const w = Math.round(l.size.w / 3), h = Math.round(l.size.h / 3), thin = v.lots.map(o => [o.mesh.geometry.attributes.position.array, o.index.array, o.mesh.geometry.drawRange.count]);
+    stand(v, x, z, { yaw: x > 6 ? LOW_TURN : 0, wide: 0, lean: 0 }); v.camera.updateProjectionMatrix(); scene.onBeforeRender(null, scene, v.camera, null); const w = Math.round(l.size.w / 3), h = Math.round(l.size.h / 3), thin = v.lots.slice(0, 2).map(o => [o.mesh.geometry.attributes.position.array, o.index.array, o.mesh.geometry.drawRange.count]);
     const a = depths(v.camera, w, h, fixed.map(f => [corners(f), f.full])), b = depths(v.camera, w, h, thin); let off = 0; a.forEach((d, i) => { if (Math.abs(d - b[i]) > d * 1e-3) off++; }); assert.ok(off <= w * h * 0.0005, `${l.name}, Bella at ${x}, ${z}: ${off} pixels of ${w * h} are not the same`);
     if (w < h) { cost += thin.reduce((n, t) => n + t[2], 0); for (const f of fixed) for (const m of f.parts) { m.onBeforeRender(null, scene, v.camera); was += m.geometry.drawRange.count; } }
     for (const f of fixed) for (const m of f.parts) assert.equal(m.layers.mask, 0, 'the town is not drawn twice');
   } }
   assert.ok(cost < was * 0.8, `${Math.round(cost / 21)} triangles on average, was ${Math.round(was / 21)}`);
+  const hills = v.lots.at(-1); assert.equal(hills.mesh.name, 'mountains, square by square'); assert.ok(hills.mesh.geometry.drawRange.count > 0 && hills.mesh.geometry.drawRange.count < hills.index.count * 0.6, 'the mountains behind her are left out');
   // For every other view, and for any other camera, the town is the one it always was.
   v.mode = 'window'; scene.onBeforeRender(null, scene, v.camera, null); assert.ok(v.lots.every(o => o.mesh.layers.mask === 0) && fixed.every(f => f.parts.some(m => m.layers.mask === 1))); v.mode = 'night'; v.size = { w: 390, h: 844 }; v.camera.aspect = 390 / 844;
 });
