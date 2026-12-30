@@ -11,6 +11,9 @@ const { hypot, atan2, sin, cos, min, max, abs, PI } = Math;
 const clamp = (v, a, b) => min(b, max(a, v));
 const angDiff = (a, b) => atan2(sin(a - b), cos(a - b));
 const dist = (a, b) => hypot(a.x - b.x, a.z - b.z);
+const isNet = it => it.type === 'net';
+const openNet = it => isNet(it) && !it.fuse;
+const floorTrap = it => isNet(it) || it.type === 'swiss';
 const swipeReach = c => c.type === 'chonk' ? 2.3 : 1.7;
 const steps = t => Math.round(t / STEP);
 // Bella's Crown Combo, in steps. The blow lands WINDUP steps after she starts, so a held button can land it on the beat.
@@ -417,10 +420,10 @@ export class Sim {
   }
   hittable(c) { return this.active(c) && c.state !== 'hole'; }
   // The nearest primed trap this cat could be sent into. With `face`, only ones roughly that way.
-  trapNear(c, range, face = null, only = null) {
+  trapNear(c, range, face = null, accepts = floorTrap) {
     let best = null, bd = range;
     for (const it of this.items) {
-      if (it.type !== 'net' && (it.type !== 'swiss' || only === 'net') || !this.primed(it)) continue;
+      if (!accepts(it) || !this.primed(it)) continue;
       const d = dist(it, c);
       if (d < bd && (face === null || abs(angDiff(atan2(it.x - c.x, it.z - c.z), face)) < 1.6) && this.clearLine(c.x, c.z, it.x, it.z)) { bd = d; best = it; }
     }
@@ -429,7 +432,7 @@ export class Sim {
   // Dizzy cats weigh nothing: one knock sends them into a net, if there is one that way.
   toss(c, face = null, range = 8) {
     if (c.daze <= 0 || c.type === 'chonk' || c.air > 0) return false;
-    const net = this.trapNear(c, range, face, 'net');
+    const net = this.trapNear(c, range, face, isNet);
     if (net) { this.launch(c, net.x + (this.rand() - 0.5), net.z + (this.rand() - 0.5), 0.55); c.stun = max(c.stun, 1.6); }
     return !!net;
   }
@@ -478,8 +481,8 @@ export class Sim {
     }
     // A return lob can go over Bella's head. Leave a closing net alone.
     // Even a perfect parry must still land and spring a net to count.
-    const net = this.trapNear(c, 8, null, 'net');
-    if (net && !net.fuse) {
+    const net = this.trapNear(c, 8, null, openNet);
+    if (net) {
       this.launch(c, net.x, net.z, 0.55); c.stun = 1.6;
     } else {
       c.daze = c.stun = 2;
@@ -606,7 +609,7 @@ export class Sim {
       else if (t) {
         p.moving = false; p.tug = true; p.face = atan2(t.x - p.x, t.z - p.z); t.tug = 0.25;
         // Poms drag a dizzy cat to a net by the cape.
-        const net = t.daze > 0 && this.trapNear(t, 9, null, 'net');
+        const net = t.daze > 0 && this.trapNear(t, 9, null, isNet);
         if (net) {
           const d = dist(net, t) || 1, vx = (net.x - t.x) / d * dt * 1.3, vz = (net.z - t.z) / d * dt * 1.3;
           this.moveBy(t, vx, vz, min(t.r, 0.5)); this.moveBy(p, vx, vz, 0.35, true); p.drag = true; p.moving = true;

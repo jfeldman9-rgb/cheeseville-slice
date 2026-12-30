@@ -95,6 +95,23 @@ test('a return lob can travel over Bella and still respects a closing net', () =
   }
 });
 
+test('a parry passes a closing alley net to reach the next ready one', () => {
+  const items = { alleyM: { type: 'net', age: 0 }, alleyS: { type: 'net', age: 1 } };
+  const s = new Sim({ items, waves: [] });
+  s.stepIndy = s.stepSquad = () => {};
+  Object.assign(s.bella, { x: -12.8, z: 5.7 });
+  const c = s.spawn('grunt', 'alley');
+  Object.assign(c, { x: -12.8, z: 4.3, seen: 1, cool: 0 });
+  s.route(c); watch(s, 0.3);
+  assert.equal(s.parryTarget(), c);
+  s.items.find(it => it.spot === 'alleyM').fuse = s.tick + 3;
+  watch(s, STEP, once('bark'));
+  assert.ok(c.air > 0 && c.vz > 0, 'the lower net is still available');
+  watch(s, 1.2);
+  assert.equal(c.state, 'netted');
+  assert.equal(s.stats.netted, 1);
+});
+
 test('an early Bark is a normal shove, and a late one cannot undo a hit', () => {
   const { s, c } = incoming(), [early] = of(watch(s, STEP, once('bark')), 'bark');
   assert.equal(landedBy(early), 'bark'); assert.equal(c.air, 0);
