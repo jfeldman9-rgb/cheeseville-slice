@@ -59,7 +59,7 @@ export class Builder {
   join(geo, x = 0, y = 0, z = 0) {
     const { position: p, normal: n, color: c, look: l } = geo.attributes, ix = geo.index, to = this.fine ? this.extra : this.main, first = to.pos.length / 3, by = [x, y, z];
     for (let i = 0; i < p.count; i++) {
-      for (let a = 0; a < 3; a++) { to.pos.push(Math.fround(p.getComponent(i, a) + by[a])); to.nor.push(n.getComponent(i, a)); to.col.push(c.getComponent(i, a)); }
+      for (let a = 0; a < 3; a++) { to.pos.push(Math.fround(p.getComponent(i, a) + by[a])); to.nor.push(n.getComponent(i, a)); to.col.push(c ? c.getComponent(i, a) : 1); }
       for (let a = 0; a < 4; a++) to.look.push(l ? l.array[i * 4 + a] : a < 3 ? 0 : 255);
     }
     for (let i = 0, k = (ix || p).count; i < k; i++) to.idx.push(first + (ix ? ix.getX(i) : i));

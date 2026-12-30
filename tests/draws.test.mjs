@@ -1,0 +1,180 @@
+// The batching in src/batch.js: many things, few draw calls, and nothing lost on the way. Run: node --test tests/*.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+
+// The page finds "three" through the import map in index.html. Node needs telling.
+const lib = new URL('../vendor/three.module.js', import.meta.url).href;
+registerHooks({ resolve: (name, from, next) => name === 'three' ? { url: lib, shortCircuit: true } : next(name, from) });
+// The cobbles and banners are painted on a canvas, which Node does not have. What is on it does not matter here.
+const pen = new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => { t[k] = v; return true; } });
+globalThis.document = { createElement: () => ({ getContext: () => pen }) };
+
+const T = await import('three'), { Builder, G, STUFF, withLook } = await import('../src/geom.js'), { Stage, Fixed, PIECE, TOWN_SHADE, FIGHTER_SHADE } = await import('../src/batch.js');
+const { World } = await import('../src/world.js'), { Troupe, poseOf, LOOSE } = await import('../src/actors.js'), { createCharacter, ASSET_MANIFEST, FACTORIES, PIVOT } = await import('../src/characters.js'), { SPOTS, SPOT } = await import('../src/config.js');
+
+const near = (a, b, d = 1e-4, say = '') => assert.ok(Math.abs(a - b) <= d, `${say} ${a} is not ${b}`), plain = () => new T.MeshToonMaterial({ vertexColors: true });
+const at = (x, y, z, turn = 0, k = 1) => new T.Matrix4().compose(new T.Vector3(x, y, z), new T.Quaternion().setFromEuler(new T.Euler(turn, turn / 2, 0)), new T.Vector3(k, k, k));
+const CAST = Object.keys(FACTORIES).filter(n => !FACTORIES[n].still);
+// A camera like the night's, standing over (x, z).
+function eye(x = 0, z = 0) { const c = new T.PerspectiveCamera(40, 0.5, 1, 420); c.position.set(x, 17, z + 14); c.lookAt(x, 0, z); c.updateMatrixWorld(); return c; }
+// What three.js does for every picture, up to the point where the graphics chip takes over. Returns what that is asked for: once for the shadow map, once for the picture.
+function look(scene, cam) {
+  scene.updateMatrixWorld(); scene.onBeforeRender(null, scene, cam, null); const seen = new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)), out = { calls: 0, tris: 0 };
+  scene.traverseVisible(o => {
+    if (!(o.isMesh || o.isPoints || o.isLine) || o.count === 0) return; const g = o.geometry, n = (g.index || g.attributes.position).count / 3 * (g.instanceCount ?? o.count ?? 1), add = () => { out.calls++; if (o.isMesh) out.tris += n; };
+    if (o.castShadow) add(); if (o.layers.test(cam.layers) && (!o.frustumCulled || o.intersectsFrustum(seen))) add();
+  }); return out;
+}
+// Where the shader puts every corner of a Medley, worked out from the buffers it reads. Corners of triangles with no size are left out.
+function corners(m, stage) {
+  const { piece } = m.mesh.geometry.attributes, skin = m.skin.value.image.data, rig = stage.rig.value.image.data, out = [], n = m.mesh.geometry.instanceCount, w = m.full ? 12 : 4;
+  for (let i = 0; i < n; i++) for (let c = 0; c < PIECE * 3; c++) {
+    const from = piece.getX(i) * 4, o = from + 4 + c * w, tri = o - c % 3 * w, j = (piece.getY(i) + skin[o + 3]) * 16; if ([0, 1, 2].every(a => skin[tri + a] === skin[tri + w + a] && skin[tri + a] === skin[tri + 2 * w + a])) continue;
+    const v = { p: [0, 1, 2].map(r => rig[j + r * 4] * skin[o] + rig[j + r * 4 + 1] * skin[o + 1] + rig[j + r * 4 + 2] * skin[o + 2] + rig[j + r * 4 + 3]), joint: j / 16, copy: piece.getY(i) };
+    if (m.full) Object.assign(v, { tint: [...rig.slice(j + 12, j + 15)], shaded: rig[j + 15], normal: [...skin.slice(o + 4, o + 7)], color: [...skin.slice(o + 8, o + 11)], look: [skin[o + 7] % 256, Math.floor(skin[o + 7] / 256), skin[o + 11] % 256, Math.floor(skin[o + 11] / 256)] }); else v.color = [...skin.slice(from, from + 3)];
+    out.push(v);
+  } return out;
+}
+const copies = (m, stage) => new Set(corners(m, stage).map(c => c.copy)).size;
+// The barest model the notes in characters.js allow: no index, no colours, no hull.
+const bare = () => new T.BoxGeometry(0.4, 0.4, 0.4).toNonIndexed();
+
+test('a shape built from parts keeps every triangle, with its fine detail last', () => {
+  const b = new Builder().add(G.box, 0xff0000, 1, 2, 3, 2); b.fine = true; b.add(G.ball, 0x00ff00, 0, 5, 0); b.fine = false; b.add(G.cone, 0x0000ff, -4, 0, 0);
+  const g = b.build(), all = [G.box, G.ball, G.cone].reduce((n, s) => n + s.index.count, 0), p = g.attributes.position; assert.equal(p.count, all); assert.equal(g.userData.shell, all - G.ball.index.count); assert.ok(!g.index);
+  for (let i = 0; i < all; i++) assert.equal(p.getY(i) >= 3.99, i >= g.userData.shell, 'the plain shape comes first'); for (let i = 0; i < p.count; i++) near(Math.hypot(...[0, 1, 2].map(a => g.attributes.hull.getComponent(i, a))), 1, 1e-5);
+  assert.ok(b.main.pos.length / 3 < b.main.idx.length, 'corners are shared until then'); assert.equal(new Builder().join(g, 0, 7, 0).main.pos[1], Math.fround(p.getY(0) + 7));
+});
+
+test('every corner knows what it is made of', () => {
+  const b = new Builder().add(G.box, 0xff0000), at = i => [...b.build().attributes.look.array.slice(i * 4, i * 4 + 4)]; assert.deepEqual(at(0), [0, 0, 0, 255], 'plain, and open to the sky');
+  b.of('brass').add(G.box, 0xffffff); b.lit = true; b.open = 0.5; b.of('glass').add(G.box, 0xffffff); const [, metal, smooth] = STUFF.brass; assert.deepEqual(at(36), [0, metal * 255, Math.round(smooth * 255), 255]); assert.deepEqual([at(72)[0], at(72)[3]], [255, 128]);
+  assert.throws(() => b.of('cheddar')); const g = withLook(new T.BoxGeometry(), 'gem', 0); assert.equal(g.attributes.look.count, 24); assert.deepEqual([...g.attributes.look.array.slice(-4)], [38, 0, 230, 0]); assert.ok(g.attributes.look.normalized);
+});
+
+test('any mix of shapes goes out in one draw with every corner in its place', () => {
+  const scene = new T.Scene(), stage = Stage.of(scene), m = stage.paint('test', plain), ball = new Builder().add(G.ball, 0xff0000).build(), box = new Builder().of('gold').add(G.box, 0x00ff00).build(), n = ball.attributes.position.count, first = stage.room(4);
+  assert.equal(Stage.of(scene), stage); assert.equal(stage.paint('test', () => assert.fail('made twice')), m);
+  const two = m.shape([{ geo: ball }, { geo: box, joint: 1, at: [0, 3, 0] }]), one = m.shape([{ geo: bare() }]); assert.equal(two.corners, n + 36); assert.equal(two.n, Math.ceil((n + 36) / PIECE / 3));
+  for (const [i, x] of [1, 2, 3, 4].entries()) stage.move(first + i, at(x * 10, 0, 0, i, 1 + i / 10), new T.Color(x, 0, 0), i > 0); stage.players.push({ draw: () => { m.put(one, first + 3); m.put(two, first); } }); assert.equal(look(scene, eye()).calls, 1);
+  const got = corners(m, stage), want = (geo, i, k, by = 0) => new T.Vector3().fromBufferAttribute(geo.attributes.position, i).add({ x: 0, y: by, z: 0 }).applyMatrix4(at(k * 10, 0, 0, k - 1, 1 + (k - 1) / 10)); assert.equal(got.length, 36 + n + 36);
+  for (let i = 0; i < 36; i++) { const v = want(box, i, 2, 3), w = want(bare(), i, 4); for (const a of [0, 1, 2]) { near(got[36 + n + i].p[a], v.getComponent(a)); near(got[i].p[a], w.getComponent(a)); } }
+  for (let i = 0; i < n; i++) { const v = want(ball, i, 1); for (const a of [0, 1, 2]) { near(got[36 + i].p[a], v.getComponent(a)); near(got[36 + i].normal[a], ball.attributes.normal.getComponent(i, a), 1e-6); } }
+  assert.deepEqual([got[0].color, got[0].look, got[0].tint, got[0].shaded], [[1, 1, 1], [0, 0, 0, 255], [4, 0, 0], 1], 'what a bare model lacks is filled in'); assert.deepEqual([got[36].color, got[36].tint, got[36].shaded], [[1, 0, 0], [1, 0, 0], 0]); assert.deepEqual(got.at(-1).look, [...box.attributes.look.array.slice(0, 4)]);
+});
+
+test('outlines stand off along the hull in one colour, and shadows follow the plain shape', () => {
+  const scene = new T.Scene(), stage = Stage.of(scene), b = new Builder().add(G.box, 0xff0000, 0, 0, 0, 2); b.fine = true; b.add(G.ball, 0xffffff, 9); const geo = b.build(), joint = stage.room(1), line = stage.lines.shape([{ geo, shell: true, width: 0.5, color: 0x00ff00 }]), dark = stage.shadows.town.shape([{ geo, shell: true }]);
+  stage.move(joint, new T.Matrix4()); stage.players.push({ draw: s => { if (s.ink) s.lines.put(line, joint); s.shadows.town.put(dark, joint); } }); assert.equal(look(scene, eye()).calls, 2); const got = corners(stage.lines, stage); assert.equal(got.length, 36); assert.deepEqual(got[0].color, [0, 1, 0]);
+  for (const c of got) near(Math.hypot(...c.p), Math.sqrt(3) + 0.5, 0.03); assert.equal(corners(stage.shadows.town, stage).length, 36); for (const c of corners(stage.shadows.town, stage)) near(Math.hypot(...c.p), Math.sqrt(3));
+  const { mesh } = stage.shadows.town; assert.ok(mesh.castShadow && mesh.layers.mask === 1 << TOWN_SHADE && stage.shadows.fighters.mesh.layers.mask === 1 << FIGHTER_SHADE && stage.lines.mesh.layers.mask === 1); stage.ink = false; assert.equal(look(scene, eye()).calls, 1, 'outlines can be switched off');
+});
+
+test('more than there was room for is still all drawn, and a steady picture makes nothing new', () => {
+  const scene = new T.Scene(), stage = Stage.of(scene), m = stage.paint('test', plain), box = new Builder().add(G.box, 0xffffff).build(), s = m.shape([{ geo: box }]), joint = stage.room(1), before = m.mesh.geometry; let n = 9; stage.move(joint, new T.Matrix4()); stage.players.push({ draw: () => { for (let i = 0; i < n; i++) m.put(s, joint); } });
+  look(scene, eye()); assert.equal(m.mesh.geometry, before); n = 700; look(scene, eye()); assert.equal(corners(m, stage).length, 700 * 36); assert.notEqual(m.mesh.geometry, before, 'three.js remembers how many copies fit, so more room is a new geometry');
+  // three.js clears the list of what changed after every upload. Ours must survive that, or each frame would have to make a new one.
+  const g = m.mesh.geometry, a = g.attributes.piece, part = a.updateRanges[0], skin = m.skin.value, v = skin.version; n = 3; look(scene, eye()); a.clearUpdateRanges(); assert.deepEqual([m.mesh.geometry === g, a.updateRanges.length, a.updateRanges[0] === part, part.count, g.instanceCount], [true, 1, true, 6, 3]); assert.deepEqual([m.skin.value === skin, skin.version], [true, v]);
+  n = 0; look(scene, eye()); assert.ok(!m.mesh.visible); assert.ok(m.mesh.geometry.attributes.normal && m.mesh.geometry.boundingSphere);
+  // A shape that comes later joins the others without disturbing them.
+  const old = new Float32Array(skin.image.data), late = m.shape([{ geo: new Builder().add(G.ball, 0xff0000).build() }]); assert.ok(late.first >= s.first + s.n); look(scene, eye()); const now = m.skin.value.image.data; for (let i = 0; i < old.length && i < late.first * m.step * 4; i++) assert.equal(now[i], old[i]);
+});
+
+test('any material that can draw an InstancedMesh can draw a Medley', () => {
+  const read = 'attribute vec4 look;\nvarying vec4 vLook;\n', paint = m => { m.onBeforeCompile = s => { s.mine = true; s.vertexShader = read + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLook = look;'); }; m.customProgramCacheKey = () => 'mine'; return m; };
+  for (const [Kind, lib] of [[T.MeshToonMaterial, 'toon'], [T.MeshStandardMaterial, 'standard']]) {
+    const stage = Stage.of(new T.Scene()), m = stage.paint('test', () => paint(new Kind({ vertexColors: true })), { receive: true }), s = { vertexShader: T.ShaderLib[lib].vertexShader, fragmentShader: T.ShaderLib[lib].fragmentShader, uniforms: {} }; m.mesh.material.onBeforeCompile(s, null); const v = s.vertexShader;
+    assert.ok(s.mine && v.includes('vLook = look;') && s.uniforms.rig === stage.rig && s.uniforms.skin === m.skin); assert.ok(/void main\(\) \{\s*takePiece\(\);/.test(v)); assert.equal((v.match(/takePiece\(\);/g) || []).length, 1); assert.ok(!/attribute vec4 look/.test(v), 'it comes from the texture instead'); assert.ok(v.includes('bShade < .5')); assert.notEqual(m.mesh.material.customProgramCacheKey(), 'mine');
+  }
+  const s = { vertexShader: T.ShaderLib.basic.vertexShader, fragmentShader: T.ShaderLib.basic.fragmentShader, uniforms: {} }; Stage.of(new T.Scene()).lines.mesh.material.onBeforeCompile(s, null); assert.ok(s.fragmentShader.startsWith('#define USE_COLOR'));
+});
+
+test('every part of every character lands where its pose puts it', () => {
+  for (const name of CAST) {
+    const scene = new T.Scene(), who = new Troupe(scene, name), parts = createCharacter(name), pose = poseOf('run', 0.37), root = at(3, 0.2, -5, 0, 1.3); who.begin(); if (who.cap > 1) who.push({ x: 0, z: 0, yaw: 1 }, poseOf('idle', 0)); who.push({ x: 3, y: 0.2, z: -5, yaw: 0, scale: 1.3 }, pose, 0xff8040); who.end(); look(scene, eye(3, -5));
+    const all = corners(who.fill, who.stage), step = who.keys.length + 1, last = who.first + (who.n - 1) * step; let mine = all.filter(c => c.copy === last), i = 0; assert.equal(who.keys.length + (parts.hat ? 1 : 0), Object.keys(parts).length);
+    for (const k of who.keys) {
+      const m = root.clone().multiply(new T.Matrix4().compose(new T.Vector3(...PIVOT[k]), new T.Quaternion().setFromEuler(new T.Euler(...(pose[k] || [0, 0, 0]).slice(0, 3), 'YXZ')), new T.Vector3(1, 1, 1))), from = parts[k].attributes.position, real = [];
+      for (let j = 0; j < from.count; j += 3) { const t = [0, 1, 2].map(c => new T.Vector3().fromBufferAttribute(from, j + c)); if (!t[0].equals(t[1]) || !t[0].equals(t[2])) real.push(...t); }
+      for (let j = 0; j < real.length; j += 17) { const want = real[j].applyMatrix4(m), got = mine[i + j]; for (const a of [0, 1, 2]) near(got.p[a], want.getComponent(a), 1e-3, `${name} ${k}`); near(got.tint[1], new T.Color(0xff8040).g); assert.equal(got.shaded, 1); } i += real.length;
+    }
+    assert.equal(i, mine.length, `${name}: nothing extra`); assert.equal(who.hats, parts.hat ? who.n : 0); assert.equal(who.stage.shadows.fighters.n, who.n * who.shadow.n);
+  }
+});
+
+test('a loaded model takes the place of its stand-in', () => {
+  for (const [name, { glb, still }] of Object.entries(FACTORIES)) {
+    const cat = glb.startsWith('cat'), parts = ASSET_MANIFEST[glb] = { body: bare(), head: bare(), ...(cat ? { hat: bare() } : null) };
+    try {
+      assert.equal(createCharacter(name), parts); if (still) { new World(new T.Scene()); continue; }
+      const scene = new T.Scene(), who = new Troupe(scene, name), { stage } = who; who.begin(); who.push({ x: 0, z: 0, yaw: 0 }, poseOf('run', 0.2)); who.end(); assert.equal(look(scene, eye()).calls, 3, name);
+      assert.equal(corners(who.fill, stage).length, 36 * (cat ? 3 : 2)); assert.equal(corners(stage.lines, stage).length, 36 * (cat ? 3 : 2), `${name}: helmet`); assert.equal(corners(stage.shadows.fighters, stage).length, 72);
+    } finally { ASSET_MANIFEST[glb] = null; }
+  }
+});
+
+test('whoever is out of the picture is not drawn, but still throws a shadow', () => {
+  const scene = new T.Scene(), cats = new Troupe(scene, 'grunt'), { stage } = cats, count = (m, s) => m.n && [...Array(m.n).keys()].filter(i => m.at[i * 2] === s.first * m.step).length;
+  const go = (l, z = 0) => { cats.begin(); for (const c of l) c ? cats.push(c, poseOf('run', 1)) : cats.split(); cats.end(); look(scene, eye(0, z)); return [count(cats.fill, cats.body), count(stage.lines, cats.line), count(stage.shadows.fighters, cats.shadow), count(cats.fill, cats.hat), count(stage.lines, cats.hatLine)]; };
+  const here = { x: 0, z: 0, yaw: 0 }, away = { x: 0, z: 60, yaw: 0 }, bald = { x: 1, z: 0, yaw: 0, bare: true };
+  assert.deepEqual(go([away, here, bald, null, here]), [3, 2, 4, 2, 1]); assert.deepEqual(go([away]), [0, 0, 1, 0, 0]); assert.deepEqual(go([away], 60), [1, 1, 1, 1, 1], 'each picture is judged by its own camera'); assert.deepEqual(go([]), [0, 0, 0, 0, 0]);
+  cats.begin(); for (let i = 0; i < cats.cap + 5; i++) cats.push(here, poseOf('run', 1)); for (let i = 0; i < 99; i++) cats.helmet(0, 0, 0, 0, 0, 0, 1); assert.deepEqual([cats.n, cats.hats], [cats.cap, cats.cap + LOOSE.grunt], 'a full troupe turns newcomers away');
+  // Someone half in the picture must be drawn, so nobody may reach outside the ball they are judged by.
+  for (const name of CAST) { const scene = new T.Scene(), one = new Troupe(scene, name); for (const kind of ['run', 'flail', 'up', 'reach', 'dizzy', 'wiggle']) for (let t = 0; t < 1; t += 0.21) {
+    one.begin(); one.push({ x: 2, y: 1, z: 3, yaw: t * 6, pitch: t * 6, scale: 1.4, sq: 0.7, way: t * 5, lean: t, long: 1.3 }, poseOf(kind, t)); one.end(); look(scene, eye(2, 3)); const [x, y, z, r] = one.balls, [hx, hy, hz, hr] = one.hatBalls || [], step = one.keys.length;
+    for (const m of [one.fill, one.stage.lines]) corners(m, one.stage).forEach((c, i) => { if (i % 5) return; const hat = c.copy >= one.first + step + 1; assert.ok(hat ? Math.hypot(c.p[0] - hx, c.p[1] - hy, c.p[2] - hz) <= hr : Math.hypot(c.p[0] - x, c.p[1] - y, c.p[2] - z) <= r, `${name} ${kind}`); });
+  } }
+});
+
+test('a house can step out of the town and back, and its shadow stays', () => {
+  const f = new Fixed(), a = f.add(new Builder().add(G.box, 0xff0000)), b = f.add(new Builder().add(G.ball, 0x00ff00, 5)), c = f.add(new Builder().add(G.box, 0x0000ff, 9), { casts: false }), scene = new T.Scene(); f.build(scene, 'town', plain());
+  const ix = f.mesh.geometry.index, whole = [...ix.array], shadow = [...f.cast.geometry.index.array], { start, count } = f.ranges[b]; assert.equal(shadow.length, whole.length - f.ranges[c].count, 'what lies flat throws none');
+  f.show(b, false); assert.deepEqual([...ix.array.slice(0, start)], whole.slice(0, start)); assert.ok(ix.array.slice(start, start + count).every(i => i === 0)); assert.deepEqual([...f.cast.geometry.index.array], shadow);
+  const alone = f.piece(b); assert.deepEqual([...alone.index.array], whole.slice(start, start + count)); near(alone.boundingSphere.center.x, 5, 0.05); near(alone.boundingSphere.radius, 1, 0.05); assert.equal(alone.attributes.position, f.mesh.geometry.attributes.position, 'no second copy of its corners');
+  f.show(b, true); assert.deepEqual([...ix.array], whole); assert.equal(f.ranges[a].start, 0); assert.ok(f.cast.layers.mask === 1 << TOWN_SHADE && f.cast.castShadow && f.mesh.receiveShadow && !f.mesh.castShadow);
+});
+
+// The whole street as the night draws it, without a graphics chip.
+function street() {
+  const scene = new T.Scene(), W = new World(scene), heroes = ['bella', 'indy', 'pom'], R = Object.fromEntries([...heroes, 'grunt', 'zoomie', 'chonk'].map(n => [n, new Troupe(scene, n)]));
+  const frame = (cats, cam) => {
+    for (const n in R) R[n].begin(); for (const n of heroes) for (let i = 0; i < FACTORIES[n].cap; i++) R[n].push({ x: i, z: 9, yaw: 0 }, poseOf('run', i)); for (const [n, l] of Object.entries(cats)) for (const c of l) { R[n].push({ ...c, yaw: 0 }, poseOf('run', c.x)); R[n].helmet(c.x, 0.2, c.z + 1, 0, 0, 0, 1); }
+    for (let i = 0; i < 60; i++) W.wheels.setMatrixAt(i, at(...W.storeSlot(i, new T.Vector3()).toArray())); W.wheels.count = 60; W.wheels.instanceMatrix.needsUpdate = true; for (const n in R) R[n].end(); return look(scene, cam);
+  };
+  return { scene, W, R, frame };
+}
+const pack = (n, x, z) => Array.from({ length: n }, (_, i) => ({ x: x + i % 6 - 2.5, z: z + Math.floor(i / 6) }));
+
+test('a full street takes few draw calls, and more cats cost none', () => {
+  const { W, frame } = street(), view = eye(0, 6); for (const [i, t] of ['net', 'wall', 'net', 'swiss', 'net', 'wall', 'net', 'net', 'gouda'].entries()) W.setItem(SPOTS[i].id, SPOTS[i], { type: t, age: i % 3 });
+  const few = frame({ grunt: pack(1, 0, 5), zoomie: pack(1, 0, 4), chonk: pack(1, 0, 3) }, view), many = frame({ grunt: pack(LOOSE.grunt, 0, 5), zoomie: pack(LOOSE.zoomie, 0, 4), chonk: pack(3, 0, 3) }, view);
+  assert.equal(many.calls, few.calls); assert.ok(many.calls <= 18, `${many.calls} draw calls`); assert.ok(many.tris > few.tris * 1.4);
+});
+
+test('traps are built once, go off without building anything, and answer to whoever moves them', () => {
+  const { scene, W, frame } = street(), view = eye(0, 9), def = SPOT.street, net = W.setItem('street', def, { type: 'net', age: 1 }), wall = W.setItem('cellarA', SPOT.cellarA, { type: 'wall', age: 2 }), gun = W.setItem('gunEast', SPOT.gunEast, { type: 'gouda', age: 0 }); frame({}, view);
+  const { paint } = W.items, used = paint.used, of = (it, i) => corners(paint, W.stage).filter(c => c.copy === it.joint + i); assert.ok(net.web && net.body && !net.turret && gun.turret && !wall.web); assert.equal(W.setItem('street', def, { type: 'net', age: 1 }), net, 'nothing changed');
+  gun.turret.rotation.y = Math.PI / 2; net.web.visible = false; frame({}, view); assert.equal(of(net, 0).length, 0); assert.ok(of(net, 1).length > 0); frame({}, eye(6, 13)); assert.ok(Math.max(...of(gun, 2).map(c => c.p[0])) > SPOT.gunEast.x + 1.25, 'the barrel points east');
+  const low = Math.max(...of(wall, 1).map(c => c.p[1])), spent = W.setItem('cellarA', SPOT.cellarA, { type: 'wall', age: 2, spent: true }); W.setItem('street', def, { type: 'net', age: 1, spent: true }); frame({}, eye(9, 0)); assert.ok(spent !== wall && !wall.group.parent); assert.equal(paint.used, used, 'nothing to build in the middle of a night'); near(Math.max(...of(spent, 1).map(c => c.p[1])), low * 0.22, 0.05);
+  assert.equal(W.setItem('street', def, null), null); assert.equal(W.setItem('nowhere', def, null), null); const sketch = W.setItem('street', def, { type: 'gouda', age: 0, chalk: true }); frame({}, view); assert.ok(sketch.group.parent === scene && sketch.turret && W.items.chalk.mesh.visible); W.setItem('street', def, null); frame({}, view); assert.ok(!W.items.chalk.mesh.visible && !sketch.group.parent);
+});
+
+test('the court turns with its cogs, the Great Wheel rolls, and both keep their shadows', () => {
+  const { W, frame } = street(), view = eye(0, 6), shadow = s => { const m = W.stage.shadows.town; return corners(m, W.stage).filter(c => c.copy === s); }; W.turnCourt(-1); assert.equal(W.courtAngle, -1); W.court.position.y = 0.5; W.great.position.set(3, 1.5, 4); W.great.children.forEach(c => { c.rotation.x += 1; }); frame({}, view);
+  const gate = shadow(W.turntable.joint); assert.ok(gate.length > 100); near(Math.max(...gate.map(c => Math.atan2(-c.p[2], c.p[0]))), -1 + 0.62, 0.08); assert.ok(gate.every(c => c.p[1] > 0.5)); near(Math.max(...shadow(W.greatWheel.joint).map(c => c.p[2])), 4 + 1.28, 0.05);
+  const wheel = corners(W.items.paint, W.stage).filter(c => c.copy === W.greatWheel.joint); assert.ok(wheel.length && wheel.every(c => c.shaded === 0), 'it takes no shadows'); assert.equal(corners(W.items.paint, W.stage).filter(c => c.copy >= W.turntable.cogs && c.copy < W.turntable.cogs + 4).every(c => c.shaded === 1), true);
+});
+
+test('a house in front of Bella turns see-through on its own and comes back', () => {
+  const { W } = street(), cam = new T.PerspectiveCamera(), house = W.fade[4], ix = W.town.still.mesh.geometry.index, whole = [...ix.array]; cam.position.set(12, 12, 16); assert.equal(W.fade.length, 9);
+  for (let i = 0; i < 60; i++) W.fadeFor(cam, 9, 5, 1 / 60, true);
+  assert.equal(W.fade.filter(f => f.ghost.visible).length, W.fade.filter(f => f.o < 1).length); assert.equal(house.o, 0.16); assert.ok(house.ghost.visible && house.mats[0] === house.ghost.material && house.mats[0].transparent && !house.mats[0].depthWrite && house.mats[0].opacity === 0.16); assert.ok(house.edges.visible); assert.notDeepEqual([...ix.array], whole);
+  for (let i = 0; i < 90; i++) W.fadeFor(cam, 9, 5, 1 / 60, false);
+  assert.ok(W.fade.every(f => f.o === 1 && !f.ghost.visible && !f.edges?.visible && !f.mats[0].transparent)); assert.deepEqual([...ix.array], whole);
+});
+
+test('sky and mountains are only drawn when the camera looks up at them', () => {
+  const { W, scene } = street(), B = W.backdrop, all = [B.far, B.moonDisc, B.stars, ...scene.children.filter(o => o.name === 'sky')], seen = c => { c.updateMatrixWorld(); const f = new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)); return all.map(o => o.intersectsFrustum(f)); };
+  assert.equal(all.length, 4); assert.deepEqual(seen(eye(0, 6)), [false, false, false, false]); const up = new T.PerspectiveCamera(60, 1.8, 1, 420); up.position.set(0, 6, 4); up.lookAt(0, 20, -60); assert.deepEqual(seen(up), [true, true, true, true]);
+});
