@@ -6,6 +6,15 @@ import { material } from './light.js';
 
 const PARS = `
 float dice(vec2 c) { return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
+// A row of goods on a shelf at y = 0, each in a place of its own, s wide: a wheel of cheese on its edge, two lying on each other, a pair of bottles, or a jar.
+// x: how much of this spot they cover. y: 1 for cheese. aa: the width of a soft edge.
+vec2 goods(vec2 p, float s, float own, float aa) {
+  float i = floor(p.x / s), h = dice(vec2(i + 3.1, own * 91.7)); vec2 q = vec2(p.x / s - i - .5 + (h - .5) * .08, p.y / s); aa /= s;
+  #define IN(d) (1. - smoothstep(-aa, aa, d))
+  #define BOX(x0, y0, w, t) IN(max(abs(q.x - (x0)) - (w), abs(q.y - (y0)) - (t)))
+  if (h < .34) return vec2(IN(length(q - vec2(0., .42)) - .42), 1.); if (h < .56) return vec2(max(BOX(0., .16, .44, .16), BOX(.04, .46, .34, .13)), 1.);
+  if (h < .82) { q.x = abs(q.x) - .23; return vec2(max(BOX(0., .34, .14, .34), BOX(0., .82, .05, .16)), 0.); } return vec2(max(BOX(0., .27, .27, .27), BOX(0., .6, .2, .05)), 0.);
+}
 // Which way the surface leans if this grain stood up from it.
 vec3 bump(vec2 uv, float here, vec3 t, vec3 b) { return t * (here - texture2D(tGrain, uv + vec2(.012, 0.)).g) + b * (here - texture2D(tGrain, uv + vec2(0., .012)).g); }
 
@@ -78,7 +87,16 @@ void surface(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 
 const BODY = `
   #include <color_fragment>
   vec3 alb = diffuseColor.rgb, n = normalize(vWN), p = vWP;
-  if (vLook.x > .9 && alb.r > 3.5) {          // a leaded window: its paint says where on the pane this is, and which window
+  if (vLook.x > .9 && alb.r > 5.5) {          // a shop window. Nothing behind it is built: boards and shelves, goods, a lamp and what lies right behind the glass are each drawn at a depth of their own
+    float pack = floor(alb.b), own = floor(fract(alb.b) * 64. + .5) / 64., wide = mod(pack, 64.) * .05, tall = floor(pack / 64.) * .05; bool side = abs(n.x) > abs(n.z); vec3 v = normalize(cameraPosition - p), t = side ? vec3(0., 0., -sign(n.x)) : vec3(sign(n.z), 0., 0.);
+    vec2 q = vec2(alb.r - 6., alb.g) * vec2(wide, tall), d = -vec2(dot(v, t), v.y) / max(dot(v, n), .3); float aa = max(fwidth(q.x), fwidth(q.y)) * .7 + .0015;
+    vec2 back = q + d * .55, hang = vec2(wide * (.34 + .32 * own), tall * .84), e = back - hang; float lamp = exp(-dot(e, e) * 5.), plank = abs(fract(back.x * 5.5) - .5);
+    vec3 room = mix(vec3(.95, .36, .075), vec3(1.3, .74, .27), lamp) * (.62 + 1.25 * lamp) * (.76 + .24 * smoothstep(0., .06 + aa * 6., plank)); room *= 1. - .4 * smoothstep(.02, .4, max(abs(back.x - wide * .5) - wide * .5, abs(back.y - tall * .5) - tall * .5));
+    for (int i = 0; i < 2; i++) { vec2 g = q + d * .42 - vec2(.03, tall * (.3 + .36 * float(i))), w = goods(g, .19, own + float(i) * .37, aa); room = mix(room, room * vec3(.16, .1, .1) + vec3(.1, .036, .004) * w.y, w.x); room *= 1. - .86 * IN(abs(g.y + .014) - .014); }
+    vec2 g = q + d * .1 - vec2(.09, .01), w = goods(g, .29, own * 3., aa); room = mix(room, vec3(.035, .011, .006) + vec3(.34, .13, .016) * w.y * smoothstep(-.02, .24, g.y) * (.5 + lamp), w.x * step(-.012, g.y));
+    e = q + d * .3 - hang; room += vec3(1.9, 1.15, .48) * exp(-dot(e, e) * 300.) + vec3(.5, .24, .07) * exp(-dot(e, e) * 34.);
+    c = uWindow * room * 1.25 * (.82 + .36 * own) + mirror(reflect(-v, n), .1, 0.) * bend(vec3(.05), max(dot(n, v), 0.), 1.);
+  } else if (vLook.x > .9 && alb.r > 3.5) {   // a leaded window: its paint says where on the pane this is, and which window
     vec2 q = vec2(alb.r - 4., alb.g); float own = floor(alb.b * 256. + .5) / 256.; bool side = abs(n.x) > abs(n.z); vec3 v = normalize(cameraPosition - p), t = side ? vec3(0., 0., -sign(n.x)) : vec3(sign(n.z), 0., 0.);
     // The room lies behind the glass, so what is in it slides as you pass: a lamp on a table, a warm wall, curtains drawn back.
     vec2 back = q - vec2(dot(v, t), v.y) / max(dot(v, n), .3) * .3, to = back - vec2(.5 + (own - .5) * .4, -.02 - .1 * own); float lamp = exp(-dot(to * vec2(1.5, 1.2), to * vec2(1.5, 1.2)) * 6.), hem = min(q.x, 1. - q.x) + .035 * sin(q.y * 7. + own * 9.), drape = 1. - smoothstep(.11, .17, hem - .09 * q.y);
@@ -111,8 +129,11 @@ export function town(o = {}) {
 export function banner(map, o = {}) {
   const m = material('banner', { vertex: 'uniform float uTime; attribute float hang;', body: `
   #include <map_fragment>
-  vec3 alb = diffuseColor.rgb, n = normalize(vWN), p = vWP; n *= dot(n, cameraPosition - p) < 0. ? -1. : 1.; float weave = texture2D(tGrain, p.xy * 1.9).g; float gold = smoothstep(.25, .45, alb.r - alb.b); alb *= .8 + .3 * weave;
-  c = lightUp(alb, n, p, mix(.2, .6, gold), 0., opening(p, n), moonlight(), 0.) + alb * uMoon * .1;` }, { map, ...o }), before = m.onBeforeCompile;
+  vec3 alb = diffuseColor.rgb, n = normalize(vWN), p = vWP; n *= dot(n, cameraPosition - p) < 0. ? -1. : 1.; float weave = texture2D(tGrain, p.xy * 1.9).g; float gold = smoothstep(.25, .45, alb.r - alb.b);
+  // The same draw has the garlands over the street. The first byte of look is 40 for a banner, 90 for pennants and their cord, 255 for a bulb, and the second says which colour.
+  float hue = vLook.y * 5.; if (vLook.x > .3) { gold = 0.; alb = hue < .5 ? vec3(.55, .05, .07) : hue < 1.5 ? vec3(.02, .27, .31) : hue < 2.5 ? vec3(.8, .42, .04) : hue < 3.5 ? vec3(.62, .54, .45) : vec3(.03, .02, .035); } alb *= .8 + .3 * weave;
+  if (vLook.x > .9) c = uWindow * (hue < 1.5 ? vec3(1.9, .98, .32) : vec3(1.7, .62, .2)) * (.85 + .15 * sin(uTime * 1.6 + p.x * 9. + p.z * 7.));
+  else c = lightUp(alb, n, p, mix(.2, .6, gold), 0., opening(p, n), moonlight(), 0.) + alb * uMoon * .1;` }, { map, ...o }), before = m.onBeforeCompile;
   m.onBeforeCompile = (s, r) => { before.call(m, s, r); s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
     float swing = sin(uTime * 1.3 + position.x * .7 + hang * 2.2) * .5 + sin(uTime * 2.9 + position.x * 1.3 - hang * 3.) * .22; transformed.z += (swing * .16 + .05) * hang * hang; transformed.x += swing * .03 * hang;`); }; return m;
 }

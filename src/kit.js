@@ -171,10 +171,19 @@ export class Kit {
       this.of('glass'); this.c.setRGB(1 + warm[0], 1 + warm[1], 1 + warm[2]); this.turn(x, y - s * 0.94, z, [[r * 0.62, 0], [r * 0.98, s * 0.2], [r * 0.8, s * 0.44]], 6, { low: 1, high: 1, hard: -1 }); this.of('gold', INK.gold).turn(x, y - s * 1.09, z, [[0, 0], [r * 0.24, s * 0.05], [0, s * 0.11]], 4); this.c.copy(c);
     });
   }
-  // A lit pane. Its paint says where on the pane a spot is and which window it is, and mat-town.js puts the room behind it.
-  pane(x, y, w, h, z = 0.02, seed = this.r()) {
-    const s = [this.skin, this.metal, this.smooth]; this.of('glass'); const c = this.c.clone(), at = (sx, sy) => { this.c.setRGB(4 + sx, sy, seed); return this.v(x + (sx - 0.5) * w, y + (sy - 0.5) * h, z, 0, 0, 1); };
+  // A lit pane. Its paint says where on the pane a spot is and which window it is, and mat-town.js puts the room behind it: a parlour behind leaded glass, or a shop with
+  // its shelves, which also needs to know how big the window is, in steps of 5 cm.
+  pane(x, y, w, h, z = 0.02, seed = this.r(), shop = false) {
+    const own = shop ? round(w * 20) + 64 * round(h * 20) + seed * 0.9 : seed, s = [this.skin, this.metal, this.smooth]; this.of('glass'); const c = this.c.clone(), at = (sx, sy) => { this.c.setRGB((shop ? 6 : 4) + sx, sy, own); return this.v(x + (sx - 0.5) * w, y + (sy - 0.5) * h, z, 0, 0, 1); };
     this.q(at(0, 0), at(1, 0), at(1, 1), at(0, 1)); [this.skin, this.metal, this.smooth] = s; this.c.copy(c); return this;
+  }
+  // A shop window, set back between the timbers: a dark frame, slim bars, and a deep sill to lean on. cols: how many panes across.
+  shop(x, y, w, h, { frame = INK.dark, cols = 3 } = {}) {
+    return this.fine(() => {
+      this.pane(x, y, w, h, 0.015, this.r(), true); this.of('post').paint(frame, 0.62); for (const e of [-1, 1]) this.block(x + e * (w / 2 - 0.02), y, 0.05, 0.07, h, 0.09, { c: 0, faces: e < 0 ? 'rf' : 'lf' });
+      for (let i = 1; i < cols; i++) this.block(x + (i / cols - 0.5) * w, y, 0.04, 0.042, h, 0.05, { c: 0, faces: 'lrf' }); this.of('beam').paint(frame, 0.62); this.block(x, y + h * 0.24, 0.04, w, 0.04, 0.045, { c: 0, faces: 'udf' }).block(x, y + h / 2 - 0.03, 0.05, w, 0.07, 0.09, { c: 0, faces: 'df' });
+      this.vary(INK.plank, 0.06).block(x, y - h / 2 - 0.01, 0.13, w + 0.1, 0.07, 0.24, { c: 0.018, faces: 'lrduf' });
+    });
   }
   // One shutter, folded back against the wall. s: -1 hangs left of the window, 1 right.
   shutter(x, y, w, h, s, color) {
@@ -185,10 +194,10 @@ export class Kit {
     });
   }
   // A window with frame, crossbars, sill and lintel. shut: which shutters it has, [left, right]. box: a flower box under it.
-  window(x, y, w, h, { frame = INK.oak, shutters = INK.teal, shut = [1, 1], box = false, stone = false, wide = w * 0.5, plain = false, z = 0 } = {}) {
-    if (z) return this.at(0, 0, z, 0, () => this.window(x, y, w, h, { frame, shutters, shut, box, stone, wide, plain }));
+  window(x, y, w, h, { frame = INK.oak, shutters = INK.teal, shut = [1, 1], box = false, stone = false, wide = w * 0.5, plain = false, shop = false, z = 0 } = {}) {
+    if (z) return this.at(0, 0, z, 0, () => this.window(x, y, w, h, { frame, shutters, shut, box, stone, wide, plain, shop }));
     this.fine(() => {
-      this.pane(x, y, w, h); this.of('post', frame); const t = plain ? 0.08 : 0.1;
+      this.pane(x, y, w, h, 0.02, this.r(), shop); this.of('post', frame); const t = plain ? 0.08 : 0.1;
       for (const s of [-1, 1]) this.block(x + s * (w / 2 + t / 2 - 0.01), y, 0.055, t, h + t, 0.11, { c: 0.018, faces: 'lrf' }); this.of('beam', frame); this.block(x, y + h / 2 + t / 2 - 0.01, 0.055, w + t * 1.4, t, 0.11, { c: 0.018, faces: 'udf' });
       this.block(x, y, 0.045, 0.05, h, 0.05, { c: 0, faces: 'lrf' }); this.block(x, y + h * 0.12, 0.045, w, 0.045, 0.045, { c: 0, faces: 'udf' });
       if (plain) { this.block(x, y - h / 2 - 0.05, 0.07, w + 0.24, 0.09, 0.14, { c: 0.015, faces: 'udf' }); return; }
@@ -285,7 +294,7 @@ export class Kit {
     // The cage: a dish, six bars, a hipped lid in two steps and a gold finial.
     iron().turn(at, y, z, [[0.03, -0.36], [0.1, -0.3], [0.2, -0.24], [0.2, -0.2], [0.15, -0.2]], 6, { flat: true, low: 1, high: 1.2 }); this.fine(() => { for (let i = 0; i < 6; i++) { const a = i * PI / 3, s = sin(a), c = cos(a); this.pipe([[at + s * 0.165, y - 0.21, z + c * 0.165], [at + s * 0.222, y + 0.22, z + c * 0.222]], 0.017, 3); } });
     this.turn(at, y, z, [[0.24, 0.2], [0.33, 0.215], [0.33, 0.25], [0.15, 0.41], [0.13, 0.46], [0.05, 0.54]], 6, { flat: true, low: 0.9, high: 1.25 }); 
-    this.fine(() => { this.of('gold', INK.gold).turn(at, y + 0.53, z, [[0.045, 0], [0.068, 0.05], [0.02, 0.11], [0, 0.2]], 6); for (let i = 0; i < 6; i++) { const a = i * PI / 3; this.of('gold', INK.gold).turn(at + sin(a) * 0.325, y + 0.19, z + cos(a) * 0.325, [[0, 0], [0.04, 0.045], [0, 0.11]], 3, { hard: 2 }); } });
+    this.fine(() => { this.of('gold', INK.gold).turn(at, y + 0.53, z, [[0.045, 0], [0.068, 0.05], [0.02, 0.11], [0, 0.2]], 6); if (Kit.rich) for (let i = 0; i < 6; i++) { const a = i * PI / 3; this.of('gold', INK.gold).turn(at + sin(a) * 0.325, y + 0.19, z + cos(a) * 0.325, [[0, 0], [0.04, 0.045], [0, 0.11]], 3, { hard: 2 }); } });
     return this;
   }
 }
