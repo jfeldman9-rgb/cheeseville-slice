@@ -267,16 +267,16 @@ function indy() {
   a.fine = true; a.add(G.box, 0xffc53d, 0, -0.235, 0.135, 0.075, 0.2, 0.035); a.join(tube(6, 2, t => [0, -0.235, 0.02 + t * 0.12], () => 0.024, plain(0x7a4a22), { made: 'hide' })); for (const [y, z, r] of [[-0.21, 0.36, 0.022], [-0.25, 0.52, 0.018], [-0.215, 0.64, 0.014]]) a.join(egg(6, 3, [-0.012, y, z], [0.016, r, r], plain(0xb85d00))); a.fine = false; return p;
 }
 function pom() {
-  const p = parts(), FUR = 0xe9842c, TOP = 0xffa93f, CREAM = 0xffe2a8, TEAL = 0x1b86a6, h = p.head, f = { root: 0xb9551a, tips: [0xffb24a, 0xffc468, 0xfba03c, 0xffd792], late: 1.05 };
+  const p = parts(), FUR = 0xe9842c, TOP = 0xffa93f, CREAM = 0xffe2a8, TEAL = 0x1b86a6, h = p.head, f = { root: 0xc9621e, tips: [0xffc05c, 0xffd282, 0xffae4a, 0xffe2ac], late: 0.95 };
   tunic(p.body, { color: TEAL, stripe: 0x6fd6dd, belt: 0x174a63, crowd: true }); collar(p.body, { color: 0x156480, crowd: true }); skull(h, { fur: FUR, top: TOP, under: 0x9a4414, mask: 0xa85a26, chops: CREAM, crowd: true });
-  // A Pomeranian is mostly mane.
+  // A Pomeranian is mostly mane. His steel, cape and tips are pale, because the street round him is lamplit and he has to come out lighter.
   mane(h, [{ el: 14, from: 84, to: 276, n: 7, long: 0.27, wide: 0.22, off: 12, curl: 0.2 }, { el: -14, from: 68, to: 292, n: 9, long: 0.25, wide: 0.21, off: 26 }, { el: -36, from: 44, to: 316, n: 9, long: 0.19, wide: 0.2, off: 34 }], f);
   for (const s of [-1, 1]) for (const [az, el, long, wide] of [[80, 6, 0.24, 0.17], [74, -16, 0.28, 0.2], [64, -40, 0.23, 0.18]]) { const { at, out } = spot(s * az, el); h.join(tuft(add(at, out, -0.05), [s, el / 90 - 0.16, -0.2], [s * 0.1, 1, 0], long, wide, { root: 0xd9772a, tip: 0xffd584, late: 1.1, steps: 5, rows: 4 })); }
   for (const s of [-1, 1]) { ear(h, s, { x: 0.315, y: 0.4, wide: 0.105, tall: 0.27, tilt: 0.5, inner: 0xffc79a, fur: FUR, tip: TOP, steps: 6, rows: 3, z: 0.02 }); eye(h, s, { iris: 0x35c1cf, r: 0.1, gap: 0.15, y: 0.245, crowd: true }); }
-  muzzle(h, { fur: CREAM, crowd: true }); helmet(h, { shell: 0x3f9cc0, band: 0x2b2356, gem: 0x7a3cff, plume: 0xf23b30, crowd: true });
+  muzzle(h, { fur: CREAM, crowd: true }); helmet(h, { shell: 0x74cbe6, band: 0x2b2356, gem: 0x7a3cff, plume: 0xf23b30, crowd: true });
   for (const [k, s] of [['armL', 1], ['armR', -1]]) limb(p[k], { fur: FUR, paw: 0xffb964, sleeve: TEAL, s, crowd: true }); for (const k of ['legL', 'legR']) leg(p[k], { fur: FUR, paw: 0xffb964, crowd: true });
   tail(p.tail, { path: [[0, -0.02, 0], [0.18, 0, -0.13], [0.3, 0.13, -0.14], [0.29, 0.31, -0.08]], wide: 0.13, fur: 0xf59f45, tip: CREAM, fluff: 7, long: 0.19, steps: 6, rows: 6 });
-  cape(p.cape, { color: 0x1779a0, lining: 0x0c3a4c, wide: 0.42, long: 0.47, steps: 18, rows: 3, folds: 6 });
+  cape(p.cape, { color: 0x35a9d0, lining: 0x0f4a60, wide: 0.42, long: 0.47, steps: 18, rows: 3, folds: 6 });
   // His lantern, on a short pole.
   const a = p.armL; a.join(tube(5, 1, t => [0.01, -0.2 - t * 0.035, 0.05 + t * 0.26], () => 0.014, plain(0x6a4022), { made: 'hide' })); a.fine = true; a.join(turned(6, [[0.001, -0.2], [0.05, -0.225], [0.05, -0.24]], plain(GOLD), { made: 'gold', x: 0.01, z: 0.32 })); a.join(turned(6, [[0.042, -0.24], [0.05, -0.285], [0.042, -0.33]], plain(0xffd070), { made: 'glint', x: 0.01, z: 0.32 })); a.join(turned(6, [[0.05, -0.33], [0.05, -0.345], [0.001, -0.355]], plain(GOLD), { made: 'gold', x: 0.01, z: 0.32 })); a.fine = false; return p;
 }
@@ -294,7 +294,7 @@ function cat(o = {}) {
   tail(p.tail, { path: [[0, -0.02, 0], [0.17 * w, -0.03, -0.12], [0.3 * w, 0.1, -0.14], [0.29 * w, 0.27, -0.1], [0.36 * w, 0.4, -0.08]], wide: 0.05, fur: c.fur, tip: c.dark, bands: c.dark, steps: 5, rows: 9 });
   cape(p.cape, { color: c.cape, lining: c.lining, wide: 0.41 * w, neck: 0.165 * w, long: 0.47, steps: 14, rows: 3, folds: 5, open: 92 }); c.extra?.(p); return p;
 }
-const grunt = () => cat({ extra: p => { bareHead(p.head, 0x6a5490, 0xb9a9d6); helmet(p.hat, { shell: 0x8f8ca8, band: 0x351652, gem: 0xb04cff, badge: 'cat', cups: EARS, crowd: true }); } });
+const grunt = () => cat({ extra: p => { bareHead(p.head, 0x6a5490, 0xb9a9d6); helmet(p.hat, { shell: 0xb0acca, band: 0x351652, gem: 0xb04cff, badge: 'cat', cups: EARS, crowd: true }); } });
 // Zoomies are lean and long-eared, in goggles.
 const zoomie = () => cat({ fur: 0xb8a6d2, top: 0xd2c4e8, dark: 0x8450c0, iris: 0x8dff70, wide: 0.84, tunic: 0xc22fc4, cape: 0xac26bc, ears: { x: 0.215, y: 0.42, wide: 0.11, tall: 0.43, tilt: 0.42 }, extra: p => {
   bareHead(p.head, 0x9a63d6, 0xd9b8ff); const b = p.hat; b.join(turned(12, [[0.372, 0.33], [0.392, 0.345], [0.388, 0.42], [0.362, 0.435]], plain(0x4b1d7a), { made: 'hide', deep: 0.96 }));
@@ -302,7 +302,7 @@ const zoomie = () => cat({ fur: 0xb8a6d2, top: 0xd2c4e8, dark: 0x8450c0, iris: 0
 } });
 // Big Chonk: twice the cat, with horns on his helmet and a round wooden shield on his arm.
 const chonk = () => cat({ fur: 0x8d7dae, top: 0xab9cc8, under: 0x3d2f57, dark: 0x4a3868, tip: 0xbfb0da, wide: 1.72, tunic: 0x9420a0, cape: 0x801892, ears: { x: 0.24, y: 0.42, wide: 0.12, tall: 0.21, tilt: 0.36 }, extra: p => {
-  bareHead(p.head, 0x574377, 0x9a86bd); helmet(p.hat, { shell: 0x74718c, band: 0x2a1040, gem: 0xb04cff, badge: 'cat', crowd: true });
+  bareHead(p.head, 0x574377, 0x9a86bd); helmet(p.hat, { shell: 0x9793b2, band: 0x2a1040, gem: 0xb04cff, badge: 'cat', crowd: true });
   for (const s of [-1, 1]) p.hat.join(tube(7, 5, along([[s * 0.33, 0.48, 0], [s * 0.47, 0.52, 0.02], [s * 0.55, 0.64, 0.05], [s * 0.54, 0.78, 0.09]]), t => 0.066 * (1 - t) + 0.004, (q, n, u, t) => [mix3(lin(0xb98a55), lin(0xfff3d2), soft(0, 0.7, t)), mix(0.6, 1, t)], { made: 'hide' }));
   const f = unit([0.5, 0.06, 0.86]), side = unit(cross([0, 1, 0], f)), up = cross(f, side), wood = lin(0xa8682f), dark = lin(0x5b3016), ring = [[0, 0.085, 'steel'], [0.062, 0.062, 'steel'], [0.068, 0.036, 'steel'], [0.072, 0.034, 'hide'], [0.19, 0.022, 'hide'], [0.194, 0.04, 'steel'], [0.232, 0.03, 'steel'], [0.236, -0.004, 'steel'], [0.1, -0.03, 'hide']];
   p.armL.join(skin(11, ring.length - 1, (u, v) => { const [r, d] = ring[round(v * 8)], a = u * TAU; return add(add(add([0.36, -0.15, 0.13], side, sin(a) * r), up, cos(a) * r), f, d); }, (q, n, u, v) => { const k = round(v * 8), m = ring[k][2]; return [m === 'steel' ? lin(0x9a97b4) : k === 8 ? dark : mix3(dark, wood, k === 4 ? 0.7 : 1), 1, m]; }));
