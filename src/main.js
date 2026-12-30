@@ -20,7 +20,7 @@ const store = g => { try { localStorage.setItem(KEY, JSON.stringify(g)); } catch
 
 const TOUCH = matchMedia('(pointer: coarse)').matches, tier = tierFor(params, TOUCH);
 let view;
-try { view = new View($('#world'), { tier, path: params.get('path') || 'hdr', ink: params.get('ink') === '1' }); } catch (e) {
+try { view = new View($('#world'), { tier, path: params.get('path') || 'hdr', ink: params.get('ink') === '1', low: params.get('cam') === 'low' }); } catch (e) {
   $('#title').innerHTML = '<h1><span>Cheeseville</span></h1><p>This browser could not start 3D graphics (WebGL 2).</p>'; throw e;
 }
 const audio = new Audio(), input = new Input($('#world'), $('#stick'));

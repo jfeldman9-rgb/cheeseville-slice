@@ -8,7 +8,8 @@ import { Effects, MAP_W, MAP_H } from './fx.js';
 import { REACT } from './react.js';
 import { nightMix } from './sky.js';
 import { SPOT, SPOTS, HOME, HOUSES, DAZE_TIME, BEAT_STEPS, NET_REARM } from './config.js';
-import { nightShot, nightView, LENS, CROWD, THIN, beside } from './frame.js';
+import { nightShot, nightView, lowShot, lowView, column, Skyline, LOW_TURN, LENS, CROWD, THIN, beside } from './frame.js';
+import { heading } from './radar.js';
 import { MoveFx, RIDE_R } from './movefx.js';
 import { hour } from './paint.js';
 import { Bakes, dress, lookOf } from './light.js';
@@ -22,8 +23,11 @@ import { Trails } from './trails.js';
 import { Foliage } from './foliage.js';
 import { Hero } from './hero.js';
 import { Desktop } from './desktop.js';
+import { Stage, PIECE } from './batch.js';
+import { createCharacter } from './characters.js';
+import { highUp } from './kit.js';
 
-const { sin, cos, min, max, abs, PI, hypot, atan2, floor, exp } = Math;
+const { sin, cos, min, max, abs, PI, hypot, atan2, floor, round, exp } = Math;
 const PLAN_FOV = 14;               // a long lens keeps rooftops from leaning over the map
 const lerp = (a, b, k) => a + (b - a) * k, ease = t => t * t * (3 - 2 * t), clamp01 = v => min(1, max(0, v));
 // Everyone is drawn a little larger than life, and Bella most of all, so faces still read with the camera back.
@@ -32,6 +36,8 @@ const OUTLINE_R = 15;              // cats further than this from the middle of 
 const COURT_LOOK = lookOf([[0xf8a220, [0, 1, 0.74]], [0xd9780f, [0, 1, 0.5]]]);      // on the turntable gold paint is brass, not cheese
 // Nothing in town stands taller than LOW metres but the tower, the gate and the houses: x from, x to, top, z from, z to.
 const LOW = 4.6, TALL = [[12.5, 19.5, 13.6, 12.5, 19.5], [-7.5, 7.5, 9.4, -21, -14.8], ...HOUSES.map(([x0, x1, z0, z1]) => [x0 - 0.9, x1 + 0.9, 6.1, z0 - 0.9, z1 + 0.9])];
+// The low camera sees the sky, so there the moon hangs beside the clock on the Gate, and it is bigger. eye: from where its glow in the sky has to be right behind it.
+const LOW_MOON = { at: [23, 34.5, -128], r: 9.5, eye: [0, 4.4, 14] }, LOW_REACH = 13;
 const DROP_VIA = { pos: [0, 5.2, -5], look: [0, 1.1, -25] };       // on the way down from the map, look out through the gate
 const PATHS = {
   main: court => court === 'main' ? [[0, -20], [0, 13.5]] : [[0, -20], [0, 0], [14, 0]],
@@ -57,10 +63,47 @@ class Recoil {
   }
 }
 
+// The town again for the low camera, cut into small squares. It looks far up the street, where a stretch from the first thing in sight to the last would be most
+// of the town, though a good part of that is off to the sides or behind a house. So only the squares in sight are drawn, the nearest first, from one list of
+// corners. The list is written anew when another square comes into sight, with a little to spare, or when a good part of it has left. While she runs that is ten to twenty times a second.
+const SQUARE = 2, SPARE = 0.3, WET_AT = 10, EYE = new T.Frustum(), LENS_OF = new T.Matrix4(), WIDER = new T.Box3();
+// Within a square the triangles are kept by which way they face, because those that turn their backs would only be thrown out by the chip once it had worked out
+// where they are: the far sides of all the houses. Do all of these turn away from the eye, and from every spot up to STEP_OFF metres from it? deep: from its mirror
+// image under the street as well.
+const STEP_OFF = 1, turned = ({ box: { min: a, max: b }, lo, hi }, e, deep) => {
+  const x = e.x - b.x - STEP_OFF, X = e.x - a.x + STEP_OFF, y = (deep ? -e.y : e.y) - b.y - STEP_OFF, Y = e.y - a.y + STEP_OFF, z = e.z - b.z - STEP_OFF, Z = e.z - a.z + STEP_OFF;
+  return max(lo.x * x, lo.x * X, hi.x * x, hi.x * X) + max(lo.y * y, lo.y * Y, hi.y * y, hi.y * Y) + max(lo.z * z, lo.z * Z, hi.z * z, hi.z * Z) < -0.001;
+};
+class Squares {
+  // fixed: from batch.js. houses: those of its pieces that can turn see-through. They are drawn on their own while they are. size: metres to a side.
+  constructor(scene, fixed, houses = [], size = SQUARE) {
+    const { full, mesh, ranges } = fixed, p = mesh.geometry.attributes.position.array, Index = full.constructor, g = new T.BufferGeometry(), all = new Map(), at = new T.Vector3(), house = new Array(full.length / 3), one = this.one = mesh.material.side === T.FrontSide, U = new T.Vector3(), V = new T.Vector3(); this.old = fixed.parts; this.from = mesh; this.n = 0; this.at = new T.Vector3(1e9, 0, 0);
+    for (const f of houses) { const { start, count } = ranges[f.piece]; house.fill(f, start / 3, (start + count) / 3); }
+    for (let q = 0; q < full.length; q += 3) {
+      const x = floor((p[full[q] * 3] + p[full[q + 1] * 3] + p[full[q + 2] * 3]) / 3 / size), z = floor((p[full[q] * 3 + 2] + p[full[q + 1] * 3 + 2] + p[full[q + 2] * 3 + 2]) / 3 / size), of = house[q / 3], X = [0, 1, 2].map(i => p[full[q + i] * 3]), Z = [0, 1, 2].map(i => p[full[q + i] * 3 + 2]), long = max(...X) - min(...X) > size || max(...Z) - min(...Z) > size, key = `${x},${z},${of ? of.piece : ''},${long}`;          // one long wall would put its whole square in sight
+      let c = all.get(key); if (!c) all.set(key, c = { box: new T.Box3(), of, z, n: 0, on: false, sides: new Map() });
+      at.fromArray(p, full[q] * 3); U.fromArray(p, full[q + 1] * 3).sub(at); V.fromArray(p, full[q + 2] * 3).sub(at); U.cross(V).normalize(); const way = one ? `${round(U.x * 2)},${round(U.y * 2)},${round(U.z * 2)}` : '';
+      let f = c.sides.get(way); if (!f) c.sides.set(way, f = { l: [], box: new T.Box3(), lo: new T.Vector3().setScalar(one ? 1 : -1), hi: new T.Vector3().setScalar(one ? -1 : 1) }); f.lo.min(U); f.hi.max(U); for (let i = 0; i < 3; i++) { const n = full[q + i]; f.l.push(n); f.box.expandByPoint(at.fromArray(p, n * 3)); }
+    }
+    this.list = [...all.values()].sort((a, b) => b.z - a.z); for (const c of this.list) { c.sides = [...c.sides.values()]; for (const f of c.sides) { f.l = Index.from(f.l); c.box.union(f.box); } c.box.expandByScalar(0.1); c.box.getSize(at); c.big = max(at.x, at.z) > SQUARE * 2; }
+    for (const k in mesh.geometry.attributes) g.setAttribute(k, mesh.geometry.attributes[k]); g.setIndex(this.index = new T.BufferAttribute(new Index(full.length), 1).setUsage(T.DynamicDrawUsage)); g.setDrawRange(0, 0);
+    const m = this.mesh = new T.Mesh(g, mesh.material); m.name = `${mesh.name}, square by square`; m.matrixAutoUpdate = m.frustumCulled = false; m.receiveShadow = mesh.receiveShadow; m.renderOrder = mesh.renderOrder; m.layers.mask = 0; scene.add(m);
+  }
+  // EYE is ready. hidden: whether a box is behind a house. e, deep: see turned.
+  draw(on, hidden, e, deep) {
+    on &&= this.from.visible; this.mesh.layers.mask = on ? 1 : 0; if (!on) return; for (const m of this.old) m.layers.mask = 0;
+    let fresh = this.one && !(max(abs(e.x - this.at.x), abs(e.y - this.at.y), abs(e.z - this.at.z)) < STEP_OFF), seen = 0;
+    if (!fresh) for (const c of this.list) { const away = c.of?.ghost.visible, see = !away && EYE.intersectsBox(c.box) && (c.big || !hidden(c.box)); if (see) seen += c.n; if (see && !c.on || c.on && away) { fresh = true; break; } } if (!fresh && seen >= this.n * 0.8) return;
+    let n = 0; const to = this.index; this.at.copy(e);
+    for (const c of this.list) { const was = n; c.on = !c.of?.ghost.visible && EYE.intersectsBox(WIDER.copy(c.box).expandByScalar(SPARE)) && (c.big || !hidden(WIDER)); if (c.on) for (const f of c.sides) if (!turned(f, e, deep)) { to.array.set(f.l, n); n += f.l.length; } c.n = n - was; }
+    to.clearUpdateRanges(); to.addUpdateRange(0, n); to.needsUpdate = true; this.mesh.geometry.setDrawRange(0, this.n = n);
+  }
+}
+
 export class View {
-  // tier: from tiers.js. path: hdr, noaa or direct, see post.js.
-  constructor(canvas, { tier = TIERS.phone, path = 'hdr', ink = false } = {}) {
-    this.canvas = canvas; this.tier = tier; this.step = tier.steps[tier.start]; const how = choosePath(path, tier), direct = how.path === 'direct'; if (direct) finishInMaterials();
+  // tier: from tiers.js. path: hdr, noaa or direct, see post.js. low: the camera behind Bella's shoulder, from ?cam=low.
+  constructor(canvas, { tier = TIERS.phone, path = 'hdr', ink = false, low = false } = {}) {
+    this.canvas = canvas; this.tier = tier; this.low = low; this.rig = null; this.step = tier.steps[tier.start]; const how = choosePath(path, tier), direct = how.path === 'direct'; if (direct) finishInMaterials();
     // Only the direct path needs smoothing and depth on the canvas itself. Elsewhere the last pass covers it whole.
     const r = this.renderer = new T.WebGLRenderer({ canvas, antialias: direct, depth: direct, stencil: false, alpha: false, powerPreference: 'high-performance' }); r.info.autoReset = false;
     this.post = new Post(r, how, tier.extras);
@@ -80,8 +123,48 @@ export class View {
     // Whatever later sessions add. Each looks after itself; the loops below keep them in step.
     this.parts = [this.fog = new Fog(this), this.sprites = new Sprites(this), this.trails = new Trails(this), this.foliage = new Foliage(this), this.hero = new Hero(this)];
     if (tier.extras) this.parts.push(this.desktop = new Desktop(this));          // mirrors, more leaves and sparks. A phone never gets here
+    if (low) { this.goLow(); this.thinOut(); }
     this.warmUp(); this.watchChip();
   }
+  // What the town has to have ready for the low camera. frame.js says where that stands.
+  goLow() {
+    const W = this.world, line = this.skyline = new Skyline(), { moonDisc: moon, backdrop } = W, { at, r, eye } = LOW_MOON;
+    this.scene.traverse(o => { const g = o.geometry; if (o.isMesh && o.visible && !o.isInstancedMesh && !g.isInstancedBufferGeometry && g.index && /^(town|leaves)/.test(o.material.userData.kind || '') && !/from above/.test(o.name) && !this.moving(o)) line.add(g.attributes.position.array, g.index.array); }); line.finish();
+    // A house turns see-through when its walls are in the way. From down here a line that only grazes the roof is no reason.
+    for (const f of W.fade) if (!f.at) { f.box = f.box.clone().expandByVector(new T.Vector3(-0.3, 0, -0.3)); f.box.max.y = 3; }
+    moon.position.set(...at); moon.scale.setScalar(r); moon.updateMatrix(); moon.updateMatrixWorld(); const box = new T.Box3().setFromObject(moon); moon.intersectsFrustum = f => f.intersectsBox(box);
+    // The sky is a dome round the middle of town, and its glow is told by where on the dome the moon stands.
+    const e = new T.Vector3(...eye), way = moon.position.clone().sub(e).normalize(), b = e.dot(way); backdrop.u.uMoonAt.value.copy(e).addScaledVector(way, -b + Math.sqrt(b * b - e.lengthSq() + 330 * 330)).normalize();
+  }
+  // It also sees much more than the high one, so what does not show is left out: squares of town, and cats, that are off to the side or behind a house, and
+  // shadows of whoever stands outside the fighters' shadow map or well out of the picture.
+  thinOut() {
+    const { scene, camera, skyline: line } = this, W = this.world, stage = Stage.of(scene), dark = stage.shadows.moving, { sees } = stage, { put } = dark, before = scene.onBeforeRender, eye = camera.position;
+    const lots = [new Squares(scene, W.town.still, W.fade.filter(f => f.piece !== undefined)), new Squares(scene, this.foliage.still)]; if (this.desktop?.plants) lots.push(new Squares(scene, this.desktop.plants));
+    const hills = W.backdrop.far; lots.push(new Squares(scene, { full: hills.geometry.index.array, mesh: hills, ranges: [], parts: [hills] }, [], 40)); this.lots = lots;          // they stand all round the town
+    const behind = (x, y, z, r) => { const dx = x - eye.x, dz = z - eye.z, l = hypot(dx, dz); if (l < 4) return false; for (const k of [0, 1, -1]) if (!line.hides(eye, x - dz / l * r * k, y, z + dx / l * r * k, 3)) return false; return true; };
+    const hidden = ({ min: a, max: b }) => behind((a.x + b.x) / 2, b.y + 0.9, (a.z + b.z) / 2, hypot(b.x - a.x, b.z - a.z) / 2 + 0.2);
+    stage.sees = (x, y, z, r) => sees.call(stage, x, y, z, r) && !(this.shoulder && behind(x, y + r, z, r));
+    dark.put = (shape, joint) => { const c = this.shadows.near.target.position, d = stage.data, o = joint * 16; if (!this.shoulder || hypot(d[o + 3] - c.x, d[o + 11] - c.z) < LOW_REACH + 2.5 && sees.call(stage, d[o + 3], d[o + 7], d[o + 11], 3.4)) put.call(dark, shape, joint); };
+    // Puddles are ruffled and dim, and mirroring everything would be too much for a night with a crowd. So the desktop's extra plants are left out of them, and what is
+    // finest on a cat WET_AT metres off, his face too. In the street itself everybody keeps his.
+    let wet = false; const mirror = this.desktop?.mirror?.cam, garden = this.desktop?.plants && lots[2];
+    if (mirror) {
+      const { fill } = this.troupes.grunt, draw = fill.put, plain = new Map(), corners = PIECE * 3, at = (shape, c) => ((shape.first + floor(c / corners)) * fill.step + 1) * 4 + c % corners * 12 + 3;
+      for (const n of ['grunt', 'zoomie', 'chonk']) {
+        const { body, keys } = this.troupes[n], parts = createCharacter(n), few = fill.shape(keys.map((k, joint) => ({ geo: parts[k], joint, shell: true }))), d = fill.data; let from = 0, to = 0; plain.set(body, few);
+        for (const k of keys) { const g = parts[k], all = (g.index || g.attributes.position).count, some = g.userData.shell || all; for (let i = 0; i < some; i++) d[at(few, to + i)] = d[at(body, from + i)]; from += all; to += some; }          // his ears and tail hang from the same joints
+      }
+      fill.put = (shape, joint) => { const less = wet && plain.get(shape), d = stage.data, o = joint * 16; draw.call(fill, less && hypot(d[o + 3] - eye.x, d[o + 11] - eye.z) > WET_AT ? less : shape, joint); };
+    }
+    scene.onBeforeRender = (r, s, c, to) => {
+      wet = this.shoulder && c === mirror; before.call(scene, r, s, c, to); const on = this.shoulder && (c === camera || c === mirror) && !highUp(camera); for (const l of lots.slice(1)) for (const m of l.old) m.layers.mask = 1;
+      // The puddles see the same squares upside down, so there what is above and below the picture counts too.
+      if (on) { EYE.setFromProjectionMatrix(LENS_OF.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth); if (mirror) EYE.planes[2].copy(EYE.planes[3].copy(EYE.planes[4])); } for (const l of lots) l.draw(on, hidden, eye, !!mirror); if (on && wet && garden) garden.mesh.layers.mask = 0;
+    };
+  }
+  // Is the low camera the one behind her now? The title, the maps and the dawn have views of their own.
+  get shoulder() { return this.low && (this.mode === 'night' || this.mode === 'now'); }
   // iOS may take the graphics chip away and give it back empty. three.js restarts itself; what was only ever on the chip is made again here:
   // the paving and openness pictures, both shadow maps, the grade, every shader, and tonight's cheese, from a list of the splats so far.
   watchChip() {
@@ -158,7 +241,7 @@ export class View {
   }
   animOf(id) { let a = this.anim.get(id); if (!a) { if (this.anim.size > 90) this.anim.clear(); this.anim.set(id, a = { age: 9, k: 0, way: 0, thump: 9 }); } return a; }
   // A clean street, two fresh blobs for the lens, and nobody mid-tumble.
-  newNight() { for (const p of this.parts) p.newNight(); this.fx.wipe(); this.splats.length = 0; this.fx.clear(); this.anim.clear(); this.helmets.length = 0; this.licking = 0; LIGHT.uLick.value = 0; this.lensLeft = 2; this.lensAt = this.clock - 20; this.recoil = new Recoil(this.calm); for (const f of this.world.flames) f.lit = true; }
+  newNight() { for (const p of this.parts) p.newNight(); this.fx.wipe(); this.splats.length = 0; this.fx.clear(); this.anim.clear(); this.helmets.length = 0; this.licking = 0; LIGHT.uLick.value = 0; this.lensLeft = 2; this.lensAt = this.clock - 20; this.recoil = new Recoil(this.calm); this.rig = null; for (const f of this.world.flames) f.lit = true; }
   react(e) {
     if (e.type === 'swing') this.moves.swing(e); else if (e.type === 'strike' && e.third) this.moves.crown(e); else if (e.type === 'bark') this.moves.bark(e);
     const r = REACT[e.type]; if (r) { r.fx(this.fx, e); r.cam(this.recoil, e); }
@@ -212,6 +295,8 @@ export class View {
       const d = this.size.h / ppm / (2 * Math.tan(PLAN_FOV * PI / 360));
       const cx = 1 - ((i.l - i.r) / 2) / ppm, cz = 1.2 - ((i.t - i.b) / 2) / ppm;
       look.set(cx, 0, cz); pos.set(cx, d, cz + d * 0.01);
+    } else if (this.low && mode === 'window') { const a = sin(this.clock * 0.1); pos.set(3 + a, 10.5, this.camera.aspect < 0.9 ? 36 : 31); look.set(0.5, 3.4, -8); } else if (this.shoulder) {
+      const n = lowView({ w: this.size.w, h: this.size.h, x: f.x, z: f.z, yaw: this.yaw, wide: ease(this.wide), show: this.show, lean: this.lean, land: this.land, ...this.rig, close: mode === 'now' ? 1 : 0 }); look.set(...n.look); pos.set(...n.pos);
     } else if (mode === 'title') { const a = sin(this.clock * 0.12) * 0.16; pos.set(sin(a) * 26, 7.5, cos(a) * 21 - 2); look.set(0, 3.8, -14); if (this.camera.aspect < 0.8) pos.z += 9; } else if (mode === 'window') { pos.set(4 + sin(this.clock * 0.1), 17, 33); look.set(0, 1, 0); } else {
       const s = sin(this.yaw), c = cos(this.yaw);
       if (mode === 'now') {
@@ -242,13 +327,17 @@ export class View {
   moveCamera(dt, bella, sim) {
     if (sim) this.watchCourt(dt, sim); else this.wide = this.wideFor = this.lean = this.leanFor = this.show = this.showFor = 0;
     if (bella) {
-      const k = 1 - exp(-dt * 7); this.focus.x = lerp(this.focus.x, bella.vx, k); this.focus.z = lerp(this.focus.z, bella.vz, k);
+      const k = 1 - exp(-dt * (this.low ? 11 : 7)); this.focus.x = lerp(this.focus.x, bella.vx, k); this.focus.z = lerp(this.focus.z, bella.vz, k);
       const goal = bella.vx > 6.5 && abs(bella.vz) < 3 ? -0.5 : 0;     // the cellar street has its own angle
-      this.yaw = lerp(this.yaw, goal, 1 - exp(-dt * 2.2));
+      // The low camera turns further, to look right along it, and only turns back once she is well out on the court again.
+      if (this.low) this.turned = abs(bella.vz) < 3.2 && bella.vx > (this.turned ? 5.2 : 6.6);
+      this.yaw = lerp(this.yaw, this.low ? this.turned ? LOW_TURN : 0 : goal, 1 - exp(-dt * 2.2));
+      if (this.low) { const to = this.skyline.rig(this.focus.x, this.focus.z, this.yaw), r = this.rig ||= to; r.lift = lerp(r.lift, to.lift, 1 - exp(-dt * (to.lift > r.lift ? 6 : 3))); r.shift = lerp(r.shift, to.shift, 1 - exp(-dt * 4)); }
     }
+    this.sim = sim;
     const p = this.tmp, l = this.tmp2 ||= new T.Vector3();
     this.aim(this.mode, p, l, dt);
-    const top = this.mode === 'plan' || this.mode === 'map', want = top ? PLAN_FOV : LENS, b = this.blend < 1 ? min(1, this.blend + dt / this.blendTime) : 1;
+    const top = this.mode === 'plan' || this.mode === 'map', want = top ? PLAN_FOV : this.shoulder ? lowShot(this.size.w, this.size.h, ease(this.wide)).fov : LENS, b = this.blend < 1 ? min(1, this.blend + dt / this.blendTime) : 1;
     let fov = want;
     if (this.blend < 1) {
       this.blend = b;
@@ -263,26 +352,39 @@ export class View {
     this.camera.position.copy(this.pos);
     // At night the mist closes in just past what the player needs to see. Everywhere else it stays far off.
     if (top || this.fromFov < 39 && this.blend < 1 && this.mode !== 'night') this.fogTo(900, 990, 1);
+    else if (this.shoulder) { const s = lowShot(this.size.w, this.size.h, this.wide); this.fogTo(s.fogNear, s.fogFar, this.blend < 1 ? 1 : min(1, dt * 5)); }
     else if (this.mode === 'night') { const d = this.pos.distanceTo(this.look), n = nightShot(this.size.w, this.size.h, 0); this.fogTo(d + 3, max(n.fogFar, d + 26), this.blend < 1 ? 1 : min(1, dt * 5)); } else this.fogTo(60, 150, min(1, dt * 6));
-    const r = this.recoil; r.x = this.look.x; r.z = this.look.z; r.step(dt);
-    const eye = this.camera.position, t = this.tmp3 ||= new T.Vector3(); if (!top) { t.copy(this.look).sub(eye).normalize().multiplyScalar(r.p[3]); eye.add(t); eye.x += r.p[0] + r.jx; eye.y += r.p[1] + r.jy; eye.z += r.p[2]; t.set(this.look.x + r.p[0], this.look.y + r.p[1], this.look.z + r.p[2]); } else t.copy(this.look);
+    const r = this.recoil; r.x = this.look.x; r.z = this.look.z; r.step(dt); const give = this.shoulder ? 0.5 : 1;          // from close by, a shove looks twice as big
+    const eye = this.camera.position, t = this.tmp3 ||= new T.Vector3(); if (!top) { t.copy(this.look).sub(eye).normalize().multiplyScalar(r.p[3] * give); eye.add(t); eye.x += (r.p[0] + r.jx) * give; eye.y += (r.p[1] + r.jy) * give; eye.z += r.p[2] * give; t.set(this.look.x + r.p[0] * give, this.look.y + r.p[1] * give, this.look.z + r.p[2] * give); } else t.copy(this.look);
     this.camera.lookAt(t); this.camera.updateMatrixWorld(); const near = this.nearLimit(); if (abs(near - this.camera.near) > near * 0.02) { this.camera.near = near; this.camera.updateProjectionMatrix(); }
   }
   // As far out as nothing in the picture can be nearer than. Depth is finest just behind this limit, so 16 bits of it then go as far as 24 did.
   nearLimit() {
-    const p = this.camera.position, e = this.camera.matrixWorld.elements, ty = Math.tan(this.camera.fov * PI / 360), tx = ty * this.camera.aspect, fall = e[9] + ty * e[5]; let n = fall > 0.01 ? (p.y - LOW) / fall : 1;          // where the lowest line of sight comes down to LOW
+    if (this.shoulder) return this.nearLow(); const p = this.camera.position, e = this.camera.matrixWorld.elements, ty = Math.tan(this.camera.fov * PI / 360), tx = ty * this.camera.aspect, fall = e[9] + ty * e[5]; let n = fall > 0.01 ? (p.y - LOW) / fall : 1;          // where the lowest line of sight comes down to LOW
     for (const [x0, x1, top, z0, z1] of TALL) {
       let d = 1e9, l = 1e9, r = -1e9, b = 1e9, t = -1e9; for (let i = 0; i < 8; i++) { const x = (i & 1 ? x1 : x0) - p.x, y = (i & 2 ? top : 0) - p.y, z = (i & 4 ? z1 : z0) - p.z, u = x * e[0] + y * e[1] + z * e[2], v = x * e[4] + y * e[5] + z * e[6]; d = min(d, -(x * e[8] + y * e[9] + z * e[10])); l = min(l, u); r = max(r, u); b = min(b, v); t = max(t, v); }
       n = min(n, max(d, l / tx, -r / tx, b / ty, -t / ty));                         // a thing off to one side only comes into the picture further away
     }
     return max(1, n * 0.9);
   }
+  // Down among the houses that would leave next to nothing, so there everything is asked how near it is: the town square by square, and whoever is about.
+  nearLow() {
+    const p = this.camera.position, e = this.camera.matrixWorld.elements, ty = Math.tan(this.camera.fov * PI / 360), tx = ty * this.camera.aspect, lens = { e, tx, ty, fall: e[9] + ty * e[5] }, s = this.sim; let n = this.skyline.nearest(p, lens); if (lens.fall > 0.01) n = min(n, (p.y - 0.3) / lens.fall);
+    const post = (o, top, r) => { n = min(n, column(p, lens, o.x, top, o.z, r)); };
+    if (s) {
+      post(s.bella, 4.3, 1); post(s.indy, 2.4, 0.8); post(s.great, 3, 0.7); post(s.great, 2.1, 1.4); for (const m of s.poms) post(m, 1.8, 0.6); for (const i of s.items) post(i, 2.7, 1.9); for (const w of s.dropped) post(w, 1.4, 0.7); for (const w of s.shots) post(w, 1.6, 0.9); for (const h of this.helmets) post(h, 3, 0.5);
+      for (const c of s.cats) post(c, c.state === 'netted' ? 9 : (c.type === 'chonk' ? 3.5 : 2.5) + (c.air > 0 ? 2 : 0), c.type === 'chonk' ? 1.3 : 0.8);
+    }
+    return max(0.5, n * 0.92);
+  }
   project(x, y, z) {
     const v = this.pv ||= new T.Vector3(); v.set(x, y, z).project(this.camera);
     return { x: (v.x * 0.5 + 0.5) * this.size.w, y: (-v.y * 0.5 + 0.5) * this.size.h, nx: v.x, ny: v.y, front: v.z < 1 };
   }
-  visible(x, z) { const p = this.project(x, 0.6, z); return p.front && abs(p.nx) < 0.96 && abs(p.ny) < 0.94; }
-  stick(x, z) { const s = sin(this.yaw), c = cos(this.yaw); return { x: x * c + z * s, z: -x * s + z * c }; }
+  // From down there a house can hide a cat, and then he counts as out of the picture: he gets a marker, and nobody is hurt by what they could not see.
+  visible(x, z) { const p = this.project(x, 0.6, z); return p.front && abs(p.nx) < 0.96 && abs(p.ny) < 0.94 && !(this.shoulder && hypot(x - this.focus.x, z - this.focus.z) > 3 && this.skyline.hides(this.camera.position, x, 1, z)); }
+  // Up on the stick is always up the picture. The low camera asks where it really looks, so that holds in every turn it makes.
+  stick(x, z) { const a = this.low ? heading(this) : this.yaw, s = sin(a), c = cos(a); return { x: x * c + z * s, z: -x * s + z * c }; }
 
   // ---------- helmets ----------
   // A beaten cat's helmet flies off, bounces, and stays in the street until dawn.
@@ -316,7 +418,7 @@ export class View {
     // The sky keeps time: Deep Night, Midnight for the biggest waves, then first light over the mountains.
     const playing = sim && this.mood === 'night', mix = playing ? nightMix(sim.time, sim.dawnAt, sim.light) : this.mood === 'night' ? { deep: 1, leak: 0 } : { [this.mood]: 1, leak: this.mood === 'dawn' ? 2 : 0 };
     W.setNight(mix, min(1, dt * 1.6), mix.leak); this.midnight = mix.midnight || 0;
-    const st = LIGHT.uStage.value; st.x = this.focus.x; st.y = this.focus.z; if (!sim) st.z = 0;
+    const st = LIGHT.uStage.value; st.x = this.focus.x; st.y = this.focus.z; if (!sim) st.z = 0; else if (this.low) st.z *= 0.6;          // whoever looks down the street wants to see the end of it
     W.setMoon(sim && isFinite(sim.dawnAt) ? min(1, sim.time / sim.dawnAt) : 0.12);
     for (const n of NAMES) R[n].begin();
     this.shadows.begin();
@@ -335,7 +437,8 @@ export class View {
     W.fadeFor(this.camera, sim ? sim.bella.vx : 0, sim ? sim.bella.vz : 0, dt, !!sim && this.mode === 'night');
     // From above, the fighters' map stretches over the whole town. The town's own map follows the moon and the traps.
     const top = this.mode === 'plan' || this.mode === 'map' || this.mode === 'window', traps = Object.values(W.items).map(i => i.key).join() + this.mode;
-    this.shadows.frame(camDt, this.look, this.camera.position, top ? REACH_TOWN : REACH_NEAR, traps, this.count = (this.count || 0) + 1, this.step.figures);
+    const low = !top && this.shoulder && (this.ahead ||= new T.Vector3()).set(this.focus.x - sin(this.yaw) * 4, 0, this.focus.z - cos(this.yaw) * 4);          // the low camera sees far up the street and nothing behind her
+    this.shadows.frame(camDt, low || this.look, this.camera.position, top ? REACH_TOWN : low ? LOW_REACH : REACH_NEAR, traps, this.count = (this.count || 0) + 1, this.step.figures);
     this.post.setHour(hour); this.draw();
   }
   // Bella, Indy and the Poms. Bella's clock stops with her during hit-stop; nobody else's does.
