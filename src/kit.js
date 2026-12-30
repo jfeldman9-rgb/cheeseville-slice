@@ -1,0 +1,245 @@
+// The building kit of the Gate district: blocks with their edges taken off, turned posts, cut boards, pipes, roofs, and what is made of them:
+// windows, doors, quoins, coping, barrels, crates, lanterns. A Kit writes straight into a Builder from geom.js, so everything ends up in the same few draws.
+//
+// Every corner carries `look`: skin, metal, smoothness, openness. The first byte is the glow of jewels and lamps elsewhere; here it also says what a surface is,
+// and mat-town.js paints stone, plaster, wood grain or roof tiles to match. Shapes built with Builder.of() keep skin 0 and work as before.
+import * as T from 'three';
+
+const { PI, sin, cos, min, max, abs, hypot, round, ceil } = Math, TAU = PI * 2, lerp = (a, b, k) => a + (b - a) * k;
+
+export const SKIN = { plain: 0, wall: 10, block: 12, plaster: 14, post: 16, beam: 18, roof: 20, soil: 22, leaf: 24, rind: 26, cloth: 28, flag: 30 };
+// name: [skin, metal, smoothness]
+const MADE = {
+  plain: [0, 0, 0], wall: [SKIN.wall, 0, 0.3], block: [SKIN.block, 0, 0.34], plaster: [SKIN.plaster, 0, 0.06], post: [SKIN.post, 0, 0.26], beam: [SKIN.beam, 0, 0.26], roof: [SKIN.roof, 0, 0.4], soil: [SKIN.soil, 0, 0.1],
+  leaf: [SKIN.leaf, 0, 0.14], rind: [SKIN.rind, 0, 0.44], cloth: [SKIN.cloth, 0, 0.16], flag: [SKIN.flag, 0, 0.32],
+  iron: [0, 0.7, 0.55], gilt: [0, 0, 0.5], gold: [0, 1, 0.76], brass: [0, 1, 0.72], wax: [38, 0, 0.9], glass: [255, 0, 0.9],
+};
+// The colours of the kit, as they look in Deep Night.
+export const INK = { stone: 0x8f79ab, pale: 0xb3a0c4, deep: 0x66548a, warm: 0xa58a9c, oak: 0x6b3f2e, dark: 0x4a2a2c, plank: 0x8a5636, iron: 0x2b1a40, gold: 0xf8a220, brass: 0xd08a24, teal: 0x15808f, cream: 0xe9d9c8, red: 0xa8283c, soil: 0x2e1f2c, clay: 0xb8602c };
+
+const Q = new T.Quaternion(), E = new T.Euler(), P = new T.Vector3(), ONE = new T.Vector3(1, 1, 1), M = new T.Matrix4(), byte = v => round(min(1, max(0, v)) * 255);
+
+export class Kit {
+  constructor(b, seed = 7) { this.b = b; this.m = new T.Matrix4(); this.saved = []; this.c = new T.Color(1, 1, 1); this.n = seed; this.open = 1; this.of('plain'); }
+  // The next throw of the dice. It is the same town every time.
+  r(lo = 0, hi = 1) { this.n = this.n * 16807 % 2147483647; return lo + (hi - lo) * (this.n - 1) / 2147483646; }
+  // What comes next is made of, and painted. vary: how much lighter or darker each piece may turn out.
+  of(name, color) { const s = MADE[name]; if (!s) throw Error(`no such surface: ${name}`); this.skin = s[0]; this.metal = byte(s[1]); this.smooth = byte(s[2]); if (color !== undefined) this.c.set(color); return this; }
+  paint(color, k = 1) { this.c.set(color).multiplyScalar(k); return this; }
+  vary(color, by = 0.1) { this.c.set(color).multiplyScalar(this.r(1 - by, 1 + by)); return this; }
+  // Everything fn builds is placed at (x, y, z) and turned: ry round the upright, then rx, then rz.
+  at(x, y, z, ry, fn, rx = 0, rz = 0) { this.saved.push(this.m.clone()); this.m.multiply(M.compose(P.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), ONE)); fn(this); this.m.copy(this.saved.pop()); return this; }
+  // Small things that throw no shadow.
+  fine(fn) { const was = this.b.fine; this.b.fine = true; fn(this); this.b.fine = was; return this; }
+
+  // ---------- corners and triangles ----------
+  // One corner: where, which way it faces, how bright its paint is and how open it is. Returns its number.
+  v(x, y, z, nx, ny, nz, k = 1, open = 1) {
+    const h = this.b.fine ? this.b.extra : this.b.main, e = this.m.elements, c = this.c;
+    h.pos.push(Math.fround(e[0] * x + e[4] * y + e[8] * z + e[12]), Math.fround(e[1] * x + e[5] * y + e[9] * z + e[13]), Math.fround(e[2] * x + e[6] * y + e[10] * z + e[14]));
+    h.nor.push(e[0] * nx + e[4] * ny + e[8] * nz, e[1] * nx + e[5] * ny + e[9] * nz, e[2] * nx + e[6] * ny + e[10] * nz);
+    h.col.push(c.r * k, c.g * k, c.b * k); h.look.push(this.skin, this.metal, this.smooth, byte(open * this.open)); return h.pos.length / 3 - 1;
+  }
+  // One triangle, turned so that it faces the way its corners do. Slivers are left out.
+  t(a, b, c) {
+    const h = this.b.fine ? this.b.extra : this.b.main, p = h.pos, n = h.nor, i = a * 3, j = b * 3, k = c * 3;
+    const ux = p[j] - p[i], uy = p[j + 1] - p[i + 1], uz = p[j + 2] - p[i + 2], vx = p[k] - p[i], vy = p[k + 1] - p[i + 1], vz = p[k + 2] - p[i + 2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    if (x * x + y * y + z * z < 1e-12) return; if (x * (n[i] + n[j] + n[k]) + y * (n[i + 1] + n[j + 1] + n[k + 1]) + z * (n[i + 2] + n[j + 2] + n[k + 2]) < 0) h.idx.push(a, c, b); else h.idx.push(a, b, c);
+  }
+  q(a, b, c, d) { this.t(a, b, c); this.t(a, c, d); }
+  // A flat patch with four corners, going round. open: one number, or one for each corner.
+  flat(a, b, c, d, n, open = 1, k = 1) { const f = (p, i) => this.v(...p, ...n, k, Array.isArray(open) ? open[i] : open); this.q(f(a, 0), f(b, 1), f(c, 2), f(d, 3)); return this; }
+
+  // ---------- shapes ----------
+  // A box with its edges taken off by c. The corners that are left are shared, so light runs softly round every edge for the price of a plain box.
+  // faces: the sides to make: l r (x), d u (y), b f (z). An edge is only taken off between two sides that are there. low, high: brightness at the foot and the top.
+  block(x, y, z, w, h, d, { c = min(0.035, w * 0.3, h * 0.3, d * 0.3), faces = 'lrdubf', low = 0.84, high = 1.08, open = 1, foot = open, rx = 0, ry = 0, rz = 0 } = {}) {
+    if (rx || ry || rz) return this.at(x, y, z, ry, () => this.block(0, 0, 0, w, h, d, { c, faces, low, high, open, foot }), rx, rz);
+    const H = [w / 2, h / 2, d / 2], has = [[faces.includes('l'), faces.includes('r')], [faces.includes('d'), faces.includes('u')], [faces.includes('b'), faces.includes('f')]], F = [[], [], []], o = [x, y, z], p = [0, 0, 0], n = [0, 0, 0];
+    for (let a = 0; a < 3; a++) for (const s of [0, 1]) {
+      if (!has[a][s]) continue; const b = (a + 1) % 3, e = (a + 2) % 3, l = []; n[0] = n[1] = n[2] = 0; n[a] = s * 2 - 1; p[a] = n[a] * H[a];
+      for (const sb of [0, 1]) for (const se of [0, 1]) { p[b] = (sb * 2 - 1) * (H[b] - (has[b][sb] ? c : 0)); p[e] = (se * 2 - 1) * (H[e] - (has[e][se] ? c : 0)); const up = p[1] / H[1] * 0.5 + 0.5; l.push(this.v(o[0] + p[0], o[1] + p[1], o[2] + p[2], n[0], n[1], n[2], lerp(low, high, up), lerp(foot, open, up))); }
+      this.q(l[0], l[1], l[3], l[2]); F[a][s] = l;
+    }
+    if (!(c > 0)) return this;
+    const on = (a, s, b, t, u) => F[a][s][b === (a + 1) % 3 ? t * 2 + u : u * 2 + t];           // the corner of side (a, s) toward side (b, t), at end u of the third way
+    for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) for (const s of [0, 1]) for (const t of [0, 1]) if (F[a][s] && F[b][t]) this.q(on(a, s, b, t, 0), on(a, s, b, t, 1), on(b, t, a, s, 1), on(b, t, a, s, 0));
+    for (const i of [0, 1]) for (const j of [0, 1]) for (const k of [0, 1]) if (F[0][i] && F[1][j] && F[2][k]) this.t(on(0, i, 1, j, k), on(1, j, 2, k, i), on(2, k, 0, i, j));
+    return this;
+  }
+  // A flat convex shape cut from a board: corners in x and y, from z to z + d, its front edge taken off by c. soft: the rim is a curve, not corners.
+  cut(pts, z, d, { c = 0.02, soft = false, low = 0.84, high = 1.08, open = 1, back = false, rim = null } = {}) {
+    let area = 0; const n = pts.length; for (let i = 0; i < n; i++) { const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % n]; area += ax * by - bx * ay; } if (area < 0) pts = [...pts].reverse();
+    const ys = pts.map(p => p[1]), y0 = min(...ys), y1 = max(...ys), k = y => lerp(low, high, (y - y0) / max(1e-6, y1 - y0)), out = pts.map(([ax, ay], i) => { const [bx, by] = pts[(i + 1) % n], l = hypot(bx - ax, by - ay) || 1; return [(by - ay) / l, (ax - bx) / l]; });
+    const front = pts.map(([x, y], i) => { const [ax, ay] = out[(i + n - 1) % n], [bx, by] = out[i], f = c / max(0.3, 1 + ax * bx + ay * by); return this.v(x - (ax + bx) * f, y - (ay + by) * f, z + d, 0, 0, 1, k(y), open); });
+    for (let i = 1; i < n - 1; i++) this.t(front[0], front[i], front[i + 1]);
+    if (back) { const l = pts.map(([x, y]) => this.v(x, y, z, 0, 0, -1, k(y), open)); for (let i = 1; i < n - 1; i++) this.t(l[0], l[i], l[i + 1]); }
+    for (let i = 0; i < n; i++) {
+      if (rim && !rim(i, out[i])) continue; const j = (i + 1) % n, [ax, ay] = pts[i], [bx, by] = pts[j]; let [m0, m1] = [out[i], out[i]];
+      if (soft) { const mid = (p, q) => { const x = p[0] + q[0], y = p[1] + q[1], l = hypot(x, y) || 1; return [x / l, y / l]; }; m0 = mid(out[(i + n - 1) % n], out[i]); m1 = mid(out[i], out[j]); }
+      const a = this.v(ax, ay, z + d - c, m0[0], m0[1], 0, k(ay), open), b = this.v(bx, by, z + d - c, m1[0], m1[1], 0, k(by), open); if (c > 0) this.q(front[i], front[j], b, a);
+      this.q(a, b, this.v(bx, by, z, m1[0], m1[1], 0, k(by) * 0.8, open), this.v(ax, ay, z, m0[0], m0[1], 0, k(ay) * 0.8, open));
+    }
+    return this;
+  }
+  // Turned on a lathe. prof: [radius, height] from the bottom up. Bends sharper than `hard` keep their edge.
+  turn(x, y, z, prof, n = 10, { hard = 0.75, from = 0, arc = TAU, low = 0.84, high = 1.08, open = 1, foot = open, flat = false } = {}) {
+    const whole = arc >= TAU - 1e-6, m = whole ? n : n + 1, y0 = prof[0][1], y1 = prof.at(-1)[1], N = [], seg = prof.length - 1; for (let i = 0; i < seg; i++) { const dr = prof[i + 1][0] - prof[i][0], dy = prof[i + 1][1] - prof[i][1], l = hypot(dr, dy) || 1; N.push([dy / l, -dr / l]); }
+    const ring = (i, [nr, ny]) => { const [r, h] = prof[i], up = (h - y0) / max(1e-6, abs(y1 - y0)), l = []; for (let j = 0; j < m; j++) { const a = from + arc * j / n, s = sin(a), c = cos(a); l.push(this.v(x + r * s, y + h, z + r * c, nr * s, ny, nr * c, lerp(low, high, up), lerp(foot, open, up))); } return l; };
+    if (flat) {                         // every side a flat face, like a cut post
+      for (let i = 0; i < seg; i++) for (let j = 0; j < n; j++) { const a = from + arc * j / n, b = from + arc * (j + 1) / n, mid = (a + b) / 2, [nr, ny] = N[i], at = (k, w) => { const [r, h] = prof[k], up = (h - y0) / max(1e-6, abs(y1 - y0)); return this.v(x + r * sin(w), y + h, z + r * cos(w), nr * sin(mid), ny, nr * cos(mid), lerp(low, high, up), lerp(foot, open, up)); }; this.q(at(i, a), at(i, b), at(i + 1, b), at(i + 1, a)); }
+      return this;
+    }
+    let last = null;
+    for (let i = 0; i < seg; i++) {
+      const joined = (p, q) => p && q && p[0] * q[0] + p[1] * q[1] > hard, avg = (p, q) => { const a = p[0] + q[0], b = p[1] + q[1], l = hypot(a, b) || 1; return [a / l, b / l]; };
+      const lo = last && joined(N[i - 1], N[i]) ? last : ring(i, N[i]), hi = ring(i + 1, joined(N[i], N[i + 1]) ? avg(N[i], N[i + 1]) : N[i]);
+      for (let j = 0; j < n; j++) { const k = (j + 1) % m; this.q(lo[j], lo[k], hi[k], hi[j]); } last = hi;
+    }
+    return this;
+  }
+  // A round bar through a row of places. r: its radius, or one for each place.
+  pipe(pts, r, n = 5, { open = 1 } = {}) {
+    const R = i => Array.isArray(r) ? r[i] : r, t = new T.Vector3(), u = new T.Vector3(), w = new T.Vector3(); let last = null;
+    pts.forEach((p, i) => {
+      const a = pts[max(0, i - 1)], b = pts[min(pts.length - 1, i + 1)]; t.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(); u.set(abs(t.y) > 0.9 ? 1 : 0, abs(t.y) > 0.9 ? 0 : 1, 0).cross(t).normalize(); w.crossVectors(t, u); const l = [];
+      for (let j = 0; j < n; j++) { const q = j / n * TAU, s = sin(q), c = cos(q), nx = u.x * c + w.x * s, ny = u.y * c + w.y * s, nz = u.z * c + w.z * s, k = R(i); l.push(this.v(p[0] + nx * k, p[1] + ny * k, p[2] + nz * k, nx, ny, nz, 1, open)); }
+      if (last) for (let j = 0; j < n; j++) { const k = (j + 1) % n; this.q(last[j], last[k], l[k], l[j]); } last = l;
+    });
+    return this;
+  }
+  // A board that follows a line in the y-z plane: th thick, from x to x + w.
+  strip(pts, x, w, th) {
+    const n = pts.length, side = pts.map((p, i) => { const a = pts[max(0, i - 1)], b = pts[min(n - 1, i + 1)], dz = b[1] - a[1], dy = b[0] - a[0], l = hypot(dy, dz) || 1; return [dz / l, -dy / l]; });     // pts are [y, z]; side points up from the board
+    for (let i = 0; i < n - 1; i++) {
+      const [y0, z0] = pts[i], [y1, z1] = pts[i + 1], [a, b] = [side[i], side[i + 1]].map(s => s[0] < 0 ? [-s[0], -s[1]] : s), k = th / 2, C = (X, up, nx, ny0, nz0, ny1, nz1, br) => [this.v(X, y0 + a[0] * k * up, z0 + a[1] * k * up, nx, ny0, nz0, br), this.v(X, y1 + b[0] * k * up, z1 + b[1] * k * up, nx, ny1, nz1, br)];
+      for (const [up, sg] of [[1, 1], [-1, -1]]) { const l = C(x, up, 0, a[0] * sg, a[1] * sg, b[0] * sg, b[1] * sg, up > 0 ? 1.15 : 0.7), r = C(x + w, up, 0, a[0] * sg, a[1] * sg, b[0] * sg, b[1] * sg, up > 0 ? 1.15 : 0.7); this.q(l[0], l[1], r[1], r[0]); }
+      for (const [X, sg] of [[x, -1], [x + w, 1]]) { const u = C(X, 1, sg, 0, 0, 0, 0, 1.08), d = C(X, -1, sg, 0, 0, 0, 0, 0.82); this.q(u[0], u[1], d[1], d[0]); }
+    }
+    return this;
+  }
+  // A curved sheet. at(u, v) gives the place, for u and v from 0 to 1. paint(u, v) may give [r, g, b, open] for each corner.
+  // Roofs use it with skin `roof`, where the paint is not a colour: tiles along, rows up from the eaves, and which cheese.
+  sheet(nu, nv, at, paint = null, flip = false) {
+    const id = [], e = 1e-3, sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], c = this.c.clone();
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      const u = i / nu, v = j / nv, p = at(u, v), a = sub(at(min(1, u + e), v), at(max(0, u - e), v)), b = sub(at(u, min(1, v + e)), at(u, max(0, v - e))); let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; const l = (hypot(...n) || 1) * (flip ? -1 : 1); n = n.map(x => x / l);
+      const k = paint?.(u, v); if (k) this.c.setRGB(k[0], k[1], k[2]); id.push(this.v(...p, ...n, 1, k?.[3] ?? 1));
+    }
+    this.c.copy(c); for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i; this.q(id[a], id[a + 1], id[a + nu + 2], id[a + nu + 1]); }
+    return this;
+  }
+
+  // ---------- pieces. On a wall, x runs along it, y up, and z toward you ----------
+  // A lit pane. Its paint says where on the pane a spot is and which window it is, and mat-town.js puts the room behind it.
+  pane(x, y, w, h, z = 0.02, seed = this.r()) {
+    const s = [this.skin, this.metal, this.smooth]; this.of('glass'); const c = this.c.clone(), at = (sx, sy) => { this.c.setRGB(4 + sx, sy, seed); return this.v(x + (sx - 0.5) * w, y + (sy - 0.5) * h, z, 0, 0, 1); };
+    this.q(at(0, 0), at(1, 0), at(1, 1), at(0, 1)); [this.skin, this.metal, this.smooth] = s; this.c.copy(c); return this;
+  }
+  // One shutter, folded back against the wall. s: -1 hangs left of the window, 1 right.
+  shutter(x, y, w, h, s, color) {
+    return this.at(x, y, 0.05, s * -0.22, () => {
+      this.of('post'); for (let i = 0; i < 3; i++) { this.vary(color, 0.09); this.block(s * w * (i + 0.5) / 3, 0, 0.02, w / 3 - 0.012, h * (i === 1 ? 1 : 0.985), 0.05, { c: 0.012, faces: 'lruf' }); }
+      this.of('beam').paint(color, 0.72); for (const f of [-0.33, 0.33]) this.block(s * w / 2, h * f, 0.06, w * 0.9, 0.075, 0.035, { c: 0.01, faces: 'udf' });
+      this.of('iron', INK.iron); for (const f of [-0.33, 0.33]) this.block(s * w * 0.12, h * f, 0.085, w * 0.24, 0.035, 0.02, { c: 0, faces: 'uf' });
+    });
+  }
+  // A window with frame, crossbars, sill and lintel. shut: which shutters it has, [left, right]. box: a flower box under it.
+  window(x, y, w, h, { frame = INK.oak, shutters = INK.teal, shut = [1, 1], box = false, stone = false, wide = w * 0.5, plain = false } = {}) {
+    this.fine(() => {
+      this.pane(x, y, w, h); this.of('post', frame); const t = plain ? 0.08 : 0.1;
+      for (const s of [-1, 1]) this.block(x + s * (w / 2 + t / 2 - 0.01), y, 0.055, t, h + t, 0.11, { c: 0.018, faces: 'lrf' }); this.of('beam', frame); this.block(x, y + h / 2 + t / 2 - 0.01, 0.055, w + t * 1.4, t, 0.11, { c: 0.018, faces: 'udf' });
+      this.block(x, y, 0.045, 0.05, h, 0.05, { c: 0, faces: 'lrf' }); this.block(x, y + h * 0.12, 0.045, w, 0.045, 0.045, { c: 0, faces: 'udf' });
+      if (plain) { this.block(x, y - h / 2 - 0.05, 0.07, w + 0.24, 0.09, 0.14, { c: 0.015, faces: 'udf' }); return; }
+      shut.forEach((on, i) => { const s = i * 2 - 1; if (on) this.shutter(x + s * (w / 2 + 0.1), y, wide, h + 0.1, s, shutters); });
+    });
+    if (plain) return this;
+    // A stone sill on two small brackets, and a beam or an arched stone over the window.
+    this.of('block'); this.vary(INK.pale, 0.05).block(x, y - h / 2 - 0.07, 0.12, w + 0.36, 0.11, 0.25, { c: 0.028, faces: 'lrduf' }); this.fine(() => { this.paint(INK.stone); for (const s of [-1, 1]) this.block(x + s * w * 0.36, y - h / 2 - 0.18, 0.07, 0.1, 0.13, 0.12, { c: 0.02, faces: 'lrdf' }); });
+    const top = y + h / 2 + 0.08, a = w / 2 + 0.2;
+    if (stone) { this.fine(() => { for (let i = 0; i < 5; i++) { const f = (i - 2) / 2.5, g = (i - 1) / 2.5, u0 = f * a - a * 0.2, u1 = g * a - a * 0.2, lift = u => 0.13 * (1 - (u / a) ** 2), key = i === 2 ? 0.05 : 0; this.vary(i % 2 ? INK.stone : INK.pale, 0.05).cut([[u0 + 0.008 + x, top + lift(u0)], [u1 - 0.008 + x, top + lift(u1)], [u1 * 1.1 - 0.008 + x, top + lift(u1) + 0.2 + key], [u0 * 1.1 + 0.008 + x, top + lift(u0) + 0.2 + key]], 0, 0.12 + key, { c: 0.02 }); } }); } else { this.of('beam'); this.paint(frame, 0.85).cut([[x - a, top], [x + a, top], [x + a * 0.94, top + 0.13], [x, top + 0.2], [x - a * 0.94, top + 0.13]], 0, 0.17, { c: 0.022 }); }
+    if (box) { this.of('beam').vary(INK.plank, 0.08).block(x, y - h / 2 - 0.27, 0.2, w + 0.22, 0.24, 0.26, { c: 0.02, faces: 'lrduf' }); this.fine(() => { this.of('gilt', INK.gold).block(x, y - h / 2 - 0.2, 0.335, w + 0.2, 0.03, 0.02, { c: 0, faces: 'udf' }); this.of('soil', INK.soil).flat([x - w / 2, y - h / 2 - 0.16, 0.09], [x + w / 2, y - h / 2 - 0.16, 0.09], [x + w / 2, y - h / 2 - 0.16, 0.3], [x - w / 2, y - h / 2 - 0.16, 0.3], [0, 1, 0], 0.6); }); }
+    return this;
+  }
+  // An arched plank door in a stone frame, with iron straps, a step and a small tiled hood. y is the ground.
+  door(x, w, h, { color = 0x7c3b2a, hood = true, tone = 0.4 } = {}) {
+    const a = w / 2, rise = 0.17, lift = u => rise * (1 - (u / a) ** 2);
+    this.fine(() => { this.of('post'); for (let i = 0; i < 5; i++) { const u0 = -a + w * i / 5 + 0.006, u1 = -a + w * (i + 1) / 5 - 0.006; this.vary(color, 0.12).cut([[x + u0, 0.12], [x + u1, 0.12], [x + u1, h + lift(u1)], [x + u0, h + lift(u0)]], 0, 0.07, { c: 0.012, rim: (_, [nx]) => abs(nx) > 0.5 }); }
+      this.of('iron', INK.iron); for (const f of [0.26, 0.76]) this.block(x - w * 0.06, h * f + 0.06, 0.08, w * 0.8, 0.06, 0.03, { c: 0.01, faces: 'rudf' }); this.of('gold', INK.gold).turn(x + w * 0.3, h * 0.5, 0.1, [[0, -0.05], [0.045, -0.03], [0.055, 0], [0.045, 0.03], [0, 0.05]], 6); });
+    this.of('block'); for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const l = i % 2 ? 0.17 : 0.25; this.vary(i % 2 ? INK.stone : INK.pale, 0.06).block(x + s * (a + l / 2 - 0.02), 0.12 + (i + 0.5) * h / 4, 0.06, l, h / 4 - 0.014, 0.16, { c: 0.024, faces: 'lruf' }); }
+    for (let i = 0; i < 5; i++) { const u0 = -a - 0.04 + (w + 0.08) * i / 5, u1 = -a - 0.04 + (w + 0.08) * (i + 1) / 5, k = i === 2 ? 0.07 : 0; this.vary(i % 2 ? INK.stone : INK.pale, 0.06).cut([[x + u0 + 0.007, h + 0.1 + lift(u0)], [x + u1 - 0.007, h + 0.1 + lift(u1)], [x + u1 * 1.24 - 0.007, h + 0.34 + lift(u1) + k], [x + u0 * 1.24 + 0.007, h + 0.34 + lift(u0) + k]], 0, 0.15 + k, { c: 0.024 }); }
+    this.vary(INK.pale, 0.04).block(x, 0.06, 0.27, w + 0.5, 0.13, 0.56, { c: 0.035, faces: 'lruf' });
+    if (hood) {
+      const y = h + 0.52, l = a + 0.3; this.of('roof').sheet(2, 2, (u, v) => [x + (u * 2 - 1) * l, y + 0.05 + 0.42 * v ** 1.2, 0.72 - 0.68 * v], (u, v) => [(u * 2 - 1) * l / 0.42, v * 2, tone, 1]);
+      this.of('beam', INK.oak).block(x, y + 0.02, 0.7, l * 2 + 0.04, 0.09, 0.07, { c: 0.018, faces: 'lrudf' }); for (const s of [-1, 1]) { this.cutSide(x + s * (l - 0.1), [[y, 0], [y, 0.66], [y - 0.08, 0.66], [y - 0.5, 0.12], [y - 0.5, 0]], 0.09); }
+    }
+    return this;
+  }
+  // A board standing out from the wall, seen from the side: corners are [y, z], centred on x and w thick.
+  cutSide(x, pts, w) { return this.at(x, 0, 0, PI / 2, () => this.cut(pts.map(([y, z]) => [-z, y]), -w / 2, w, { c: min(0.02, w * 0.3), back: true })); }
+  // Dressed stones up a corner, long and short by turns. (x, z): the corner, sx, sz: which way is out.
+  quoins(x, z, sx, sz, y0, y1, { long = 0.52, short = 0.32, h = 0.3, c = 0.03, proud = 0.045 } = {}) {
+    const n = max(1, round((y1 - y0) / h)), hh = (y1 - y0) / n; this.of('block');
+    for (let i = 0; i < n; i++) { const w = i % 2 ? short : long, d = i % 2 ? long : short, e = proud + this.r(-0.008, 0.008); this.vary(i % 2 ? INK.stone : INK.pale, 0.09).block(x + sx * (e - w / 2), y0 + (i + 0.5) * hh, z + sz * (e - d / 2), w, hh - 0.018, d, { c, faces: 'ud' + (sx > 0 ? 'r' : 'l') + (sz > 0 ? 'f' : 'b') }); }
+    return this;
+  }
+  // A row of coping stones from (x0, z0) to (x1, z1), w wide and th thick, their undersides at y. No two are quite alike.
+  coping(x0, z0, x1, z1, y, { w = 0.46, th = 0.17, len = 0.64, c = 0.045, colors = [INK.pale, INK.stone, INK.warm] } = {}) {
+    const l = hypot(x1 - x0, z1 - z0), n = max(1, round(l / len)), a = Math.atan2(-(z1 - z0), x1 - x0); this.of('block');
+    const cuts = [0]; for (let i = 1; i < n; i++) cuts.push((i + this.r(-0.2, 0.2)) * l / n); cuts.push(l);
+    this.at(x0, y, z0, a, () => { for (let i = 0; i < n; i++) { const s = cuts[i + 1] - cuts[i]; this.vary(colors[(this.r() * colors.length) | 0], 0.1).block((cuts[i] + cuts[i + 1]) / 2, th / 2 + this.r(-0.014, 0.014), this.r(-0.018, 0.018), s - 0.022, th, w + this.r(-0.03, 0.02), { c, faces: 'lrubf', ry: this.r(-0.012, 0.012), rz: this.r(-0.012, 0.012), low: 0.72 }); } }); return this;
+  }
+  // The four faces of a stone wall, darker at the foot. pat: `wall` for laid stones.
+  body(x0, x1, z0, z1, y0, y1, { skin = 'wall', color = INK.stone, foot = 0.55, head = 0.8, lean = 0, sides = 'lrbf' } = {}) {
+    this.of(skin, color); const mid = y0 + (y1 - y0) * 0.45, L = lean;
+    const face = (ax, az, bx, bz, nx, nz) => { const o = (p, k) => [p[0] + nx * L * k, p[1], p[2] + nz * L * k]; this.flat(o([ax, y0, az], 1), o([bx, y0, bz], 1), [bx, mid, bz], [ax, mid, az], [nx, 0, nz], [foot, foot, 1, 1]).flat([ax, mid, az], [bx, mid, bz], [bx, y1, bz], [ax, y1, az], [nx, 0, nz], [1, 1, head, head]); };
+    if (sides.includes('f')) face(x0, z1, x1, z1, 0, 1); if (sides.includes('b')) face(x1, z0, x0, z0, 0, -1); if (sides.includes('r')) face(x1, z1, x1, z0, 1, 0); if (sides.includes('l')) face(x0, z0, x0, z1, -1, 0); return this;
+  }
+  // A square pier with a foot, a moulded cap and something on top: 'ball' or 'cheese'.
+  pier(x, z, w, h, top = 'ball') {
+    this.of('block'); this.vary(INK.stone, 0.06).block(x, 0.11, z, w + 0.16, 0.22, w + 0.16, { c: 0.045, faces: 'lrubf', foot: 0.6 }); this.vary(INK.pale, 0.05).block(x, 0.22 + (h - 0.22) / 2, z, w, h - 0.22, w, { c: 0.04, faces: 'lrbf' });
+    this.vary(INK.pale, 0.05).block(x, h + 0.05, z, w + 0.12, 0.1, w + 0.12, { c: 0.03, faces: 'lrdbf' }); this.vary(INK.pale, 0.05).block(x, h + 0.16, z, w + 0.22, 0.13, w + 0.22, { c: 0.05, faces: 'lrubf' });
+    if (top === 'ball') this.of('gold', INK.gold).turn(x, h + 0.2, z, [[0.1, 0], [0.07, 0.05], [0.13, 0.1], [0.165, 0.2], [0.13, 0.3], [0.05, 0.35], [0, 0.4]], 8);
+    if (top === 'cheese') { this.of('rind', INK.gold).turn(x, h + 0.22, z, [[0.2, 0], [0.24, 0.05], [0.24, 0.2], [0.2, 0.25], [0, 0.26]], 10); this.of('wax', 0xb3202f).turn(x, h + 0.22, z, [[0.246, 0.08], [0.246, 0.17]], 10); }
+    return this;
+  }
+  // A cask: staves that bulge, three hoops, a lid sunk in the rim.
+  barrel(x, y, z, r, h, { color = INK.plank, hoop = 'gilt', lid = null, lying = false } = {}) {
+    const go = () => { this.of('post', color).turn(0, 0, 0, [[r * 0.8, 0], [r * 0.95, h * 0.22], [r, h * 0.5], [r * 0.95, h * 0.78], [r * 0.8, h]], 12, { foot: 0.7 }); this.paint(color, 0.7).turn(0, 0, 0, [[r * 0.8, h], [r * 0.72, h], [r * 0.7, h - 0.05]], 12, { hard: 2 }); this.paint(lid ?? color, 0.9).turn(0, 0, 0, [[r * 0.71, h - 0.05], [0, h - 0.045]], 12);
+      this.of(hoop === 'iron' ? 'iron' : hoop, hoop === 'iron' ? INK.iron : INK.gold); for (const [f, k] of [[0.1, 0.875], [0.5, 1], [0.9, 0.875]]) this.turn(0, 0, 0, [[r * k + 0.012, h * f - 0.045], [r * k + 0.028, h * f - 0.03], [r * k + 0.028, h * f + 0.03], [r * k + 0.012, h * f + 0.045]], 12, { hard: 2 }); };
+    return lying ? this.at(x, y + r, z, lying === true ? 0 : lying, () => this.at(0, 0, -h / 2, 0, go, PI / 2)) : this.at(x, y, z, this.r(0, 6), go);
+  }
+  // A crate: boards inside a heavier frame, with a cross-brace on the sides you see.
+  crate(x, y, z, s, turn = 0, { h = s, color = 0x7f4a32 } = {}) {
+    return this.at(x, y, z, turn, () => {
+      const t = s * 0.13, a = s / 2; this.of('beam').vary(color, 0.08).block(0, h / 2, 0, s - 0.05, h - 0.04, s - 0.05, { c: 0, faces: 'lrubf', foot: 0.6 });
+      this.of('post'); for (const sx of [-1, 1]) for (const sz of [-1, 1]) this.vary(color, 0.1).paint(color, 0.66).block(sx * (a - t / 2), h / 2, sz * (a - t / 2), t, h, t, { c: 0.018, faces: sz > 0 ? 'lruf' : 'lrub' });
+      this.of('beam'); this.fine(() => { for (const [yy, k] of [[t / 2, 0.6], [h - t / 2, 0.75]]) { this.paint(color, k).block(0, yy, a - t / 2 + 0.004, s - t * 2, t, t, { c: 0.016, faces: 'udf' }); for (const sx of [-1, 1]) this.block(sx * (a - t / 2 + 0.004), yy, 0, t, t, s - t * 2, { c: 0.016, faces: sx > 0 ? 'udr' : 'udl' }); this.block(0, yy, -a + t / 2, s - t * 2, t, t, { c: 0, faces: 'ub' }); }
+        this.paint(color, 0.7).block(0, h / 2, a - t * 0.35, hypot(s - t * 2, h - t * 2), t * 0.8, 0.03, { c: 0, faces: 'udf', rz: Math.atan2(h - t * 2, s - t * 2) }); });
+    });
+  }
+  // A wheel of cheese lying down, with a waxed band. wedge: cut open, showing its holes.
+  wheel(x, y, z, r, h, { color = INK.gold, band = 0xd9601a, n = 12, turn = 0 } = {}) {
+    const b = h * 0.2; this.of('rind').vary(color, 0.05).turn(x, y, z, [[r - b, 0], [r, b], [r, h - b], [r - b, h], [0, h + 0.004]], n, { hard: 0.6, from: turn, low: 0.8 }); this.of('wax', band); this.skin = SKIN.rind; this.turn(x, y, z, [[r + 0.008, h * 0.36], [r + 0.012, h * 0.64]], n, { from: turn }); return this;
+  }
+  // A lantern on a post, or hung from a wall. The flame itself is in props.js, at the height y above the ground.
+  lantern(x, y, z, out = 0) {
+    const at = x + out * 0.35, iron = () => this.of('iron', INK.iron);
+    if (out) {                          // a scrolled arm on a wall plate
+      this.at(x, 0, z, out > 0 ? 0 : PI, () => {
+        iron().block(0.03, y + 0.36, 0, 0.05, 0.62, 0.15, { c: 0.015, faces: 'rudbf' }); this.of('gold', INK.gold).block(0.06, y + 0.6, 0, 0.03, 0.09, 0.09, { c: 0.015, faces: 'rudbf', rx: PI / 4 }); iron();
+        this.pipe([[0.04, y + 0.62, 0], [0.2, y + 0.68, 0], [0.38, y + 0.62, 0], [0.43, y + 0.53, 0], [0.36, y + 0.49, 0]], [0.028, 0.028, 0.024, 0.02, 0.014], 5); this.pipe([[0.04, y + 0.2, 0], [0.12, y + 0.32, 0], [0.24, y + 0.5, 0], [0.26, y + 0.64, 0]], 0.018, 4);
+      });
+    } else {
+      iron().turn(x, 0, z, [[0.24, 0], [0.24, 0.07], [0.19, 0.11], [0.17, 0.26], [0.11, 0.34], [0.12, 0.4], [0.065, 0.48]], 8, { flat: true, low: 0.9, foot: 0.6 }); iron().turn(x, 0, z, [[0.06, 0.48], [0.05, y - 0.62]], 6); this.of('gold', INK.gold).turn(x, 0, z, [[0.055, 0.86], [0.095, 0.9], [0.095, 0.94], [0.055, 0.98]], 7, { hard: 2 });
+      // A collar under the lamp and four leaves that hold it.
+      this.turn(x, y - 0.62, z, [[0.05, 0], [0.09, 0.035], [0.06, 0.08], [0.05, 0.14]], 7); iron(); for (let i = 0; i < 4; i++) { const a = i * PI / 2 + PI / 4, s = sin(a), c = cos(a); this.pipe([[x + s * 0.04, y - 0.52, z + c * 0.04], [x + s * 0.17, y - 0.44, z + c * 0.17], [x + s * 0.2, y - 0.33, z + c * 0.2], [x + s * 0.13, y - 0.27, z + c * 0.13]], [0.022, 0.02, 0.018, 0.01], 4); }
+    }
+    // The cage: a dish, six bars, a hipped lid in two steps and a gold finial.
+    iron().turn(at, y, z, [[0.03, -0.36], [0.1, -0.3], [0.2, -0.24], [0.2, -0.2], [0.15, -0.2]], 6, { flat: true, low: 1, high: 1.2 }); for (let i = 0; i < 6; i++) { const a = i * PI / 3, s = sin(a), c = cos(a); this.pipe([[at + s * 0.165, y - 0.21, z + c * 0.165], [at + s * 0.222, y + 0.22, z + c * 0.222]], 0.016, 3); }
+    this.turn(at, y, z, [[0.24, 0.2], [0.33, 0.215], [0.33, 0.25], [0.2, 0.37], [0.13, 0.42], [0.13, 0.46], [0.05, 0.54]], 6, { flat: true, low: 0.9, high: 1.25 }); this.of('gold', INK.gold).turn(at, y + 0.53, z, [[0.045, 0], [0.065, 0.045], [0.04, 0.09], [0.018, 0.12], [0, 0.2]], 6);
+    this.fine(() => { for (let i = 0; i < 6; i++) { const a = i * PI / 3; this.of('gold', INK.gold).block(at + sin(a) * 0.325, y + 0.235, z + cos(a) * 0.325, 0.05, 0.05, 0.05, { c: 0, faces: 'lrubf', ry: a }); } });
+    return this;
+  }
+}
+export const tau = TAU, mix = lerp, rows = (len, step) => max(1, ceil(len / step));
