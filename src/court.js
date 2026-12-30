@@ -9,7 +9,7 @@ import { ARC_HALF, ARC_R } from './config.js';
 const { PI, sin, cos, hypot, min, max } = Math, COG_AT = 7.62, PITS = [1, 3, 5, 7].map(k => k * PI / 4), M = new T.Matrix4(), RIM = 0.045;
 const dice = (a, b = 0) => { const v = sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); }, rgb = hex => new T.Color(hex).toArray(), polar = (r, a) => [r * sin(a), r * cos(a)];
 // The same three stones as in mat-street.js: slate, violet grey and worn pale. t runs from 0 to 1.
-const quarry = t => [[0.062, 0.142, 0.285], [0.058, 0.13, 0.25], [0.104, 0.208, 0.315]].map(([a, b, c]) => { const m = a + (b - a) * min(1, t * 2); return m + (c - m) * max(0, t * 2 - 1); });
+const quarry = t => [[0.07, 0.16, 0.315], [0.054, 0.122, 0.25], [0.108, 0.218, 0.34]].map(([a, b, c]) => { const m = a + (b - a) * min(1, t * 2); return m + (c - m) * max(0, t * 2 - 1); });
 
 // ---------- cut shapes ----------
 // One block with a flat top and a bevelled rim. corners: [x, z] going round at its foot; rim: how far in the top starts. Its normals lean outward along the rim, so light
