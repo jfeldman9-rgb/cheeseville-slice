@@ -65,7 +65,7 @@ class Recoil {
 
 // The town again for the low camera, cut into small squares. It looks far up the street, where a stretch from the first thing in sight to the last would be most
 // of the town, though a good part of that is off to the sides or behind a house. So only the squares in sight are drawn, the nearest first, from one list of
-// corners. The list is written anew when another square comes into sight, with a little to spare, or when a good part of it has left. While she runs that is a few times a second.
+// corners. The list is written anew when another square comes into sight, with a little to spare, or when a good part of it has left. While she runs that is ten to twenty times a second.
 const SQUARE = 2, SPARE = 0.3, WET_AT = 10, EYE = new T.Frustum(), LENS_OF = new T.Matrix4(), WIDER = new T.Box3();
 // Within a square the triangles are kept by which way they face, because those that turn their backs would only be thrown out by the chip once it had worked out
 // where they are: the far sides of all the houses. Do all of these turn away from the eye, and from every spot up to STEP_OFF metres from it? deep: from its mirror
