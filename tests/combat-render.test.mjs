@@ -334,3 +334,21 @@ test('a warning follows the actual wind-up and vanishes when interrupted without
   fx.clear();
   assert.equal(fx.windups.size, 0);
 });
+
+test('a successful parry adds gold around the ordinary bark only when the event says so', () => {
+  for (const parried of [undefined, false, true]) {
+    const { trails, sprites, fx } = scene();
+    const e = Object.freeze({ type: 'bark', ...at, n: 2, target: 11, parried });
+    trails.react(e);
+    sprites.react(e);
+    const hoops = rows(trails.pool).filter(v => v[4] === 5);
+    const guard = hoops.filter(r => r[8] > r[9] && r[9] > r[10]);
+    assert.equal(guard.length, parried ? 1 : 0);
+    assert.equal(hoops.length - guard.length, 4);
+    assert.equal(rows(sprites.pool).filter(r => r[14] < 0).length, parried ? 1 : 0);
+    if (parried) {
+      assert.ok(guard[0][14] < .5);
+      assert.ok(fx.impact.k > 1);
+    }
+  }
+});

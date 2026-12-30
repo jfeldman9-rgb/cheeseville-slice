@@ -346,6 +346,19 @@ const PLAY = {
   bark(s, e) {
     const a = e.face, x = e.x + e.dx * .74, z = e.z + e.dz * .74;
     const late = r => BARK_WAVE.arrival(r);
+    // A successful parry is signalled by the event. Never guess success
+    // from the warning timer or change what the bark actually does.
+    if (e.parried) {
+      const px = x + e.dx * .41, pz = z + e.dz * .41;
+      s.view.fx?.pulse(px, 1.18, pz, TEAM.gold, 3.1, 2.07, .26);
+      s.add('rays', px, 1.16, pz, e.dx, .55, e.dz, .26, 0xffc228, 1.32,
+        { angle: 0, k: s.view.calm < 1 ? .48 : 1 });
+      for (const side of [-1, 1]) {
+        const dx = side * e.dz, dz = -side * e.dx;
+        s.add('star', px + dx * .51, 1.59, pz + dz * .51, dx * 2.7, 2.17, dz * 2.7,
+          .49, 0xffd74f, .26, { wait: .061, angle: .28 * side });
+      }
+    }
     s.add('halo', x, 1.15, z, e.dx * 5, 0, e.dz * 5, .21, 0x9cf4ff, 1.27, { k: .93 });
     s.sparks(x, 1, z, e.dx, e.dz, 0x9cf4ff, 14, .85, { spread: BARK_HALF, v: 21, up: 1.4 });
     // The wave lifts two curling banks of frost-blue dust. Keep the sight

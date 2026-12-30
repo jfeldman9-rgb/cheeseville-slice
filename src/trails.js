@@ -369,6 +369,11 @@ export class Trails {
           wait: i * .087, stamp: -3,
         });
       }
+      if (e.parried) {
+        // A short gold guard near Bella, distinct from the teal sound wave.
+        this.hoop(e.x + e.dx * .85, 1.24, e.z + e.dz * .85, e.face, .52, 1.65, .32,
+          0xffc946, { life: .35, glow: 3.46, deep: .38, stamp: -1 });
+      }
       const n = this.view.calm < 1 ? 2 : 4;
       for (let i = 0; i < n; i++) {
         this.hoop(e.x + e.dx * .7, 1.15, e.z + e.dz * .7, e.face,
