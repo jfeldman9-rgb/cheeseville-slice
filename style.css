@@ -32,7 +32,7 @@ button:active { transform:translateY(2px); filter:brightness(.92); box-shadow:in
 
 /* ---------- title ---------- */
 .screen { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:space-between; padding:calc(18px + var(--st)) 16px calc(26px + var(--sb)); text-align:center; }
-h1 { font:700 clamp(25px,6vmin,48px)/1 var(--head); color:#e4ebff; text-shadow:0 2px 0 #0b1030,0 0 20px #0b1030; } h1 span { display:block; font-size:2.35em; line-height:.98; letter-spacing:-.01em; background:linear-gradient(180deg,#fff6cf 18%,#ffd263 46%,#e8952a 68%,#ffd98a 88%); -webkit-background-clip:text; background-clip:text; color:transparent; text-shadow:none; filter:drop-shadow(0 2px 0 #5a2f0a) drop-shadow(0 4px 12px #0b1030); }
+h1 { font:700 clamp(22px,min(7.5vw,7vh),52px)/1 var(--head); color:#e4ebff; text-shadow:0 2px 0 #0b1030,0 0 20px #0b1030; } h1 span { display:block; font-size:2.35em; line-height:.98; letter-spacing:-.01em; background:linear-gradient(180deg,#fff6cf 18%,#ffd263 46%,#e8952a 68%,#ffd98a 88%); -webkit-background-clip:text; background-clip:text; color:transparent; text-shadow:none; filter:drop-shadow(0 2px 0 #5a2f0a) drop-shadow(0 4px 12px #0b1030); }
 .cast { display:flex; align-items:flex-end; justify-content:center; margin-top:auto; } .cast img { width:min(24vmin,170px); margin:0 -8px; } .cast .big { width:min(36vmin,250px); }
 .screen .row button { font-size:22px; padding:12px 28px; border-radius:15px; }
 
@@ -64,8 +64,8 @@ h1 { font:700 clamp(25px,6vmin,48px)/1 var(--head); color:#e4ebff; text-shadow:0
 /* A brass stud in each corner. */
 .card { --pin:radial-gradient(circle,#fff3cb 0 1px,#cf9f4f 1.6px 2.4px,#46300f 3px,#0000 3.5px); --stud:var(--pin) left 9px top 9px/9px 9px no-repeat padding-box,var(--pin) right 9px top 9px/9px 9px no-repeat padding-box,var(--pin) left 9px bottom 9px/9px 9px no-repeat padding-box,var(--pin) right 9px bottom 9px/9px 9px no-repeat padding-box; }
 /* Everyone who speaks does it from a round brass frame. */
-.card > img,.head img,.status img,#call img,#hint img { flex:none; border-radius:50%; border:2.5px solid transparent; background:radial-gradient(circle at 50% 26%,var(--lit,#7385d8),#2b3677 48%,#121741 84%) padding-box,var(--turned) border-box; box-shadow:0 0 0 1px #070a1fb8,0 3px 8px #03051a99; }
-.card img { width:92px; } .card p { margin:6px 0 12px; } #reply { --lit:#a874f0; } #reply h2 { color:#dcc2ff; } #reply p { font-size:16px; }
+.card > img,.head img,.status img,#call img,#hint img { flex:none; border-radius:50%; border:2.5px solid transparent; background:radial-gradient(circle at 50% 26%,var(--lit,#7385d8),var(--mid,#2b3677) 48%,#121741 84%) padding-box,var(--turned) border-box; box-shadow:0 0 0 1px #070a1fb8,0 3px 8px #03051a99; }
+.card img { width:92px; } .card p { margin:6px 0 12px; } #reply { --lit:#cfa8ff; --mid:#5a2f9c; } #reply h2 { color:#dcc2ff; } #reply p { font-size:16px; }
 .tall { top:50%; bottom:auto; transform:translate(-50%,-50%); flex-direction:column; align-items:stretch; max-height:calc(100% - 20px - var(--st) - var(--sb)); overflow:auto; gap:11px; padding-bottom:0; }
 .tall .head { display:flex; gap:13px; align-items:center; } .tall .head img { width:70px; } .tall .head p { margin:4px 0 0; color:#dfe5ff; } .tall h2 { font-size:25px; } .tall > p { margin:0; color:#dfe5ff; }
 /* A brass rule under every heading. A panel with nobody in it has a wheel in the middle of its own. */
@@ -85,9 +85,10 @@ h1 { font:700 clamp(25px,6vmin,48px)/1 var(--head); color:#e4ebff; text-shadow:0
 #sky { position:absolute; left:50%; top:calc(6px + var(--st)); width:min(46%,520px); height:30px; transform:translateX(-50%); display:flex; align-items:center; gap:12px; padding:0 4px 0 16px; border-radius:15px; background:linear-gradient(90deg,#0a1040d9,#141c5cd9 40%,#3b3487d9 62%,#8d5796e6 76%,#e08a62 92%); box-shadow:var(--edge); }
 #track { position:relative; flex:1; height:100%; background:radial-gradient(circle,#fffc 0 .7px,#0000 1.2px) 6px 4px/61px 17px,radial-gradient(circle,#cfdcff99 0 .6px,#0000 1px) 27px 11px/43px 13px,linear-gradient(90deg,#cfe0ff00,#cfe0ff4d) 0 50%/var(--f,0%) 3px no-repeat; }
 #sky b { display:grid; place-items:center; height:22px; min-width:86px; padding:0 9px 1px; font:700 15.5px/1 var(--head); font-variant-numeric:lining-nums tabular-nums; white-space:nowrap; color:#3a1606; text-shadow:0 1px 0 #fff0c999; background:linear-gradient(180deg,#ffe9b4,#ffc873 55%,#f79f52); border-radius:11px; box-shadow:inset 0 1px 0 #fff9e6,0 0 0 1px #7a3b1f80,0 0 16px 2px #ffb25a8c; }
-#sky .moon { position:absolute; top:50%; width:18px; height:18px; border-radius:50%; background:radial-gradient(circle at 62% 64%,#e3c98a 0 9%,#0000 11%),radial-gradient(circle at 34% 58%,#ead49b 0 7%,#0000 9%),radial-gradient(circle at 40% 34%,#fffdf0,#ffefb9 58%,#dcbc74); box-shadow:0 0 10px 3px #e9efffa6; }
+#sky .moon { will-change:transform; position:absolute; top:50%; width:18px; height:18px; border-radius:50%; background:radial-gradient(circle at 62% 64%,#e3c98a 0 9%,#0000 11%),radial-gradient(circle at 34% 58%,#ead49b 0 7%,#0000 9%),radial-gradient(circle at 40% 34%,#fffdf0,#ffefb9 58%,#dcbc74); box-shadow:0 0 10px 3px #e9efffa6; }
 #sky .eyes { position:absolute; top:50%; width:20px; height:16px; margin:-8px 0 0 -10px; background:var(--cat) center/contain no-repeat; } #sky .past { opacity:.38; }
-#sky.light { animation:dawn 1s infinite alternate; } @keyframes dawn { to { box-shadow:0 0 0 1px #070a1fb8,0 0 0 4px #ffcb5266,0 0 22px 5px #ff9e3c99; } }
+/* Anything that pulses is painted once and then only fades, so the phone never repaints the brass for it. */
+#sky::before,#pad button::before { content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; } #sky.light::before { box-shadow:0 0 0 3px #ffcb528c,0 0 22px 6px #ff9e3cb3; animation:glow 1s infinite alternate; } @keyframes glow { from { opacity:.35; } }
 #hud { position:absolute; inset:0; pointer-events:none; } #hud button { pointer-events:auto; }
 /* Bella in her frame, on a strip of glass that fades out before it reaches the street. */
 .status { position:absolute; left:calc(8px + var(--sl)); top:calc(8px + var(--st)); min-height:58px; display:flex; gap:9px; align-items:center; padding-right:26px; border-radius:29px 12px 12px 29px; background:linear-gradient(90deg,#10153be0 24%,#10153ba8 62%,#10153b00); text-shadow:0 1px 2px #05081c,0 0 6px #05081c; } .status img { width:58px; --lit:#e0566c; } .status > div { display:flex; flex-direction:column; gap:3px; }
@@ -102,7 +103,7 @@ h1 { font:700 clamp(25px,6vmin,48px)/1 var(--head); color:#e4ebff; text-shadow:0
 /* ---------- what people say ---------- */
 /* Indy's tips and Sir Tommy's calls stack at the left edge, so they never cover the court. */
 #talk { position:absolute; left:calc(8px + var(--sl)); top:calc(78px + var(--st)); width:250px; display:flex; flex-direction:column; align-items:flex-start; gap:7px; }
-#call { position:relative; display:flex; align-items:center; gap:8px; min-height:44px; padding:4px 11px 4px 4px; border-radius:22px 14px 14px 22px; background:var(--glass); box-shadow:var(--edge); font-size:15.5px; line-height:1.12; text-shadow:0 1px 2px #05081c; animation:say .22s ease-out; } #call img { width:40px; --lit:#5fd28c; } #call p { padding:2px 0 3px; } #callDir { flex:none; width:26px; height:26px; padding:3px; border-radius:50%; background:#070a24b3; box-shadow:0 0 0 1.5px #c99b50,var(--sunk); } #callDir svg { fill:var(--gold); display:block; }
+#call { position:relative; display:flex; align-items:center; gap:8px; min-height:44px; padding:4px 11px 4px 4px; border-radius:22px 14px 14px 22px; background:var(--glass); box-shadow:var(--edge); font-size:15.5px; line-height:1.12; text-shadow:0 1px 2px #05081c; animation:say .22s ease-out; } #call img { width:40px; --lit:#5fd28c; } #call p { padding:2px 0 3px; } #callDir { will-change:transform; flex:none; width:26px; height:26px; padding:3px; border-radius:50%; background:#070a24b3; box-shadow:0 0 0 1.5px #c99b50,var(--sunk); } #callDir svg { fill:var(--gold); display:block; }
 #hint { display:flex; align-items:center; gap:9px; animation:say .22s ease-out; } #hint img { width:40px; --lit:#4bd6d8; } #hint p { --metal:linear-gradient(176deg,#c9fbf6,#46c9cb 30%,#17686f 62%,#5fdcdb); position:relative; padding:6px 11px 7px; border-radius:14px; background:linear-gradient(180deg,#1f7f88cc,#0f4f60d9 40%,#0b2f4ae6); box-shadow:var(--edge); font-size:14.5px; line-height:1.15; text-shadow:0 1px 2px #05081c; } #hint p::before { content:""; position:absolute; left:-7px; top:50%; margin-top:-6px; border:6px solid transparent; border-right:8px solid #58d6d6; border-left:0; } @keyframes say { from { transform:translateX(-16px); opacity:0; } }
 /* The one alarm on the HUD, so it is the only thing that is red. */
 #haul { --metal:linear-gradient(176deg,#ffe2c0,#ff9a5e 24%,#a83a2c 62%,#ffb27a); position:absolute; left:50%; top:calc(44px + var(--st)); transform:translateX(-50%); text-align:center; padding:4px 13px 9px; border-radius:13px; background:linear-gradient(180deg,#93304ccc,#5a1a35d9 40%,#2c0f2ce6); box-shadow:var(--edge),0 0 18px #ff5a3c66; font:700 15.5px/1.2 var(--head); text-shadow:0 1px 2px #1c0410; } #haul p { white-space:nowrap; } #haul i { display:block; width:210px; height:9px; margin:4px auto 0; padding:1.5px; background:#14051ad9; border-radius:5px; box-shadow:var(--sunk); overflow:hidden; } #haul b { display:block; height:100%; border-radius:4px; background:linear-gradient(180deg,#fff0b0,#ffbe46 45%,#ff7a3c); }
@@ -119,8 +120,8 @@ h1 { font:700 clamp(25px,6vmin,48px)/1 var(--head); color:#e4ebff; text-shadow:0
 #pad #bAttack { --rim:4px; } #pad #bAttack svg { width:58px; margin-top:10px; } #pad #bAttack span { font-size:16.5px; margin-bottom:19px; } #pad #bSquad span { margin-bottom:9px; font-size:12px; letter-spacing:-.1px; }
 /* No two buttons' boxes touch, so a thumb can never land on the wrong one. The top left corner is kept free for one more, the Crown Throw: 62px at right:182px; bottom:110px. */
 #bAttack { width:98px; height:98px; right:0; bottom:0; } #bRoll { width:68px; height:68px; right:106px; bottom:0; } #bBark { width:68px; height:68px; right:106px; bottom:76px; } #bNow { width:80px; height:80px; right:9px; bottom:108px; } #bSquad { width:62px; height:62px; right:182px; bottom:40px; }
-#pad button.cool :is(svg,span) { opacity:.6; } #bNow.lit { animation:lit .8s infinite alternate; } @keyframes lit { to { box-shadow:var(--dome),0 0 0 5px #ffcb52b3,0 0 26px 8px #ffb03c99; } } #pad #bNow.tapped { --hi:#fff3c0; --c:#ffc545; --lo:#b5701a; } #bNow.used { filter:grayscale(1); opacity:.6; }
-#pad .teach { animation:ring .5s infinite alternate; } @keyframes ring { from { box-shadow:var(--dome),0 0 0 3px #fff; } to { box-shadow:var(--dome),0 0 0 5px #fff,0 0 24px 8px #ffd77ab3; } }
+#pad button.cool :is(svg,span) { opacity:.6; } #bNow.lit::before { box-shadow:0 0 0 4px #ffcb52cc,0 0 26px 9px #ffb03ca6; animation:glow .8s infinite alternate; } #pad #bNow.tapped { --hi:#fff3c0; --c:#ffc545; --lo:#b5701a; } #bNow.used { filter:grayscale(1); opacity:.6; }
+#pad .teach::before { box-shadow:0 0 0 4px #fff,0 0 24px 9px #ffd77abf; animation:glow .5s infinite alternate; }
 /* The key for each button, for anyone who is not playing by touch: a cap of old ivory. */
 kbd { display:inline-block; min-width:20px; padding:3px 5px 4px; border-radius:5px; background:linear-gradient(180deg,#fffaea,#e6d3aa); color:#1a1f49; box-shadow:0 2px 0 #97713a,0 0 0 1.5px #1c1230; font:700 13px/1 var(--text); text-align:center; text-shadow:none; }
 #lesson kbd { vertical-align:2px; } #pad kbd { position:absolute; z-index:1; left:-3px; top:-6px; } #pad #bAttack kbd { left:5px; top:5px; } #pad #bRoll kbd { left:auto; right:calc(100% - 13px); top:auto; bottom:-3px; } @media (pointer:coarse) { #pad kbd { display:none; } }
@@ -150,7 +151,7 @@ noscript { position:absolute; inset:40% 0 auto; text-align:center; }
 /* The radar: bottom left with a mouse, top left on touch and small screens, where the stick thumb never covers it. The rest of the HUD makes room there. */
 #radar { position:absolute; left:calc(8px + var(--sl)); bottom:calc(8px + var(--sb)); width:140px; height:140px; }
 /* While a panel is up, the fight's own controls are put away: none of them would answer. */
-#game:has(#panel:not([hidden])) :is(#radar,#pad,#talk,#haul,#lesson,#stats) { visibility:hidden; }
+#game:has(#panel:not([hidden])) :is(#radar,#pad,#talk,#haul,#lesson,#edges,#stats) { visibility:hidden; }
 #game:is([data-phase=night],[data-phase=drop]) .tall:not(:has(.phone)) { width:min(400px,calc(100% - 24px)); }
 @media (orientation:landscape) { #lesson { right:calc(266px + var(--sr)); bottom:calc(12px + var(--sb)); width:min(350px,46%); } } @media (min-width:1000px) and (min-height:481px) { #lesson { width:400px; } }
 /* A big screen has room to say what each trap does. */
@@ -185,8 +186,7 @@ noscript { position:absolute; inset:40% 0 auto; text-align:center; }
 @media (orientation:portrait) and (max-width:480px) and (max-height:650px) { #talk:has(#call:not([hidden])) #hint { display:none; } }
 @media (orientation:landscape) and (max-height:480px) { #radar { top:calc(8px + var(--st)); } #talk { left:calc(8px + var(--sl)); top:calc(120px + var(--st)); width:240px; } }
 @media (orientation:landscape) and (max-height:480px) and (max-width:700px) { .status img { display:none; } .status { padding-left:12px; border-radius:12px; } #sky { left:calc(308px + var(--sl)); } #haul { left:calc(299px + var(--sl)); } #talk { width:190px; } }
-@media (hover:hover) and (pointer:fine) { #pad { opacity:.96; } }
-@media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
+@media (prefers-reduced-motion:reduce) { *,*::before { animation:none !important; transition:none !important; } }
 
 /* ---------- letters ---------- */
 /* Two small Latin faces, inside this file so that every phone draws and measures the HUD the same way. Both are cut down from fonts under the

@@ -154,7 +154,7 @@ export class UI {
     this.sky(sim);
     this.count('#wheels', sim.wheels, sim.wheels === 1 ? 'wheel' : 'wheels'); this.count('#nightInfo', sim.stats.netted, 'caught'); $('#waveInfo').textContent = `Wave ${sim.wave} of ${sim.waveCount}`;
     if (this.callUntil > now) { const y = this.view.yaw, dx = this.callAt.x - b.x, dz = this.callAt.z - b.z; $('#callDir').style.transform = `rotate(${Math.atan2(dx * Math.sin(y) + dz * Math.cos(y), dx * Math.cos(y) - dz * Math.sin(y))}rad)`; }
-    const g = sim.great; show($('#haul'), g.s > 0.5 && !(this.shoutUntil > now)); $('#haul b').style.width = (g.frac || 0) * 100 + '%'; $('#haul p').textContent = g.moving ? this.pullers(sim) : 'The Great Wheel is rolling home';
+    const g = sim.great; show($('#haul'), g.s > 0.5 && !(this.shoutUntil > now)); $('#haul b').style.width = Math.round((g.frac || 0) * 400) / 4 + '%'; $('#haul p').textContent = g.moving ? this.pullers(sim) : 'The Great Wheel is rolling home';
     const k = sim.court, n = $('#bNow'), riders = sim.cats.filter(c => sim.hittable(c) && Math.hypot(c.x, c.z) < 6).length;
     n.classList.toggle('used', k.charges < 1); n.classList.toggle('lit', k.charges > 0 && riders >= 3); n.classList.toggle('tapped', this.tapUntil > now); n.lastElementChild.textContent = k.charges < 1 ? 'Used' : this.tapUntil > now ? 'Again!' : 'Tap twice';
     $('#bSquad span').textContent = sim.squad.mode === 'follow' ? 'With me' : { guarding: 'Holding', crewing: 'Crewing', repairing: 'Repairing', rewinding: 'Rewinding' }[sim.squad.job] || 'Holding';
@@ -179,10 +179,10 @@ export class UI {
   // The strip of sky: the moon crosses it, a cat's face shows when each wave comes, and the right end is dawn.
   newSky(sim) {
     const first = {}; for (const w of sim.waves) { const k = w.wave || 1; first[k] = Math.min(first[k] ?? 1e9, w.t); }
-    $('#track').innerHTML = Object.values(first).map(t => `<i class="eyes" style="left:${t / sim.dawnAt * 100}%"></i>`).join('') + '<i class="moon"></i>'; this.moon = $('#track .moon'); this.skyAt = -1; this.eyes = Object.values(first).map((t, i) => ({ t, el: $('#track').children[i] }));
+    $('#track').innerHTML = Object.values(first).map(t => `<i class="eyes" style="left:${t / sim.dawnAt * 100}%"></i>`).join('') + '<i class="moon"></i>'; this.moon = $('#track .moon'); this.skyAt = this.moonAt = -1; this.eyes = Object.values(first).map((t, i) => ({ t, el: $('#track').children[i] }));
   }
   sky(sim) {
-    const f = Math.min(1, sim.time / sim.dawnAt), left = Math.max(0, Math.ceil(sim.dawnAt - sim.time)); this.moon.style.left = f * 100 + '%'; this.moon.style.transform = `translate(-50%,${-50 - Math.sin(f * Math.PI) * 32}%)`;
+    const f = Math.min(1, sim.time / sim.dawnAt), left = Math.max(0, Math.ceil(sim.dawnAt - sim.time)); const step = Math.round(f * 2000); if (step !== this.moonAt) { this.moonAt = step; this.moon.style.left = step / 20 + '%'; this.moon.style.transform = `translate(-50%,${-50 - Math.sin(f * Math.PI) * 20}%)`; }      // an eighth of a pixel at a time on a phone
     if (left === this.skyAt) return; this.skyAt = left; $('#track').style.setProperty('--f', (f * 100).toFixed(1) + '%'); for (const { t, el } of this.eyes) el.classList.toggle('past', sim.time > t + 1);      // the light behind the moon, and waves already here
     const m = Math.floor(left / 60), s = String(left % 60).padStart(2, '0'), el = $('#sky'); $('#dawnIn').textContent = left ? `Dawn ${m}:${s}` : 'Dawn!';
     el.classList.toggle('light', left <= LAST_LIGHT); if (left % 10 === 0 || !left) el.setAttribute('aria-label', left ? `Dawn in ${m} minutes ${s} seconds` : 'Dawn');
