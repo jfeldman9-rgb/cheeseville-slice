@@ -9,7 +9,7 @@ const pen = new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) =>
 globalThis.document = { createElement: () => ({ getContext: () => pen }) };
 
 const T = await import('three'), { World } = await import('../src/world.js'), { Foliage } = await import('../src/foliage.js'), { Kit, SKIN, seen, casts } = await import('../src/kit.js'), { Builder } = await import('../src/geom.js');
-const { NODES, EDGES, HAUL_PATH, HOUSES, HOME, SPOT } = await import('../src/config.js'), { nightView } = await import('../src/frame.js'), { SWISS } = await import('../src/items.js'), { View } = await import('../src/view.js');
+const { NODES, EDGES, HAUL_PATH, HOUSES, HOME, SPOT, AREAS, COURT_R, LAMPS } = await import('../src/config.js'), { nightView } = await import('../src/frame.js'), { SWISS } = await import('../src/items.js'), { View } = await import('../src/view.js');
 
 function district() { const scene = new T.Scene(), world = new World(scene), foliage = new Foliage({ scene, world, tier: { name: 'phone' }, step: {} }); scene.updateMatrixWorld(true); return { scene, world, foliage }; }
 const D = district(), OURS = /^(town|foliage|banner|lantern)/, meshes = []; D.scene.traverse(o => { if ((o.isMesh || o.isPoints) && OURS.test(o.name)) meshes.push(o); });
@@ -79,6 +79,11 @@ test('garlands hang over the lanes, out of reach and out of the way of the view 
   const m = D.world.town.banners, { position: p, look: l } = m.geometry.attributes, kinds = { 40: 0, 90: 0, 255: 0 }; assert.equal(l.count, p.count);
   for (let i = 0; i < p.count; i++) { const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)], k = l.array[i * 4]; kinds[k]++; if (k === 40) continue; assert.ok(y > 2.2 && y < 4.6, `${y.toFixed(2)} m up`); assert.ok(!(Math.abs(x) < 3.3 && z < 17), `one hangs across Main Street at ${x.toFixed(1)}, ${z.toFixed(1)}`); }
   assert.deepEqual(Object.keys(kinds), ['40', '90', '255']); assert.ok(kinds[90] > 200 && kinds[255] > 200, 'pennants and bulbs'); assert.ok(tris(m) < 1800, `${tris(m)} triangles`);
+});
+test('no shop sign hangs so low over ground she can walk on that it touches the crown of Bella, who is 2.23 m tall with it', () => {
+  const walk = (x, z) => Math.hypot(x, z) < COURT_R - 0.1 || AREAS.some(a => x > a.x0 + 0.1 && x < a.x1 - 0.1 && z > a.z0 + 0.1 && z < a.z1 - 0.1), beside = (x, z) => HOUSES.some(([x0, x1, z0, z1]) => z > z0 && z < z1 && (x > x0 - 1.3 && x < x0 || x > x1 && x < x1 + 1.3)), low = []; let over = 0;
+  for (const c of corners()) { if (c.y < 1.75 || c.y > 3.4 || !walk(c.x, c.z) || !beside(c.x, c.z) || LAMPS.some(([x, z]) => Math.hypot(c.x - x, c.z - z) < 0.75)) continue; over++; if (c.y < 2.3) low.push([c.x, c.y, c.z].map(v => +v.toFixed(2)).join(' ')); }
+  assert.ok(over > 100, `${over} corners`); assert.equal(low.length, 0, `${low.length} corners, such as ${low.slice(0, 6).join(' | ')}`);
 });
 test('every house that shows a side to the street has a shop window in it, and each knows how big it is', () => {
   const found = new Map(); for (const [i, f] of D.world.town.fade.entries()) {

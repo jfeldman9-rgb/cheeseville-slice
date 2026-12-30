@@ -33,7 +33,7 @@ const FLAGS = [...[-11.5, -8, 8, 11.5].map(x => [x, 3.42, -17.34, 1, false]), [-
 // Strings of pennants and warm little bulbs, from [x, y, z] to [x, y, z], sagging by so much between them. They hang along Main Street and over its side lanes, never across the view up to the Gate,
 // above everybody's head and lower than the high camera's near limit, 4.6 m.
 const GARLANDS = [
-  [[-6.42, 3.2, 6.66], [-3.65, 3.2, 7.02], 0.3], [[-3.65, 3.2, 7.02], [-3.6, 3.2, 11.88], 0.42], [[-6.3, 3.2, 1.75], [-6.3, 3.2, 6.6], 0.34], [[-6.3, 2.95, -4.05], [-6.3, 2.95, 1.1], 0.34],
+  [[-6.42, 3.2, 6.66], [-3.65, 3.2, 7.02], 0.3], [[-3.65, 3.2, 7.02], [-3.6, 3.2, 11.88], 0.42], [[-6.3, 3.2, 1.75], [-6.3, 3.2, 6.6], 0.34], [[-6.3, 2.95, -4.05], [-6.3, 3.15, -0.14], 0.3],
   [[6.72, 2.75, 7.2], [3.65, 3.2, 7.02], 0.3], [[3.65, 3.2, 7.02], [3.5, 3.2, 11.88], 0.42], [[6.9, 3.2, 2.93], [6.9, 3.2, -2.93], 0.45], [[6.92, 3, -7.85], [6.92, 3, -3.3], 0.34], [[-10, 3.2, 11.72], [-9.5, 3.2, 16.38], 0.42], [[9.5, 3.2, 16.38], [11.6, 3.2, 12.22], 0.42],
 ];
 function garland([a, b, sag], put, idx) {
@@ -106,7 +106,8 @@ function house(b, x0, x1, z0, z1, h, i) {
       k.fine(() => { const n = bays.length * 4, A = u(bays[0]) - 0.04, w1 = (u(bays.at(-1) + 1) + 0.04 - A) / n, top = y1 + 0.2, lip = [top - 0.2, s === 'w' && x1 < 0 ? 0.2 : 0.42];          // people walk close under the walls of the side alley, so there it hangs steep
         for (let j = 0; j < n; j++) { const l = A + j * w1, r = l + w1; k.of('cloth', j % 2 ? INK.cream : S.paint).flat([l, lip[0], lip[1]], [r, lip[0], lip[1]], [r, top, 0.08], [l, top, 0.08], [0, 0.86, 0.5], [1, 1, 0.8, 0.8]).flat([l, lip[0] - 0.1, lip[1]], [r, lip[0] - 0.1, lip[1]], [r, lip[0], lip[1]], [l, lip[0], lip[1]], [0, 0, 1]); k.t(k.v(l, lip[0] - 0.1, lip[1], 0, 0, 1), k.v((l + r) / 2, lip[0] - 0.17, lip[1], 0, 0, 1), k.v(r, lip[0] - 0.1, lip[1], 0, 0, 1)); }
         k.of('cloth', S.paint).paint(S.paint, 0.35).flat([A, lip[0] - 0.01, lip[1]], [A + n * w1, lip[0] - 0.01, lip[1]], [A + n * w1, top - 0.01, 0.08], [A, top - 0.01, 0.08], [0, -0.86, -0.5], 0.5); });
-      if (SIGNS[i]) hang(k, (s === 'w' ? 1 : -1) * (a - 0.42), min(h - 0.12, 2.92), s === 'w' ? -1 : 1, ...SIGNS[i]);
+      // Where somebody may walk under it, it hangs further up the gable: Bella is 2.23 m tall, crown and all.
+      const over = i === 0 || i === 6 || s === 'w' && x1 < 0; if (SIGNS[i]) hang(k, (s === 'w' ? 1 : -1) * (a - (over ? 1.3 : 0.42)), over ? 3.12 : min(h - 0.12, 2.92), s === 'w' ? -1 : 1, ...SIGNS[i]);
     }
     else {
       const wins = narrow ? [-0.25 * w] : [-0.27 * w, 0.27 * w], y = h * 0.62; for (const x of wins) { const ww = narrow ? 0.9 : 0.76; k.window(x, y, ww, 0.82, { frame: S.wood, shutters: S.paint, stone: S.stone, box: true, shop: true, shut: narrow ? [1, 1] : [x < 0 ? 1 : 0, x > 0 ? 1 : 0], wide: narrow ? 0.3 : 0.4 }); planting(k, x, y - 0.55, 0.2, ww + 0.14, { colors: S.bloom, ramp: i % 2 ? 'box' : 'moss' }); if (Kit.rich) ivy(k, x - ww * 0.42, y - 0.84, ww * 0.84, 0.3, 20, { down: true, z: 0.35, ramp: i % 2 ? 'ivy' : 'moss', blossoms: 5, color: S.bloom[0] }); }
