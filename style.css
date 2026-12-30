@@ -118,6 +118,18 @@ noscript { position:absolute; inset:40% 0 auto; text-align:center; }
   #haul { left:calc(8px + var(--sl)); transform:none; top:calc(108px + var(--st)); } #haul i { width:200px; } #haul:not([hidden]) ~ #talk { top:calc(155px + var(--st)); } #stats { top:calc(58px + var(--st)); } #game[data-phase=title] #stats { top:calc(128px + var(--st)); } #game:is([data-phase=plan],[data-phase=fix],[data-phase=reply]) #stats { left:auto; right:calc(8px + var(--sr)); top:calc(8px + var(--st)); }
   #plan .opt { display:grid; grid-template-columns:62px 1fr; gap:6px; align-items:center; } #plan .opt h3 { margin:0; line-height:1.15; } #talk { top:calc(108px + var(--st)); width:246px; } .cards { grid-template-columns:1fr 1fr; }
 }
+/* The radar: bottom left with a mouse, top left on touch and small screens, where the stick thumb never covers it. The rest of the HUD makes room there. */
+#radar { position:absolute; left:calc(8px + var(--sl)); bottom:calc(8px + var(--sb)); width:140px; height:140px; } #game:has(#panel:not([hidden])) #radar { visibility:hidden; }
+@media (pointer:fine) and (min-width:768px) and (min-height:481px) { #game:is([data-phase=night],[data-phase=drop]) #stats { left:calc(156px + var(--sl)); } }
+@media (pointer:coarse),(max-width:767px),(max-height:480px) { #radar { top:calc(70px + var(--st)); width:116px; height:116px; } #talk { left:calc(130px + var(--sl)); top:calc(90px + var(--st)); max-width:calc(100% - 138px - var(--sl) - var(--sr)); } }
+@media (orientation:portrait) and (pointer:coarse),(orientation:portrait) and (max-width:767px) { #radar { top:calc(108px + var(--st)); } #haul { left:calc(130px + var(--sl)); } #haul,#talk { top:calc(146px + var(--st)); } #haul:not([hidden]) ~ #talk { top:calc(193px + var(--st)); } }
+/* On a phone the messages are set a little smaller. When all three are up, the last one is already below the radar and takes the full width, so the stack ends above Bella and Indy. A short screen has no room for three, so there a tip steps aside while Sir Tommy calls. */
+@media (orientation:portrait) and (max-width:480px) { #haul { font-size:12px; padding:3px 8px 6px; } #haul:not([hidden]) ~ #talk { top:calc(190px + var(--st)); } #hint img { width:32px; } #hint p { font-size:12px; padding:4px 8px; } }
+@media (orientation:portrait) and (max-width:480px) and (min-height:651px) { #haul:not([hidden]) ~ #talk > #hint:not([hidden]) ~ #call { margin-left:-122px; } }
+@media (orientation:portrait) and (max-width:480px) and (max-height:650px) { #talk:has(#call:not([hidden])) #hint { display:none; } }
+/* A sideways phone has no spare room beside the radar, only Bella. So the radar takes the corner, the status and the sky slide over, and the talk goes underneath. The status keeps its full height because the markers measure it before its words are in. */
+@media (orientation:landscape) and (max-height:480px) { #radar { top:calc(8px + var(--st)); } .status { left:calc(130px + var(--sl)); min-height:55px; } #sky,#haul { left:calc(362px + var(--sl)); } #haul { font-size:12px; padding:3px 8px 6px; } #haul i { width:180px; } #talk { left:calc(8px + var(--sl)); top:calc(126px + var(--st)); } }
+@media (orientation:landscape) and (max-height:480px) and (max-width:700px) { .status img { display:none; } #sky { left:calc(308px + var(--sl)); } #haul { left:calc(299px + var(--sl)); } #talk { width:190px; } }
 @media (prefers-reduced-motion:reduce) { * { animation:none !important; } }
 
 /* Keep the stats overlay from covering dawn, lose, end and pause panels. */

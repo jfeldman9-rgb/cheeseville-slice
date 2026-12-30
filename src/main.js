@@ -3,6 +3,7 @@ import { Sim, STEP } from './sim.js';
 import * as P from './plan.js';
 import { postAt, NIGHTS, CARDS, SPOTS, LAST_LIGHT, EIGHTH_STEPS } from './config.js';
 import { View } from './view.js';
+import { Radar } from './radar.js';
 import { UI, $ } from './ui.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
@@ -24,6 +25,7 @@ const audio = new Audio(), input = new Input($('#world'), $('#stick'));
 audio.prepare();
 const samples = new Samples(audio);   // recorded voices and effects; loads after the first tap
 const unlockAll = () => { audio.unlock(); samples.load(); };
+const radar = new Radar($('#radar'));
 let state = 'title', game = load() || P.newGame(), evening = null, undo = [], reply = null, sim = null, paused = false, acc = 0, last = 0, mapOpen = false, perf = new Perf(), perfText = '', now = 0, edited = false, hold = 0, timeScale = 1, lastResult = null;
 const stats = new Perf(1800), quality = new Quality(Math.min(devicePixelRatio || 1, 2), { hold: params.has('keep') });
 const isPlan = () => state === 'plan' || state === 'fix';
@@ -186,7 +188,7 @@ function layout() {
   el.style.width = w + 'px'; el.style.height = h + 'px'; el.style.transform = vv ? `translate(${vv.offsetLeft}px,${vv.offsetTop}px)` : '';
   const pad = getComputedStyle($('#safe')), px = k => parseFloat(pad['padding' + k]) || 0, safe = view.safe = { l: px('Left'), r: px('Right'), t: px('Top'), b: px('Bottom') };
   const i = view.inset = { l: 6 + safe.l, r: 6 + safe.r, t: 6 + safe.t, b: 6 + safe.b };
-  if (hudOn()) { const o = el.getBoundingClientRect(); view.hudBoxes = ['#sky', '#pad', '.corner', '.status'].map(q => { const r = $(q).getBoundingClientRect(); return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top }; }); }
+  if (hudOn()) { const o = el.getBoundingClientRect(); view.hudBoxes = ['#sky', '#pad', '#mini', '.corner > div', '.status', '#radar'].map(q => { const r = $(q).getBoundingClientRect(); return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top }; }); }
   if (isPlan()) { const b = $('#plan').getBoundingClientRect(); if (w > h) i.r = w - b.left + 4; else i.b = h - b.top + 4; } else if (state === 'reply') { if (h <= 480 && w > h) i.r = $('#reply').offsetWidth + 14; else i.b = Math.min(h * 0.45, $('#reply').offsetHeight + 18); }
   view.resize(w, h);
 }
@@ -225,6 +227,7 @@ function frame(t) {
   // The band counts the simulation's own steps, so the music, the marching, the traps and the turning court share one clock.
   samples.tick();
   audio.tick(state === 'night' ? { p: (sim.tick - sim.tick0 + acc / STEP) / EIGHTH_STEPS, rate: paused ? 0 : timeScale * (mapOpen ? 0.5 : 1), sim, ear: view.look, peak: view.midnight } : state === 'drop' ? { p: (view.blend - 1) * view.blendTime * 4, rate: paused ? 0 : 1, sim, ear: view.look } : {});
+  if (hudOn() && sim) radar.draw(sim, view, audio);
 }
 
 // ---------- test hooks ----------
@@ -257,6 +260,7 @@ Object.assign(window.__slice, { samples: () => samples.state(),
   triggerTwoTaps() { if (state !== 'night' || paused || !sim.nowBella()) return false; if (mapOpen) toggleMap(); return true; },
   toggleSquad() { if (!hudOn()) return null; sim.toggleSquad(); return sim.squad.mode; },
   setTimeScale(x) { timeScale = Math.min(50, Math.max(0, Number(x) || 0)); return timeScale; },
+  radar: () => hudOn() ? radar.read(sim, view) : null,
   types: Object.keys(CARDS), spots: SPOTS.map(s => s.id),
 });
 setState('title'); $('#stats').hidden = !showStats; if (params.get('skipintro') === '1') start();

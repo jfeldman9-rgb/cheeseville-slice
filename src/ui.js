@@ -193,8 +193,9 @@ export class UI {
       if (out.length === 3) break;
       const q = v.project(m.x, 0.6, m.z); let dx = q.x - cx, dy = q.y - cy; if (!q.front) { dx = -dx; dy = Math.abs(dy) + h; }
       const k = Math.min(hx / Math.max(1, Math.abs(dx)), hy / Math.max(1, Math.abs(dy))), x = cx + dx * k; let y = cy + dy * k;
-      // Slide clear of the HUD: down from the top blocks, up from the buttons.
-      for (const r of boxes) if (x > r.l - 30 && x < r.r + 30 && y > r.t - 30 && y < r.b + 30) y = r.t < h / 3 ? r.b + 32 : r.t - 32;
+      // Slide up or down to wherever touches the HUD least, and no further than that takes.
+      const by = boxes.filter(r => x > r.l - 30 && x < r.r + 30), cost = c => Math.abs(c - y) + 99 * by.reduce((n, r) => n + Math.max(0, 30 - Math.max(r.t - c, c - r.b)), 0);
+      y = [y, ...by.flatMap(r => [r.t - 32, r.b + 32])].filter(c => c > s.t + 30 && c < h - s.b - 30).sort((a, b) => cost(a) - cost(b))[0];
       if (out.some(o => Math.hypot(o.x - x, o.y - y) < 60)) continue; out.push({ x, y, k: m.k, a: Math.atan2(dy, dx) });
     }
     this.edges.forEach((el, i) => { const m = out[i]; show(el, !!m); if (!m) return; el.style.left = m.x + 'px'; el.style.top = m.y + 'px'; el.firstElementChild.style.transform = `rotate(${m.a}rad)`; if (el.dataset.k !== m.k) { el.dataset.k = m.k; el.lastElementChild.innerHTML = MARK[m.k]; } });
