@@ -397,3 +397,38 @@ test('Indy traces Extra Sharp from the actual animated grip and tip, independent
     assert.equal(trails.cutUntil, 0);
   }
 });
+
+test('a loose helmet carries a silver glint without a second impact flash', () => {
+  const { sprites } = scene();
+  const cap = { cat: 'grunt', ...at, y: .95, k: 1, vx: 2, vy: 7, vz: -1 };
+  sprites.view.helmets = [cap];
+  sprites.react({ ...at, cat: cap.cat, type: 'helmet' });
+  const bits = rows(sprites.pool);
+  const glints = bits.filter(v => v[16] === 18);
+  assert.equal(glints.length, 1);
+  assert.deepEqual(Array.from(glints[0].slice(4, 7)), [cap.vx, cap.vy, cap.vz]);
+  assert.ok(glints[0][1] > cap.y && glints[0][10] > glints[0][8]);
+  assert.ok(bits.every(v => v[14] >= 0 && v[7] > .08));
+  sprites.react({ ...at, x: 8, cat: cap.cat, type: 'helmet' });
+  assert.equal(rows(sprites.pool).filter(v => v[16] === 18).length, 1, 'ignore a cap from another contact');
+});
+
+test('a group hit leaves small sprays and two banks of stars clear of the crown', () => {
+  const { fx, sprites } = scene();
+  const hit = { ...at, type: 'hit', dmg: 2, by: 'bella' };
+  const spill = () => fx.burst(hit, 'drop', 8, 0xffbd70, { y: .9 });
+  spill();
+  const first = rows(sprites.pool).length;
+  sprites.react(hit);
+  const after = rows(sprites.pool).length;
+  spill();
+  assert.ok(rows(sprites.pool).length - after <= first / 2);
+  sprites.newNight();
+  fx.burst({ ...at, type: 'strike', third: true }, 'star', 7, 0xffb727);
+  const sides = rows(sprites.pool).map(v => {
+    const width = (v[4] * at.dz - v[6] * at.dx) / Math.hypot(v[4], v[6]);
+    assert.ok(Math.abs(width) > .51, 'outside the centre line');
+    return Math.sign(width);
+  });
+  assert.deepEqual(sides.sort(), [-1, -1, 1, 1]);
+});

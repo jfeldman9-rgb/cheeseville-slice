@@ -142,6 +142,7 @@ void main() {
 // How each kind of bit moves and looks. light: 0 is paint, above 1 is light, and what is over 1 is how much of the street behind it it hides.
 // [book, lies, gravity, drag, light, glow or cover, grows from, to, soft edge, how much the night tints it, size]
 const KIND = {
+  silver: ['glint', FACE, 18, 0, 1.23, 2.6, .66, 1.13, .28, 0, 1],
   rays: ['glint', RAYS, 0, 1.2, 1.6, 2.9, 0.45, 1.14, 0, 0, 1],
   puff: ['puff', FACE, -0.5, 3, 0, 0.62, 0.9, 1.5, 0.55, 1, 1.2], crumb: ['crumb', FALLS, 17, 0, 0, 1, 1, 1, 0.3, 0.3, 1], drop: ['drop', DRIP, 17, 0, 0, 1, 1, 0.8, 0.3, 0.2, 0.85], tuft: ['tuft', FALLS, 9, 0, 0, 1, 1, 1, 0.3, 0.9, 1.2],
   star: ['star', FACE, 2.4, 1.6, 1.95, 1.15, 0.7, 1.15, 0.2, 0, 0.95], spark: ['glint', FACE, 1.6, 2.2, 1.3, 2.4, 1.25, 0.7, 0.35, 0, 1.1], note: ['glint', FACE, 1, 1, 1.3, 2, 1, 1, 0.3, 0, 1],
@@ -279,7 +280,14 @@ export class Sprites {
   // The stars round a dizzy head. view.js works out where they are for a mesh of its own; they are drawn here instead, for no draw at all.
   dizzy() {
     const from = this.view.stars; if (!from) return; const n = this.stars = from.visible ? min(STARS, from.count) : 0, m = from.instanceMatrix.array; from.visible = false; if (!n && !this.starred) return;
-    for (let i = 0; i < max(n, this.starred || 0); i++) { const o = i * 16; if (i < n) this.pool.put(this.starAt + i, m[o + 12], m[o + 13], m[o + 14], this.time - 1, 0, 0, 0, 1e6, 1, 0.66, 0.1, 0.27 * hypot(m[o], m[o + 1], m[o + 2]), ...BOOKS.star, FACE, sin(this.time * 2.4 + i * 2) * 0.35, 0, 0, 1.12, 1.95, 1, 1, 0.2, 0); else this.pool.off(this.starAt + i); } this.starred = n;
+    for (let i = 0; i < max(n, this.starred || 0); i++) {
+      if (i >= n) { this.pool.off(this.starAt + i); continue; }
+      const o = i * 16, sc = hypot(m[o], m[o + 1], m[o + 2]);
+      this.pool.put(this.starAt + i, m[o + 12], m[o + 13] + .09 * sc, m[o + 14], this.time - 1,
+        0, 0, 0, 1e6, 1, .66, .1, .186 * sc, ...BOOKS.star, FACE, sin(this.time * 2.4 + i * 2) * .35,
+        0, 0, 1.12, 1.95, 1, 1, .2, 0);
+    }
+    this.starred = n;
   }
   // Cats' eyes shine in the dark. Close by you see the eyes themselves; the further off he is the more there is of the shine, so that out of the mist in the Gate a cat comes as two
   // lights first, then as a helmet, and then as a cat. Only for whoever looks this way. actors.js says where they are.
@@ -382,7 +390,16 @@ const PLAY = {
   slash(s, e) { s.sparks(e.x, 0.9, e.z, e.dx, e.dz, TEAM.teal, 4, 0.7); },
   launch(s, e) { if (!e.soft) s.sparks(e.x, 0.6, e.z, e.dx, e.dz, TEAM.gold, 5, 0.9, { up: 6 }); },
   land(s, e) { if (e.soft) return; const k = e.cat === 'chonk' ? 1.7 : 1; s.splash(e.x, 0.5, e.z, 1.15 * k, TEAM.cheese, 0.46); s.shock(e.x, e.z, 1.5 * k, 0xffd98a, 0.32, 0.7); s.smoke(e.x, 0.2, e.z, 3, TEAM.dust, 0.34 * k, { v: 2, r: 0.4 }); if (k > 1) s.crack(e.x, e.z, 2.2, TEAM.fire); },
-  helmet(s, e) { s.blow(e.x, 1.35, e.z, 0, 0, TEAM.steel, 0.95, { sparks: 9, embers: 2 }); },
+  helmet(s, e) {
+    // The contact already lit the cat. Let a single cold glint follow
+    // the rising metal at its launch velocity instead of flashing twice.
+    const cap = s.view.helmets?.at(-1);
+    if (cap && cap.cat === e.cat && cap.x === e.x && cap.z === e.z) {
+      s.add('silver', cap.x, cap.y + .22 * cap.k, cap.z, cap.vx, cap.vy, cap.vz, .29,
+        TEAM.steel, .26 * cap.k, { k: s.view.calm < 1 ? .47 : 1, angle: -.23 });
+    }
+    s.sparks(e.x, 1.31, e.z, 0, 0, TEAM.steel, 5, .81, { v: 6, up: 5.7 });
+  },
   ouch(s, e) { s.blow(e.x, 0.95, e.z, e.dx, e.dz, TEAM.foe, 1.05, { sparks: 9, embers: 4 }); s.shock(e.x, e.z, 1.5, TEAM.foe, 0.3); },
   smash(s, e) {
     s.view.fx?.pulse(e.x, .58, e.z, TEAM.foe, 3.8, 1.82, .32);

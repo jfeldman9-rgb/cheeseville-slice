@@ -164,12 +164,27 @@ export class Effects {
   // A handful thrown out in all directions, or mostly along (dx, dz). shape: crumb, drop, star, puff, spark or tuft, see KIND in sprites.js.
   burst(e, shape, n, color, { v = 4, up = 4, y = 0.7, size = 0.12, life = 0.7, spread = PI, r = 0.1 } = {}) {
     const s = this.sprites; if (!s || e.type === 'bark') return;                 // the bark's dust jumps where its front passes, see PLAY.bark in sprites.js
-    // A third hit already throws cheese from each cat. Keep this second
-    // spray below the crown so its three points still read through it.
+    // One swing can produce a hit, helmet and retreat for every cat
+    // in reach. Save room for the follow-through and keep the middle
+    // of the big fan clear for the crown and the faces behind it.
+    const fan = e.type === 'strike' && e.third && shape === 'star';
+    if (fan) { n = 4; size *= .82; }
     if (e.type === 'strike' && shape === 'drop') { n *= .5; y *= .7; up *= .79; size *= .8; }
-    if (e.type === 'hit' && shape === 'spark') size *= .76;
+    if (e.type === 'hit') {
+      if (shape === 'drop') { y *= .74; up *= .85; size *= .9; }
+      if (shape === 'spark') size *= .76;
+      if (s.hitAt === s.time) n *= .43;
+    }
+    if (e.type === 'helmet' && shape === 'spark') { n = 3; size *= .67; }
+    if (e.type === 'dazed' && shape === 'star') { n = 3; size *= .82; }
     const along = e.dx || e.dz ? atan2(e.dx, e.dz) : null; n = ceil(n * this.calm);
-    for (let i = 0; i < n; i++) { const a = along === null ? random() * PI * 2 : along + between(-spread, spread), w = v * between(0.45, 1.1), c = Array.isArray(color) ? color[i % color.length] : color; s.add(shape, e.x + sin(a) * r, y + between(-0.1, 0.1), e.z + cos(a) * r, sin(a) * w, up * between(0.5, 1.1), cos(a) * w, life * between(0.75, 1.25), c, size * between(0.7, 1.35)); }
+    for (let i = 0; i < n; i++) {
+      const a = along === null ? random() * PI * 2 : along +
+        (fan ? (i % 2 ? 1 : -1) * between(.58, 1.25) : between(-spread, spread));
+      const w = v * between(.45, 1.1), c = Array.isArray(color) ? color[i % color.length] : color;
+      s.add(shape, e.x + sin(a) * r, y + between(-.1, .1), e.z + cos(a) * r, sin(a) * w,
+        up * between(.5, 1.1), cos(a) * w, life * between(.75, 1.25), c, size * between(.7, 1.35));
+    }
   }
   // Dust squeezed out all round a circle.
   ringOf(x, z, r, shape, n, color, { v = 2, up = 1, size = 0.3, life = 0.7, y = 0.15 } = {}) { const s = this.sprites; if (!s) return; n = ceil(n * this.calm); for (let i = 0; i < n; i++) { const a = (i + random() * 0.6) / n * PI * 2; s.add(shape, x + sin(a) * r, y, z + cos(a) * r, sin(a) * v, up * between(0.6, 1.2), cos(a) * v, life * between(0.8, 1.2), color, size * between(0.7, 1.3)); } }
