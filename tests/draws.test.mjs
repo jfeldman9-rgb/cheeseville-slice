@@ -92,6 +92,9 @@ test('any material that can draw an InstancedMesh can draw a Medley', () => {
   const stage = Stage.of(new T.Scene()), m = stage.paint('own', () => own), box = new Builder().add(G.box, 0xffffff).build(), joint = stage.room(1), shape = m.shape([{ geo: box }]); stage.move(joint, new T.Matrix4()); stage.players.push({ draw: () => m.put(shape, joint) }); look(stage.scene, eye()); assert.deepEqual(told, [box]); assert.deepEqual(corners(m, stage)[0].look, [0, 255, 184, 255]);
   const o = { vertexShader: '', fragmentShader: '', uniforms: {} }; own.onBeforeCompile(o, null); assert.ok(!o.vertexShader.includes('attribute vec4 look') && /varying vec4 vLook;[^]*void main\(\) \{\s*takePiece\(\);\s*vLP = position; vLook = look;/.test(o.vertexShader) && o.vertexShader.includes('bShade < .5'));
   const s = { vertexShader: T.ShaderLib.basic.vertexShader, fragmentShader: T.ShaderLib.basic.fragmentShader, uniforms: {} }; Stage.of(new T.Scene()).lines.mesh.material.onBeforeCompile(s, null); assert.ok(s.fragmentShader.startsWith('#define USE_COLOR'));
+  // three.js shares a shader between materials that give it the same name. A paint without one of its own must not get another's, and one that changes its shader must be heard.
+  const named = (f, key) => { const m = new T.MeshToonMaterial(); m.onBeforeCompile = f; if (key) m.customProgramCacheKey = key; return Stage.of(new T.Scene()).paint('named', () => m).mesh.material.customProgramCacheKey(); }, red = () => 'red', blue = () => 'blue'; assert.equal(named(red), named(red)); assert.notEqual(named(red), named(blue));
+  let fur = 'long'; const cat = new T.MeshToonMaterial(); cat.customProgramCacheKey = () => fur; const { material } = Stage.of(new T.Scene()).paint('cat', () => cat).mesh, long = material.customProgramCacheKey(); fur = 'short'; assert.notEqual(material.customProgramCacheKey(), long);
 });
 
 test('every part of every character lands where its pose puts it', () => {

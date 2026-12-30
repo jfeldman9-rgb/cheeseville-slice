@@ -46,15 +46,16 @@ const UNSHADED = `#include <shadowmap_vertex>
   #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
     if (bShade < .5) for (int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i++) vDirectionalShadowCoord[i] = vec4(-1., -1., -1., 1.);
   #endif`;
-// Teaches a material to draw a Medley. What the material already does to its shader stays.
+// Teaches a material to draw a Medley. What the material already does to its shader stays, and so does the name it gives that shader: it is asked for
+// each time, so a paint can change its shader later (for another quality, say) in the usual way, with a new name and `needsUpdate`.
 function taught(mat, uniforms, full) {
-  const before = mat.onBeforeCompile, key = mat.customProgramCacheKey();
+  const before = mat.onBeforeCompile, key = mat.customProgramCacheKey, was = Object.create(mat, { onBeforeCompile: { value: before } });
   mat.onBeforeCompile = (s, r) => {
     before.call(mat, s, r); Object.assign(s.uniforms, uniforms);
     let v = s.vertexShader.replace(/(attribute|in)\s+vec4\s+look\s*;/, '').replace(/void\s+main\s*\(\s*\)\s*\{/, 'void main() {\n  takePiece();'); if (full) v = v.replace('#include <shadowmap_vertex>', UNSHADED);
     s.vertexShader = TAKE(full) + v; if (!full) s.fragmentShader = '#define USE_COLOR\n' + s.fragmentShader;
   };
-  mat.customProgramCacheKey = () => `medley ${full} ${key}`; return mat;
+  mat.customProgramCacheKey = () => `medley ${full} ${key.call(was)}`; return mat;
 }
 
 // ---------- moving things ----------
