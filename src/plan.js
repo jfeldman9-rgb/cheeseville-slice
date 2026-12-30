@@ -171,14 +171,19 @@ export function routeCounts(list) {
 // Daisy answers the plan with one visible move.
 export function daisyReply(g) {
   const d = defence(g.items);
-  const weak = d.alley <= d.main + d.cellar ? 'alley' : 'main';
+  const court = d.main + d.cellar, weak = d.alley <= court ? 'alley' : 'main';
+  // Keep the explanation with the decision. A later edit can flip the scores.
+  const reason = d.alley === court ? 'Main Street and the Cellar together match the alley. Daisy always breaks a tie by choosing the alley.' :
+    'Daisy weighs the cost and age of each defense. ' + (weak === 'alley' ?
+      'The alley is weaker than Main Street and the Cellar together.' :
+      'Even together, Main Street and the Cellar are weaker than the alley.');
   const place = weak === 'alley' ? 'the side alley' : 'the court';
   if (g.night === 0) return {
-    route: weak, wave: { wave: 2, t: 56, type: 'grunt', n: 3, gap: 0.8, route: weak },
+    reason, route: weak, wave: { wave: 2, t: 56, type: 'grunt', n: 3, gap: 0.8, route: weak },
     text: `My scout has been round your little town. Three more of my cats will try ${place}.`,
   };
   return {
-    route: weak, wave: { wave: 3, t: 78, type: 'grunt', n: 4, gap: 0.6, route: weak },
+    reason, route: weak, wave: { wave: 3, t: 78, type: 'grunt', n: 4, gap: 0.6, route: weak },
     text: `You left ${place} soft tonight, Bella. Four more of my cats are going that way.`,
   };
 }

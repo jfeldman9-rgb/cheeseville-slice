@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SPOT, SPOTS, CATS, NET_RADIUS, trapRadius, GUN_RANGE } from '../src/config.js';
 import { coverage } from '../src/coverage.js';
 import { Sim } from '../src/sim.js';
-import { bamaPraise, inspectDefense } from '../src/ui.js';
+import { bamaPraise, inspectDefense, placementHint } from '../src/ui.js';
 import * as P from '../src/plan.js';
 
 test('Bama names the best net at dawn and celebrates a safe Wheel even without a catch', () => {
@@ -65,4 +65,33 @@ test('inspection explains the actual age and only the cats attracted by that che
   g.items.throat = { type: 'net', age: 2 };
   g.items.yard = { type: 'wall', age: 1 };
   assert.doesNotMatch(inspectDefense(g, 'street'), /extra cat/);
+});
+
+test('placement advice distinguishes a chalk trade, a last-wheel purchase and a free move', () => {
+  const g = P.newGame();
+  const hint = k => placementHint(g, k, P.affordableChalk(g), P.previewExtra(g, k));
+  assert.match(hint('net'), /skips the alley net/);
+  P.buildChalk(g);
+  assert.match(hint('net'), /1 wheel left/);
+  assert.match(hint('wall'), /last wheels.*Great Wheel/);
+  g.wheels = 7;
+  assert.match(hint('gouda'), /clear shots/);
+  g.items.gunYard.age = 1;
+  assert.match(hint('gouda'), /move free.*Fresh/);
+  assert.equal(g.items.gunYard.age, 1);
+  assert.equal(g.wheels, 7);
+});
+
+test('Daisy explains the original comparison, including a draw, after the player edits', () => {
+  const g = P.newGame();
+  assert.match(P.daisyReply(g).reason, /Main Street and the Cellar are weaker/);
+  P.erase(g);
+  assert.equal(P.place(g, 'net', 'street'), '');
+  assert.equal(P.place(g, 'swiss', 'cellarB'), '');
+  const reply = P.daisyReply(g);
+  assert.equal(reply.route, 'alley');
+  assert.match(reply.reason, /breaks a tie/);
+  assert.equal(P.place(g, 'net', 'yard'), '');
+  assert.match(P.daisyReply(g).reason, /alley is weaker/);
+  assert.match(reply.reason, /breaks a tie/);
 });

@@ -87,6 +87,22 @@ function buildList(chalk) {
   }).join(' + ') || 'Keep defenses';
 }
 
+// After Build, a purchase comes out of the bait Indy left in the stores.
+// The one gun is a free move even if the purse happens to match its cost.
+export function placementHint(g, type, chalk, extra) {
+  const gun = type === 'gouda', post = gun && P.gunSpot(g);
+  if (post && g.items[post].age) return 'Tap a square to move free. The gun becomes Fresh again.';
+  if (extra.length) {
+    const lost = extra.length === 1 ? 'the ' + defense(extra[0], chalk[extra[0]]).toLowerCase() : `${extra.length} proposals`;
+    return `Tap a gold spot. An extra ${ITEM[type]} skips ${lost}.`;
+  }
+  if (!post && g.wheels === CARDS[type].cost) return 'Uses your last wheels. Cats will go straight for the Great Wheel.';
+  if (gun) return 'Tap a square. Gold shows clear shots with Bark.';
+  if (Object.keys(chalk).length) return Object.values(chalk).some(k => CARDS[k].kind === 'floor') ?
+    'Tap a gold spot, even over chalk.' : 'Tap a gold spot to buy.';
+  return `Tap a gold spot to buy. ${wheels(g.wheels - CARDS[type].cost)} left.`;
+}
+
 // Undo already holds the exact previous plan. Use it to keep the receipt and
 // both map highlights in step, even after opening Orders and coming back.
 function lastChange(before, g, fix) {
@@ -102,6 +118,7 @@ function lastChange(before, g, fix) {
       const effects = { net: 'Only nets keep cats caught.', wall: 'A wall buys time for a net to reset.', swiss: 'Cats pop back out dizzy.', gouda: 'Bark to aim the gun at a group.' };
       text += ' ' + effects[g.items[added].type];
     }
+    if (!removed && !g.wheels) text += ' No bait left. Cats go straight for the Great Wheel.';
     if (skipped.length) {
       const lost = skipped.length === 1 ? defense(skipped[0], before.chalk[skipped[0]]) : `${skipped.length} chalk marks`;
       const reserve = P.budget(g).left > P.CHALK_RESERVE ? `at least ${P.CHALK_RESERVE}` : P.CHALK_RESERVE;
@@ -297,6 +314,7 @@ export class UI {
     const { cards, spot, post } = this.options, g = this.plan;
     const side = route === 'alley' ? 'Alley' : 'Court';
     $('#replyText').textContent = text;
+    $('#reason').textContent = this.reply.reason;
     $('#waveChange').textContent = `Wave ${wave.wave} · ${side} ${from} → ${to} · +${wave.n} cats`;
     $('#allowance').textContent = this.fix ? (this.edited ? 'Change used' : '1 change left') : '';
     const location = SPOT[spot].name;
@@ -342,14 +360,14 @@ export class UI {
     }
     this.refreshOrders(lock);
     const extra = this.card ? P.previewExtra(g, this.card) : [];
-    const choosingGun = this.card === 'gouda' || g.items[this.moving]?.type === 'gouda';
     const picking = !!(this.card || this.moving), offers = this.fix && !lock && !picking && !!$('#responses').childElementCount;
     show($('#legend'), !picking && !offers); show($('#placement'), picking);
+    show($('#legend .chalk'), Object.keys(this.chalk).length > 0);
     show($('#responses'), offers);
-    const lost = extra.length === 1 ? 'the ' + defense(extra[0], this.chalk[extra[0]]).toLowerCase() : `${extra.length} proposals`;
-    $('#placement').textContent = extra.length ? `Tap a gold spot. An extra ${ITEM[this.card]} skips ${lost}.` :
-      choosingGun ? 'Tap a square. Gold shows clear shots with Bark.' :
-      this.moving ? 'Choose a gold spot for the move.' : 'Tap a gold spot, even over chalk.';
+    if (this.card) $('#placement').textContent = placementHint(g, this.card, this.chalk, extra);
+    else if (this.moving) $('#placement').textContent = g.items[this.moving].type === 'gouda' ?
+      'Tap a square. Gold shows clear shots with Bark.' : 'Choose a gold spot for the move.';
+    const move = this.moving || (this.card === 'gouda' && gun);
     for (const { s, b } of this.spots) {
       const id = s.id, it = g.items[id], ch = this.chalk[id];
       const fits = this.moving ? !P.canMove(g, this.moving, id) : this.card && !P.canPlace(g, this.card, id);
@@ -361,8 +379,11 @@ export class UI {
       b.disabled = lock;
       const mark = it ? `<small class="age${it.age}">${AGES[it.age]}</small>` : skipped ? '<small>Skipped</small>' : risk ? '<small>At risk</small>' : '';
       b.innerHTML = `<span class="token">${it || ch ? svg(it?.type || ch) : ''}</span>${mark}`;
-      const label = it ? `${AGES[it.age]} ${CARDS[it.type].name}` : ch ? `Indy’s chalk ${CARDS[ch].name}, buy for ${wheels(CARDS[ch].cost)}` : 'empty';
-      b.setAttribute('aria-label', `${s.name}, ${label}${fits ? ', available' : ''}${skipped ? ', proposal skipped' : ''}${target ? ', suggested spot' : ''}`);
+      const label = it ? `${AGES[it.age]} ${CARDS[it.type].name}` :
+        fits && move ? `move ${CARDS[g.items[move].type].name} here for free` :
+        fits ? `buy ${CARDS[this.card].name} for ${wheels(CARDS[this.card].cost)}` :
+        ch ? `Indy’s chalk ${CARDS[ch].name}, buy for ${wheels(CARDS[ch].cost)}` : 'empty';
+      b.setAttribute('aria-label', `${s.name}, ${label}${skipped ? ', proposal skipped' : ''}${target ? ', suggested spot' : ''}`);
     }
     this.showCoverage();
   }
