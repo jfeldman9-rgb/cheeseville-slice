@@ -100,7 +100,8 @@ h1 { font:700 clamp(24px,5vh,46px)/1 var(--head); color:#e4ebff; text-shadow:0 2
 #spots .token svg { width:70%; } #spots .has svg,#spots .risk svg { transform:translateY(-2px); }
 #spots .has .token { border:2px solid var(--gold); background:#151736f5; }
 #spots .chalk .token { border-color:#fff; background:#343267ed; }
-#spots .fit .token { border:3px solid #ffcf3b; background:#97621499; animation:beat 1s infinite alternate; }
+#spots .fit .token { border:3px solid #ffcf3b; background:#452855e8; animation:beat 1s infinite alternate; }
+#spots .fit .token:empty::after { content:"+"; color:#ffe58b; font:700 23px/1 var(--head); transform:translateY(-1px); }
 #spots .fit.chalk .token { background:#5a3b16ed; }
 #spots .sel .token,#spots .added .token { border-color:#ffefa5; box-shadow:0 0 0 3px #33cfbf,0 0 14px 4px #6beed699; }
 #spots .risk .token,#spots .skipped .token { box-shadow:0 0 0 2px #ff7096,0 0 10px 4px #ff609e88; }
@@ -123,6 +124,12 @@ h1 { font:700 clamp(24px,5vh,46px)/1 var(--head); color:#e4ebff; text-shadow:0 2
 #escape.west::before { right:auto; left:100%; border-color:transparent transparent transparent #f5c068; }
 #wheelGuide { position:absolute; width:44px; height:44px; margin:-22px 0 0 -22px; border:0; border-radius:50%; padding:0; background:none; box-shadow:none; text-shadow:none; }
 #townPlan #greatWheel { left:50%; margin-top:22px; pointer-events:auto; }
+/* The road under each legal spot. No part of the preview consumes input. */
+#coverage { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; fill:#ffd85455; stroke:#ffefa5ad; stroke-width:1.25; stroke-linejoin:round; }
+#coverage:empty { display:none; }
+#coverage[data-type=gouda] { fill:#ffb31747; stroke:#ffe477; stroke-width:2; stroke-dasharray:5 3; }
+#coverage[data-type=wall] { fill:#ffb424b8; }
+#coverage:is([data-type=net],[data-type=swiss]) { stroke-dasharray:3 2; }
 #escapeTrail { display:none; position:absolute; inset:0; width:100%; height:100%; pointer-events:none; fill:none; stroke-linecap:round; stroke-linejoin:round; }
 #escapeTrail polyline { stroke:#582802; stroke-width:9; } #escapeTrail polyline + polyline { stroke:#ffda55; stroke-width:5; stroke-dasharray:10 12; animation:haul 0.75s linear infinite; }
 @keyframes haul { to { stroke-dashoffset:-22; } }

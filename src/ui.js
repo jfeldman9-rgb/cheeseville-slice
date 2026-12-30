@@ -1,6 +1,7 @@
 // DOM screens and HUD.
 import { CARDS, CATS, SPOTS, SPOT, POSTS, AGES, NIGHTS, NODES, HOME, HAUL_PATH, LAST_LIGHT, WHEEL_MEDAL } from './config.js';
 import * as P from './plan.js';
+import { coverage } from './coverage.js';
 import { MOVES, LESSONS } from './moves.js';
 
 export const $ = s => document.querySelector(s);
@@ -324,11 +325,13 @@ export class UI {
     }
     this.refreshOrders(lock);
     const extra = this.card ? P.previewExtra(g, this.card) : [];
+    const choosingGun = this.card === 'gouda' || g.items[this.moving]?.type === 'gouda';
     const picking = !!(this.card || this.moving), offers = this.fix && !lock && !picking && !!$('#responses').childElementCount;
     show($('#legend'), !picking && !offers); show($('#placement'), picking);
     show($('#responses'), offers);
     const lost = extra.length === 1 ? 'the ' + defense(extra[0], this.chalk[extra[0]]).toLowerCase() : `${extra.length} proposals`;
     $('#placement').textContent = extra.length ? `Tap a gold spot. An extra ${ITEM[this.card]} skips ${lost}.` :
+      choosingGun ? 'Tap a square. Gold shows clear shots with Bark.' :
       this.moving ? 'Choose a gold spot for the move.' : 'Tap a gold spot, even over chalk.';
     for (const { s, b } of this.spots) {
       const id = s.id, it = g.items[id], ch = this.chalk[id];
@@ -344,6 +347,22 @@ export class UI {
       const label = it ? `${AGES[it.age]} ${CARDS[it.type].name}` : ch ? `Indy’s chalk ${CARDS[ch].name}, buy for ${wheels(CARDS[ch].cost)}` : 'empty';
       b.setAttribute('aria-label', `${s.name}, ${label}${fits ? ', available' : ''}${skipped ? ', proposal skipped' : ''}${target ? ', suggested spot' : ''}`);
     }
+    this.showCoverage();
+  }
+  showCoverage() {
+    const v = this.view, el = $('#coverage'), focus = this.sel || this.moving;
+    const type = this.card || this.plan?.items[focus]?.type;
+    if (!type || v.blend < 1) { if (el.childElementCount) el.replaceChildren(); return; }
+    el.dataset.type = type;
+    const court = P.courtFor(this.plan);
+    const targets = this.spots.filter(({ s, b }) => this.sel ? s.id === this.sel : b.classList.contains('fit'));
+    el.innerHTML = targets.map(({ s }) => {
+      const points = coverage(s, type, court).map(([x, z]) => {
+        const p = v.project(x, 0.3, z);
+        return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+      });
+      return `<polygon data-for="${s.id}" points="${points.join(' ')}"/>`;
+    }).join('');
   }
   refreshOrders(lock) {
     const g = this.plan, open = P.courtFor(g), drawn = !g.courtSet && g.chalkCourt;
@@ -397,6 +416,7 @@ export class UI {
     $('#greatWheel').style.top = min(bottom - 5 - wheel.y, 34) + 'px';
     const trail = HAUL_PATH.map(p => { const q = project(p); return `${q.x},${q.y}`; }).join(' ');
     for (const line of $('#escapeTrail').children) line.setAttribute('points', trail);
+    this.showCoverage();
   }
 
   // A move's name in a comic burst. It stays put once shown: beside Bella on the side she is not hitting, or else in the nearest

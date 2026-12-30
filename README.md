@@ -16,6 +16,8 @@ Cats enter at the gate. Keep the Great Wheel in town until dawn. The purple path
 
 White outlines are Indy's proposals. Solid marks belong to the town. The purse shows what you have, what the chalk costs and what will remain. Indy saves four wheels to distract thieves, but you can spend them. Tap a proposal to buy it immediately or choose a different card first to replace it. Open **Orders** to change the court exit or send the Poms to a post.
 
+Pick a card to see the legal spots in gold. A plus marks an empty spot. The outlines show where a wall runs, how far a closing net reaches or where an ordinary cat triggers a Swiss floor. For a Gouda Gun, the gold ground shows the clear shots Bella can aim with Bark. Tap a built gun to check its post before moving it.
+
 **Build plan** buys the affordable proposals. Daisy then sends an extra group to the weaker side. **Start night** accepts the plan. **Change one thing** lets you respond once, with Undo available until you start. A pickup spends the change, so use **Move free** to relocate cheese.
 
 ## Controls
@@ -62,6 +64,7 @@ White outlines are Indy's proposals. Solid marks belong to the town. The purse s
 |---|---|
 | `src/config.js` | Layout, costs, cat stats, waves. Start here for tuning. |
 | `src/plan.js` | Evening rules, chalk plan, Daisy's memory and reply, dawn income |
+| `src/coverage.js` | Map previews for floor defenses and cannon lines of sight |
 | `src/sim.js` | The night, fixed 60 Hz step, no rendering |
 | `src/characters.js` | One factory per character, and the GLB manifest |
 | `src/geom.js`, `src/actors.js`, `src/world.js` | Geometry helpers, instanced drawing and poses, the district |

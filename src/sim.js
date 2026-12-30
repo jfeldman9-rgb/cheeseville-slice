@@ -2,7 +2,7 @@
 // The view reads the state and drains `events` each frame.
 import {
   AREAS, NODES, EDGES, COURT_R, ARC_HALF, RUMBLE_TIME, TURN_TIME, HOME, STORES, HAUL_PATH,
-  SPOT, postAt, CATS, NET_HOLD, NET_REARM, RETURN_AFTER, DAZE_TIME, WHEEL_EVERY, STREET_CAP, LAST_LIGHT, SUNRISE, HAUL_EACH, HAUL_MOST,
+  SPOT, postAt, CATS, NET_HOLD, NET_REARM, NET_RADIUS, GUN_RANGE, trapRadius, RETURN_AFTER, DAZE_TIME, WHEEL_EVERY, STREET_CAP, LAST_LIGHT, SUNRISE, HAUL_EACH, HAUL_MOST,
   BEAT_STEPS, EIGHTH_STEPS, SNAP_TIME, LAMPS, SNUFF_R, RELIGHT_R, LAMP_HOLD,
 } from './config.js';
 
@@ -258,7 +258,7 @@ export class Sim {
     this.tick0 = this.tick;          // Indy's first knock is beat one, so nothing waits for the music
     this.emit('now', { x: 0, z: 0 }); this.emit('knock', { n: 0, x: this.indy.x, z: this.indy.z });
     // A net that was just about to close does so on that knock. After this, only the court makes a sound.
-    for (const it of this.items) if (it.fuse) this.fireNet(it, 2.3);
+    for (const it of this.items) if (it.fuse) this.fireNet(it, NET_RADIUS);
     return true;
   }
   // Two knocks, three clunks of 30 degrees, two beats of falling, then the traps: one on every eighth note.
@@ -860,7 +860,7 @@ export class Sim {
   trapUnder(c) {
     if (c.air > 0) return false;
     for (const it of this.items) {
-      if (it.spent || it.cool > 0 || (it.type !== 'net' && it.type !== 'swiss') || dist(it, c) > 1.55 + c.r * 0.3) continue;
+      if (it.spent || it.cool > 0 || (it.type !== 'net' && it.type !== 'swiss') || dist(it, c) > trapRadius(c.r)) continue;
       if (c.wary && c.launched <= 0 && c.stun <= 0 && this.memory.trap === it.type) {
         c.wary = false; c.dodge = it.spot; this.emit('dodge', { id: c.id, x: c.x, z: c.z, cat: c.type });
       }
@@ -910,6 +910,11 @@ export class Sim {
     c.x += (it.x - c.x) * 0.35; c.z += (it.z - c.z) * 0.35;
     if (!wait) this.emit('fall', { id: c.id, x: c.x, z: c.z, cat: c.type });
   }
+  // The barrel clears the first metre and a half. After that the whole
+  // shot must stay on the street, including the open side of the court.
+  canAim(gun, at) {
+    return at.z > -21 && dist(gun, at) < GUN_RANGE && this.clearLine(gun.x, gun.z, at.x, at.z, 1.5);
+  }
   stepItems(dt) {
     for (const it of this.items) {
       const waiting = it.cool > 0;
@@ -918,10 +923,10 @@ export class Sim {
         this.emit('rearm', { x: it.x, z: it.z });
         for (const c of this.cats) if (this.canTrap(c)) this.trapUnder(c);     // whoever is sitting on it goes straight in
       }
-      if (it.fuse && this.tick >= it.fuse) this.fireNet(it, 2.3);
+      if (it.fuse && this.tick >= it.fuse) this.fireNet(it, NET_RADIUS);
       if (it.type !== 'gouda') continue;
       let t = this.barkTarget;
-      const can = c => c && this.hittable(c) && c.z > -21 && dist(c, it) < 13 && this.clearLine(it.x, it.z, c.x, c.z, 1.5);
+      const can = c => c && this.hittable(c) && this.canAim(it, c);
       if (!can(t)) t = this.nearest(it, 11, can);
       if (!t || this.moving()) continue;
       const a = atan2(t.x - it.x, t.z - it.z);

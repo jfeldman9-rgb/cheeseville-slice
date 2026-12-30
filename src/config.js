@@ -82,6 +82,10 @@ export const CARDS = {
     blurb: 'One automatic gun. Bark to aim it. Move it free between square cannon posts.' },
 };
 export const AGES = ['Fresh', 'Ripe', 'Vintage'];
+// A floor trigger, a normal net closing around a group, and the longest
+// shot Bella can aim with Bark. The evening map uses the same distances.
+export const trapRadius = r => 1.55 + r * 0.3;
+export const NET_RADIUS = 2.3, GUN_RANGE = 13;
 export const NET_HOLD = [5, 6, 6];
 export const NET_REARM = [12, 10, 8];    // seconds until a sprung net is ready again
 export const WALL_HP = [55, 85, 130];
