@@ -169,7 +169,7 @@ export function routeCounts(list) {
 export function daisyReply(g) {
   const d = defence(g.items);
   const weak = d.alley <= d.main + d.cellar ? 'alley' : 'main';
-  const place = weak === 'alley' ? 'the side alley' : 'Main Street';
+  const place = weak === 'alley' ? 'the side alley' : 'the court';
   if (g.night === 0) return {
     route: weak, wave: { wave: 2, t: 56, type: 'grunt', n: 3, gap: 0.8, route: weak },
     text: `My scout has been round your little town. Three more of my cats will try ${place}.`,
@@ -178,6 +178,24 @@ export function daisyReply(g) {
     route: weak, wave: { wave: 3, t: 78, type: 'grunt', n: 4, gap: 0.6, route: weak },
     text: `You left ${place} soft tonight, Bella. Four more of my cats are going that way.`,
   };
+}
+
+// Recount the base waves after an edit. Ripe cheese can move or be picked up,
+// but the extra group Daisy already sent stays on its original route.
+export function forecast(g, reply) {
+  const base = routeCounts(waves(g));
+  if (!reply) return { counts: base };
+  const counts = routeCounts(waves(g, reply)), { route } = reply;
+  return { counts, from: base[route], to: counts[route] };
+}
+
+// Suggestions are shortcuts to the ordinary shop and squad orders.
+export function responses(g, reply) {
+  const alley = reply.route === 'alley', middle = alley && g.night === 1;
+  const spot = alley ? (middle ? 'alleyM' : 'alleyS') : 'throat';
+  const cards = (middle ? ['net', 'wall'] : ['net']).filter(type => !canPlace(g, type, spot));
+  const post = alley ? 'alley' : 'court';
+  return { spot, cards, post: g.post !== post && cards.length < 2 ? post : null };
 }
 
 // Dawn: pay income and age what survived. `result` comes from Sim.result().

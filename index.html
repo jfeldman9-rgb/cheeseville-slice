@@ -48,10 +48,12 @@ window.__slice = { errors: [] };
     <header>
       <div class="row"><h2 id="planTitle"></h2><p class="purse" id="purse" role="status"></p></div>
       <p id="objective">Cats enter at the gate. <span>Keep the <strong>Great Wheel</strong> in town until dawn.</span></p>
+      <div id="warning" role="status" hidden><strong id="waveChange"></strong><span id="allowance"></span></div>
     </header>
     <section id="plan" hidden>
       <div class="scroll">
         <div id="equipment">
+          <div class="row" id="responses" hidden></div>
           <div id="legend"></div>
           <p id="placement" hidden></p>
           <div class="cards" id="cards"></div>
@@ -84,8 +86,12 @@ window.__slice = { errors: [] };
       </footer>
     </section>
     <section id="reply" hidden>
-      <div class="head"><img src="assets/portraits/por_daisy.png" alt="Queen Daisy"><div><h2>Queen Daisy answers</h2><p id="replyText"></p></div></div>
-      <div class="row"><button id="fix">Change one thing</button><button id="go" class="go">Go</button></div>
+      <div class="scroll">
+        <div class="head"><img src="assets/portraits/por_daisy.png" alt="Queen Daisy"><div><h2>Queen Daisy answers</h2><p id="replyText"></p></div></div>
+        <p id="reason">Daisy compares the alley with Main Street and the Cellar together. She sends more cats to the weaker side.</p>
+        <p id="advice"></p>
+      </div>
+      <div class="row"><button id="fix">Change one thing</button><button id="go" class="go">Start night</button></div>
     </section>
   </aside>
 

@@ -55,15 +55,17 @@ function setState(s) {
 // ---------- evening ----------
 function refresh() {
   // New chalk is always Fresh. Only the aged defenses already in town attract extra cats.
-  const counts = P.routeCounts(P.waves(game, reply));
-  view.drawArrows(counts, P.courtFor(game), true);
-  ui.showPlan({ plan: game, chalk: P.affordableChalk(game), counts, fix: state === 'fix', edited, before: undo.at(-1) });
+  const forecast = P.forecast(game, reply), court = P.courtFor(game);
+  view.drawArrows(forecast.counts, court, true);
+  if (reply?.route === 'main' && view.scout && view.scout.court !== court) view.startScout(reply.route, court, true);
+  ui.showPlan({ plan: game, chalk: P.affordableChalk(game), forecast, reply, fix: state === 'fix', edited, before: undo.at(-1) });
   if (state === 'plan') store(game);
 }
 function edit(fn, sound = 'place') {
   if (!isPlan() || (state === 'fix' && edited)) { audio.play('no'); return false; }
   const before = P.copy(game), why = fn(); if (why) { audio.play('no'); ui.tip(why); return false; }
-  undo.push(before); if (state === 'fix') edited = true;
+  undo.push(before);
+  if (state === 'fix') { edited = true; ui.orders(false); }
   ui.clearSelection(); audio.play(sound); refresh(); return true;
 }
 function startEvening() {
@@ -71,7 +73,7 @@ function startEvening() {
 }
 function ready() {
   if (state === 'fix') return startNight();
-  unlockAll(); P.buildChalk(game); reply = P.daisyReply(game); samples.daisyReply(game.night); $('#replyText').textContent = reply.text;
+  unlockAll(); P.buildChalk(game); reply = P.daisyReply(game); samples.daisyReply(game.night);
   undo = []; ui.clearSelection(); audio.play('daisy'); setState('reply'); refresh(); view.startScout(reply.route, game.court);
 }
 function changeOne() { audio.play('ui'); if (view.scout) view.scout.t = view.scout.d; setState('fix'); refresh(); }

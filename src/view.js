@@ -272,7 +272,7 @@ export class View {
     if (!b.empty) { const m = new T.Mesh(b.build(), this.routePaint); m.renderOrder = 3; this.arrows.add(m); }
   }
   // Daisy's answer: a scout runs the new route and leaves a dashed trail behind him.
-  startScout(route, court) {
+  startScout(route, court, finished = false) {
     this.stopScout();
     const pts = PATHS[route](court), b = new Builder(), dash = [];
     for (let i = 1; i < pts.length; i++) {
@@ -280,7 +280,9 @@ export class View {
       for (let d = 0.5; d < l; d += 1.7) { const x = ax + sin(a) * d, z = az + cos(a) * d; b.add(G.cone, 0xffffff, x, 0.35, z, 0.75, 1.15, 0.06, PI / 2, a, 0); dash.push([x, z, a]); }
     }
     const m = new T.Mesh(b.build(), this.scoutPaint); m.renderOrder = 4; this.scene.add(m);
-    this.scout = { m, dash, t: 0, d: 2.6, each: m.geometry.attributes.position.count / dash.length }; m.geometry.setDrawRange(0, 0);
+    const d = 2.6, count = m.geometry.attributes.position.count;
+    this.scout = { m, dash, court, t: finished ? d : 0, d, each: count / dash.length };
+    m.geometry.setDrawRange(0, finished ? count : 0);
   }
   stopScout() { const s = this.scout; if (!s) return; this.scene.remove(s.m); s.m.geometry.dispose(); this.scout = null; }
   drawScout(dt) {

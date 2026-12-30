@@ -145,6 +145,38 @@ test('erasing chalk keeps paid defenses and explicit orders, including a confirm
   }
 });
 
+test('the final change can affect tonight’s scent but never rerolls Daisy’s group', () => {
+  const g = P.newGame(); P.buildChalk(g);
+  const reply = P.daisyReply(g), saved = P.copy(reply);
+  assert.deepEqual(P.forecast(g, reply), { counts: { main: 33, alley: 11 }, from: 8, to: 11 });
+  assert.equal(P.move(g, 'alleyN', 'alleyM'), '');
+  assert.deepEqual(P.forecast(g, reply), { counts: { main: 33, alley: 10 }, from: 7, to: 10 });
+  assert.deepEqual(reply, saved);
+  const bare = P.newGame(); P.erase(bare); P.buildChalk(bare);
+  const court = P.daisyReply(bare);
+  assert.equal(court.route, 'main');
+  const before = P.forecast(bare, court);
+  assert.deepEqual(before, { counts: { main: 36, alley: 8 }, from: 33, to: 36 });
+  P.setCourt(bare, 'cellar');
+  assert.deepEqual(P.forecast(bare, court), before);
+  assert.deepEqual(P.waves(bare, court).find(w => w.t === 56), court.wave);
+});
+
+test('Daisy’s shortcuts only suggest affordable open spots and a different Pom post', () => {
+  const covered = P.newGame(); P.buildChalk(covered);
+  assert.deepEqual(P.responses(covered, P.daisyReply(covered)), { spot: 'alleyS', cards: [], post: 'alley' });
+  const g = P.newGame(); assert.equal(P.place(g, 'net', 'yard'), ''); P.buildChalk(g);
+  const reply = P.daisyReply(g);
+  assert.deepEqual(P.responses(g, reply), { spot: 'alleyS', cards: ['net'], post: 'alley' });
+  g.wheels = CARDS.net.cost - 1; g.post = 'alley';
+  assert.deepEqual(P.responses(g, reply), { spot: 'alleyS', cards: [], post: null });
+  g.night = 1; g.wheels = CARDS.wall.cost;
+  const second = P.daisyReply(g);
+  assert.deepEqual(P.responses(g, second), { spot: 'alleyM', cards: ['net', 'wall'], post: null });
+  assert.equal(P.place(g, 'wall', 'alleyM'), '');
+  assert.deepEqual(P.responses(g, second).cards, []);
+});
+
 test('Daisy remembers the defended route and shifts groups away from it', () => {
   const g = P.newGame(); P.buildChalk(g);
   const base = { outcome: 'won', wheels: 6, netted: 2, items: {}, used: { net: 2, wall: 0, swiss: 0, gouda: 1 } };

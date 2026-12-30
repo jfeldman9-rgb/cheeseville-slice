@@ -43,6 +43,7 @@ const POST_JOB = {
   gun: 'Double the gun’s fire rate while they crew it.',
 };
 const postName = id => POSTS.find(p => p.id === id).name;
+const emptyCellar = (g, chalk) => !['cellarA', 'cellarB'].some(id => g.items[id] || chalk[id]);
 function defense(spot, type) {
   const where = { yard: 'Gate', alleyS: 'Alley', gunYard: 'Gate', gunWest: 'West', gunEast: 'East' };
   return `${where[spot] || SPOT[spot].name} ${ITEM[type]}`;
@@ -57,7 +58,7 @@ function buildList(chalk) {
 
 // Undo already holds the exact previous plan. Use it to keep the receipt and
 // both map highlights in step, even after opening Orders and coming back.
-function lastChange(before, g) {
+function lastChange(before, g, fix) {
   if (!before) return { text: '', skipped: [] };
   const added = Object.keys(g.items).find(s => !before.items[s]);
   const removed = Object.keys(before.items).find(s => !g.items[s]);
@@ -66,6 +67,10 @@ function lastChange(before, g) {
   if (added) {
     const item = defense(added, g.items[added].type);
     text = removed ? `${item} moved. It’s Fresh again.` : `${item} placed.`;
+    if (fix && !removed) {
+      const effects = { net: 'Only nets keep cats caught.', wall: 'Cats stop to chew while your traps reset.', swiss: 'Cats pop back out dizzy.', gouda: 'Bark to aim the gun at a group.' };
+      text += ' ' + effects[g.items[added].type];
+    }
     if (skipped.length) {
       const lost = skipped.length === 1 ? defense(skipped[0], before.chalk[skipped[0]]) : `${skipped.length} chalk marks`;
       const reserve = P.budget(g).left > P.CHALK_RESERVE ? `at least ${P.CHALK_RESERVE}` : P.CHALK_RESERVE;
@@ -77,7 +82,9 @@ function lastChange(before, g) {
   } else if (before.post !== g.post) {
     text = `Poms · ${postName(g.post)}. ${squadJob(g)}`;
   } else if (before.courtSet !== g.courtSet || before.court !== g.court) {
-    text = `${exit} confirmed. Erasing chalk will keep this exit.`;
+    const path = g.court === 'main' ? 'Cats head toward the Great Wheel.' :
+      emptyCellar(g, g.chalk) ? 'The empty Cellar only fools three cats. Turn the court before others climb over!' : 'Cats turn into the dead end.';
+    text = fix ? `Court opened to ${exit}. ${path}` : `${exit} confirmed. Erasing chalk will keep this exit.`;
   } else {
     text = `Chalk erased. Paid defenses stay. ${exit} ${P.courtFor(before) === P.courtFor(g) ? 'stays open' : 'reopens'}.`;
   }
@@ -100,6 +107,12 @@ export class UI {
       const b = e.target.closest('button'); if (!b || b.disabled) return;
       this.closePop(); this.moving = null; this.card = this.card === b.dataset.card ? null : b.dataset.card;
       on.sound('ui'); this.tip(); this.refresh();
+    };
+    $('#responses').onclick = e => {
+      const b = e.target.closest('button');
+      if (!b || !this.fix || this.edited) return;
+      if (b.dataset.buy) on.place(b.dataset.buy, this.options.spot);
+      else on.post(this.options.post);
     };
     $('#court').onclick = e => { const b = e.target.closest('button'); if (b) on.court(b.dataset.v); };
     $('#posts').onclick = e => { const b = e.target.closest('button'); if (b) on.post(b.dataset.v); };
@@ -165,13 +178,18 @@ export class UI {
       this.card = null; this.sel = id; this.orders(false);
       const c = CARDS[it.type];
       $('#popName').textContent = `${SPOT[id].name} · ${AGES[it.age]} ${c.name}`;
-      $('#popInfo').textContent = 'Cheese ages from Fresh to Ripe to Vintage. Moving resets it to Fresh. Pick up for a full refund.';
+      $('#popInfo').textContent = this.fix ? 'Moving resets age to Fresh. Pick up gives a full refund but uses your only change. You can’t replace it tonight.' :
+        'Cheese ages from Fresh to Ripe to Vintage. Moving resets it to Fresh. Pick up for a full refund.';
       $('#popSell').textContent = `Pick up (+${c.cost})`;
       show($('#equipment'), false); show($('#pop'), true); this.refresh(); this.tip(); return;
     }
     this.closePop();
     if (this.card) return this.on.place(this.card, id);
     if (this.chalk[id]) return this.on.place(this.chalk[id], id);
+    if (this.fix && id === this.options.spot && this.options.cards.length) {
+      this.orders(false); this.refresh();
+      return this.tip(`${SPOT[id].name}. Use the pink offer to build here, or choose another card.`);
+    }
     this.refresh();
     this.tip(SPOT[id].kind === 'cannon' ? 'A square cannon post. Pick the Gouda Gun first.' : `${SPOT[id].name}. Pick a card first, then tap a gold spot.`);
   }
@@ -180,19 +198,26 @@ export class UI {
   showPlan(state) {
     Object.assign(this, state);
     const g = this.plan, { now, spend, left } = P.budget(g, this.chalk);
-    this.change = lastChange(this.before, g);
+    this.change = lastChange(this.before, g, this.fix);
     $('#planTitle').textContent = NIGHTS[g.night].title;
     $('#purse').innerHTML = `<b>${now}</b> now · <b>${spend}</b> to build · <b>${left}</b> left`;
     $('#purse').setAttribute('aria-label', `${wheels(now)} now, ${spend} to build, ${left} left`);
-    $('#viaCourt').textContent = `${this.counts.main} via Court`;
-    $('#viaAlley').textContent = `${this.counts.alley} via Alley`;
+    const { counts } = this.forecast;
+    $('#viaCourt').textContent = `${counts.main} via Court`;
+    $('#viaAlley').textContent = `${counts.alley} via Alley`;
+    $('#plan').classList.toggle('locked', this.edited);
+    show($('#objective'), !this.fix);
+    show($('#warning'), !!this.reply);
+    this.options = this.reply ? P.responses(g, this.reply) : null;
+    $('#viaCourt').classList.toggle('threat', this.reply?.route === 'main');
+    $('#viaAlley').classList.toggle('threat', this.reply?.route === 'alley');
+    if (this.reply) this.daisy();
     const exit = EXIT[P.courtFor(g)], undoCourt = !g.courtSet && g.chalkCourt && g.chalkCourt !== g.court;
     show($('#erase'), !this.fix && (!!undoCourt || Object.keys(g.chalk).length > 0));
     $('#erase small').textContent = undoCourt ? `Reopens ${EXIT[g.court]}` : `Keeps ${exit}`;
     $('#undo').disabled = !this.before;
     $('#ready').textContent = this.fix ? 'Start night' : 'Build plan';
-    $('#summary').innerHTML = this.fix ? (this.edited ? 'Change used' : '1 change left') :
-      `${buildList(this.chalk)} · Open ${exit}<small>Daisy answers next</small>`;
+    $('#summary').innerHTML = `${buildList(this.chalk)} · Open ${exit}<small>Daisy answers next</small>`;
     this.defaultTip = this.change.text || this.planTip(spend);
     const m = g.memory; show($('#belief'), !!m && !this.fix);
     if (m) {
@@ -201,8 +226,33 @@ export class UI {
     }
     this.tip(); this.refresh();
   }
+  daisy() {
+    const { wave, route, text } = this.reply, { from, to } = this.forecast;
+    const { cards, spot, post } = this.options, g = this.plan;
+    const side = route === 'alley' ? 'Alley' : 'Court';
+    $('#replyText').textContent = text;
+    $('#waveChange').textContent = `Wave ${wave.wave} · ${side} ${from} → ${to} · +${wave.n} cats`;
+    $('#allowance').textContent = this.fix ? (this.edited ? 'Change used' : '1 change left') : '';
+    const location = SPOT[spot].name;
+    const buy = cards.map(k => {
+      const c = CARDS[k], title = `${c.short} · ${c.cost}, leaves ${g.wheels - c.cost}`;
+      return `<button data-buy="${k}">${title}<small>${location} · ${k === 'wall' ? 'delay' : 'catch'}</small></button>`;
+    });
+    if (post) {
+      const trade = { court: 'No rewind while away', gun: 'Leave cannon duty', bella: 'Leave Bella’s side', alley: 'Leave alley duty' };
+      buy.push(`<button data-send="${post}">Poms to ${postName(post)} · Free<small>${trade[g.post]}</small></button>`);
+    }
+    $('#responses').innerHTML = buy.join('');
+    const built = g.items[spot], cover = built ? `${defense(spot, built.type)} already built.` : `${location} is open.`;
+    const offer = cards.length === 2 ? 'Add a net for catches or a wall for delay.' :
+      cards.length ? `A net costs ${wheels(CARDS.net.cost)} and leaves ${g.wheels - CARDS.net.cost}.` :
+      post ? `Send the Poms to the ${post} for free.` : 'Keep your plan or make one change.';
+    $('#advice').textContent = `${cover} ${offer}`;
+  }
   planTip(spend) {
-    if (this.fix) return 'Change one thing or start the night as you are.';
+    if (this.fix) return this.options.post && this.plan.post === 'court' ?
+      'Send the Poms away from the court and you lose the rewind while they’re gone.' :
+      'Pick a card or tap a built defense. You can also start without a change.';
     if (spend) return `Tap chalk to buy. Pick a card first to replace it.\nIndy saves ${P.CHALK_RESERVE} wheels as bait. You can spend them.`;
     if (!Object.values(this.plan.items).some(i => i.type === 'net')) return 'No nets yet. Chased cats return. Pick Net, then tap a gold spot.';
     return 'Pick a card, then tap a gold spot. Tap built cheese to move it or get a full refund.';
@@ -211,6 +261,7 @@ export class UI {
     const g = this.plan; if (!g) return;
     const lock = this.fix && this.edited, gun = P.gunSpot(g);
     $('#wheelGuide').setAttribute('aria-pressed', false);
+    $('#wheelGuide').disabled = $('#orders').disabled = lock;
     for (const b of $('#cards').children) {
       const k = b.dataset.card, c = CARDS[k], moves = c.only && gun;
       b.classList.toggle('on', k === this.card); b.setAttribute('aria-pressed', k === this.card);
@@ -221,7 +272,9 @@ export class UI {
     }
     this.refreshOrders(lock);
     const extra = this.card ? P.previewExtra(g, this.card) : [];
-    show($('#legend'), !this.card && !this.moving); show($('#placement'), !!(this.card || this.moving));
+    const picking = !!(this.card || this.moving), offers = this.fix && !lock && !picking && !!$('#responses').childElementCount;
+    show($('#legend'), !picking && !offers); show($('#placement'), picking);
+    show($('#responses'), offers);
     const lost = extra.length === 1 ? 'the ' + defense(extra[0], this.chalk[extra[0]]).toLowerCase() : `${extra.length} proposals`;
     $('#placement').textContent = extra.length ? `Tap a gold spot. An extra ${ITEM[this.card]} skips ${lost}.` :
       this.moving ? 'Choose a gold spot for the move.' : 'Tap a gold spot, even over chalk.';
@@ -230,13 +283,14 @@ export class UI {
       const fits = this.moving ? !P.canMove(g, this.moving, id) : this.card && !P.canPlace(g, this.card, id);
       const risk = extra.includes(id), showChange = !this.card && !this.moving;
       const skipped = showChange && this.change.skipped.includes(id), added = showChange && this.change.added === id;
+      const target = !lock && showChange && this.options?.spot === id && this.options.cards.length;
       b.className = [it ? 'has' : ch ? 'chalk' : '', fits && 'fit', (this.sel === id || this.moving === id) && 'sel',
-        risk && 'risk', added && 'added', skipped && 'skipped'].filter(Boolean).join(' ');
+        risk && 'risk', added && 'added', skipped && 'skipped', target && 'target'].filter(Boolean).join(' ');
       b.disabled = lock;
       const mark = it ? `<small class="age${it.age}">${AGES[it.age]}</small>` : skipped ? '<small>Skipped</small>' : risk ? '<small>At risk</small>' : '';
       b.innerHTML = `<span class="token">${it || ch ? svg(it?.type || ch) : ''}</span>${mark}`;
       const label = it ? `${AGES[it.age]} ${CARDS[it.type].name}` : ch ? `Indy’s chalk ${CARDS[ch].name}, buy for ${wheels(CARDS[ch].cost)}` : 'empty';
-      b.setAttribute('aria-label', `${s.name}, ${label}${fits ? ', available' : ''}${skipped ? ', proposal skipped' : ''}`);
+      b.setAttribute('aria-label', `${s.name}, ${label}${fits ? ', available' : ''}${skipped ? ', proposal skipped' : ''}${target ? ', suggested spot' : ''}`);
     }
   }
   refreshOrders(lock) {
@@ -251,9 +305,9 @@ export class UI {
       const selected = b.dataset.v === g.post;
       b.classList.toggle('on', selected); b.setAttribute('aria-pressed', selected); b.disabled = lock;
     }
-    const empty = !['cellarA', 'cellarB'].some(id => g.items[id] || this.chalk[id]);
-    $('#courtNote').classList.toggle('warning', empty && open === 'cellar');
-    $('#courtNote').textContent = empty && open === 'cellar' ? 'Empty Cellar! After 3 cats, others can climb over.' :
+    const empty = emptyCellar(g, this.chalk);
+    $('#courtNote').classList.toggle('warning', empty);
+    $('#courtNote').textContent = empty ? 'Empty Cellar! After 3 cats, others can climb over.' :
       'Main Street leads to the Wheel. Cellar is a dead end.';
     $('#postNote').textContent = squadJob(g);
   }
