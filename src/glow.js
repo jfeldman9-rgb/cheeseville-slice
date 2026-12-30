@@ -43,14 +43,9 @@ export class GlowMap {
     this.base = new Float32Array(W * H * 3); this.sum = new Float32Array(W * H * 3); this.data = new Uint8Array(W * H * 4);
     // Lit windows spill a little onto the street, always.
     for (const [x0, x1, z0, z1] of HOUSES) for (const f of [-0.27, 0.27]) for (const [z, s] of [[z0, -1], [z1, 1]]) this.add(this.base, stamp((x0 + x1) / 2 + f * (x1 - x0), z + s * 0.35, 2.1), 0.26);
-    // Shade that never moves: along the foot of the houses, and out on the road beyond the gate, where only eyes show.
+    // Shade that never moves: out on the road beyond the gate, where only eyes show. The shade at the foot of walls is baked by light.js.
     this.shade = new Uint8Array(W * H);
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-      const x = cellX(i), z = cellZ(j); let near = 9;
-      for (const [a, b, c, d] of HOUSES) near = min(near, hypot(max(a - x, 0, x - b), max(c - z, 0, z - d)));
-      const foot = 0.62 + 0.38 * min(1, near / 1.5), road = Math.abs(x) < 4.4 ? min(1, max(0.1, (z + 22.5) / 4.5)) : 1;
-      this.shade[j * W + i] = 255 * foot * road;
-    }
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) this.shade[j * W + i] = 255 * (Math.abs(cellX(i)) < 4.4 ? min(1, max(0.1, (cellZ(j) + 22.5) / 4.5)) : 1);
     this.fill([], []);
   }
   add(to, s, k) { for (let n = 0; n < s.at.length; n++) { const p = s.at[n] * 3; to[p] += s.kx[n] * k; to[p + 1] += s.kz[n] * k; to[p + 2] += s.k[n] * k; } }

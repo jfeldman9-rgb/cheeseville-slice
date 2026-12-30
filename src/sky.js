@@ -47,6 +47,16 @@ export const LIGHTS = Object.fromEntries(Object.entries(KEY).map(([name, k]) => 
 }));
 export { times };
 
+// What the light model needs on top of the key's own colours, in linear light.
+//   shadeK, moonK   lift the key's fill and moonlight, channel by channel, so that every hour stays bright enough to play in
+//   shine           the moon's highlight on smooth things         mirror   the town and its sky, as polished things reflect them
+export const NIGHT = {
+  dusk: { shadeK: [1, 0.95, 1.05], moonK: [1, 1, 1], shine: [1.5, 1.1, 0.95], mirror: [0.5, 0.3, 0.42] },
+  deep: { shadeK: [1.25, 1.5, 1.6], moonK: [0.98, 1.08, 1.12], shine: [1.5, 1.75, 2.3], mirror: [0.2, 0.22, 0.42] },
+  midnight: { shadeK: [2.3, 1.9, 1.35], moonK: [3.6, 2.5, 1.35], shine: [1.2, 1.7, 2.6], mirror: [0.12, 0.17, 0.4] },
+  dawn: { shadeK: [1, 1, 1], moonK: [1, 1, 1], shine: [1.9, 1.5, 1.2], mirror: [0.75, 0.6, 0.68] },
+};
+
 // The last touch for each hour, on what the screen shows (0 to 1). post.js bakes these into one small colour table.
 //   exposure   before the tone curve               shadows, lights   what is added to the dark and the bright end
 //   color      saturation in the dark, in the light          contrast   0 leaves it alone, 1 is a full S-curve
