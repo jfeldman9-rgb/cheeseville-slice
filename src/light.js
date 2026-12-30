@@ -24,6 +24,7 @@ export const LIGHT = {
   uMoonDir: { value: new T.Vector3(0.4, 0.85, 0.2) }, uShine: col(0), uSkyUp: col(0),           // where the moon stands, the colour of its highlights, and of the sky in a mirror
   tGrain: { value: null }, tStone: { value: null }, tOpen: { value: null }, tMirror: { value: null },
   uWet: num(1),                                                                                // long lantern streaks: the quality steps turn them down
+  uHaze: col(0), uMist: col(0), uThick: num(0),                                                 // the air: what far things fade into, what lies low by moonlight, and how much of it. backdrop.js sets them
 };
 for (const [a, k] of [['uShade2', 'shade'], ['uMoon2', 'moon'], ['uCheese2', 'cheese'], ['uFig2', 'fig'], ['uFigMoon2', 'figMoon']]) LIGHT[a].value.setRGB(...LIGHTS.dawn[k]);
 export function refreshGlow(levels, moving) { glowMap.fill(levels, moving); glowTex.needsUpdate = true; }
@@ -68,12 +69,14 @@ varying vec3 vWP, vWN, vLP; varying vec4 vLook;
 #include <color_pars_fragment>
 #include <fog_pars_fragment>
 uniform sampler2D tGlow, tGrain, tStone, tOpen, tMirror; uniform vec4 uBox; uniform float uLampK, uRimK, uFront, uDay, uTime, uWet; uniform vec3 uStage;
-uniform vec3 uShade, uMoon, uCheese, uFig, uFigMoon, uShade2, uMoon2, uCheese2, uFig2, uFigMoon2, uLamp, uWindow, uMoonDir, uShine, uSkyUp;
+uniform vec3 uShade, uMoon, uCheese, uFig, uFigMoon, uShade2, uMoon2, uCheese2, uFig2, uFigMoon2, uLamp, uWindow, uMoonDir, uShine, uSkyUp, uHaze, uMist; uniform float uThick;
 float lum(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
 // Morning comes over the mountains: rooftops first, then down the street from the gate, while the whole town slowly pales.
 float morning(vec3 p) { return max(uDay, 1. - smoothstep(uFront - 11., uFront + 2., p.z - p.y * 1.7 + sin(p.x * .5 + 1.) * 1.4)); }
-// The fight stands in a brighter patch of moonlight that goes where Bella goes, so the town can be dark and still be played in.
-float stage(vec2 p) { return 1. + uStage.z * (1. - smoothstep(3., 10.5, distance(p, uStage.xy))); }
+// The fight stands in a pool of moonlight that goes where Bella goes. It is full for six metres round her and gone by twelve, and the town
+// beyond it is darker than the hour alone would make it, so the picture has a bright middle and quiet edges.
+float airPool(vec2 p) { return 1. - smoothstep(5.5, 12., distance(p, uStage.xy)); }
+float stage(vec2 p) { return mix(1. - .5 * uStage.z, 1. + uStage.z, airPool(p)); }
 float cloud(vec2 p) { vec2 q = p * .13 + vec2(uTime * .031, uTime * .017); return smoothstep(-1., .7, sin(q.x + 1.7 * sin(q.y * 1.3)) + sin(q.y * 1.7 + 1.3 * sin(q.x * .9 + 2.))); }
 
 // Two shadow maps: [0] the still town, [1] everyone who moves, sharper and only around the fight. See shadows.js.
@@ -93,12 +96,13 @@ float cloud(vec2 p) { vec2 q = p * .13 + vec2(uTime * .031, uTime * .017); retur
   float moonlight() { return 1.; }
 #endif
 
-// Lantern light at a spot. xyz: the way to the flame. w: how strong. The map knows the direction on the ground and the strength,
+// Lantern light at a spot. xyz: the way to the flame. w: how strong. It falls off fast, so that each lantern is an island of gold with moonlight between them. The map knows the direction on the ground and the strength,
 // and the strength says how far off the flame is, so the height of the flame does the rest.
+float airLamp = 0., airCloud = .5;            // how strongly lanterns light the spot last asked about, and how clear the moon is there. airOver() uses both, so the mist costs no read of its own
 vec4 lantern(vec3 p, vec3 n, out float sky) {
   vec4 g = texture2D(tGlow, (p.xz + n.xz * .5 - uBox.xy) * uBox.zw); vec2 d = g.rg * 2. - 1.0039; float k = g.b * ${MOST.toFixed(2)}, l = length(d); sky = g.a;
   float off = ${REACH.toFixed(2)} * sqrt(max(0., 1. - sqrt(min(k * .8, 1.)))) * min(1., 1.25 * l / max(k, .04));
-  return vec4(normalize(vec3(d / max(l, .02) * off, max(-1.2, ${LAMP_Y.toFixed(2)} - p.y)).xzy), pow(k, 1.55) * uLampK * (1. - smoothstep(3.2, 6.5, p.y)));
+  return vec4(normalize(vec3(d / max(l, .02) * off, max(-1.2, ${LAMP_Y.toFixed(2)} - p.y)).xzy), airLamp = pow(k, 2.) * uLampK * (1. - smoothstep(3.2, 6.5, p.y)));
 }
 // How open a spot is to the sky, baked from above at load. r: at street level, g: on top of whatever stands there.
 float opening(vec3 p, vec3 n) {
@@ -115,6 +119,19 @@ vec3 mirror(vec3 r, float rough, float lampK) {
 // The phone's HDR format has few steps in dark blue. A little noise in proportion to brightness hides them.
 vec3 grainy(vec3 c) { float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5; return c * (1. + n * vec3(.02, .02, .036)); }
 
+// The air between you and a thing: colour in, colour out. Far things fade into the haze of the hour, the street sooner than the rooftops, and mist
+// lies along the ground away from the fight, gold where a lantern stands in it. view.js moves the near and far limits, and switches it off over the planning map.
+vec3 airOver(vec3 c, vec3 p) {
+  #ifdef USE_FOG
+    float far_ = clamp((vFogDepth - fogNear) / (fogFar - fogNear), 0., 1.), low = exp(-max(p.y, 0.) * .5), near_ = max(airPool(p.xz) * step(.001, uStage.z), step(500., fogNear));
+    float bank = 1. - .6 * airCloud, veil = uThick * low * (1. - near_) * (.08 + .26 * bank), k = 1. - (1. - far_ * far_ * (3. - 2. * far_) * mix(.5, .92, low)) * (1. - veil);
+    vec3 air = mix(uHaze, uMist, .35 + .4 * low * bank); air += uLamp * vec3(1., .72, .46) * min(airLamp, 1.2) * .5 * low;
+    return mix(c, air, k);
+  #else
+    return c;
+  #endif
+}
+
 // Plain light stays under the 1.2 where post.js starts to glow. Only flames, windows, glints and effects glow: a street or a cat that does lays a haze over everyone near it.
 vec3 below(vec3 c) { return c / (1. + .8 * max(0., max(c.r, max(c.g, c.b)) - .75)); }
 const float LAMP = 5.4;
@@ -123,13 +140,14 @@ const float LAMP = 5.4;
 vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, float wet) {
   vec3 v = normalize(cameraPosition - p), l = uMoonDir; float sky, k = morning(p); vec4 lamp = lantern(p, n, sky);
   float nv = max(dot(n, v), .02), rough = max(.12, 1. - sm), warm = smoothstep(.12, .5, alb.r - alb.b);         // cheese stays warm when the stones go blue
-  sky = mix(sky, 1., k * .6); key *= mix(.5 + .5 * cloud(p.xz), 1., k) * sky; ao *= sky;
+  sky = mix(sky, 1., k * .6); airCloud = cloud(p.xz); key *= mix(.42 + .58 * airCloud, 1., max(k, .7 * airPool(p.xz) * step(.001, uStage.z))) * sky; ao *= sky;      // clouds cross the moon, but hardly over the fight
   vec3 cheese = mix(uCheese, uCheese2, k), dim = mix(mix(uShade, uShade2, k), cheese * .26, warm), moon = mix(mix(uMoon, uMoon2, k), cheese * .8, warm);
   float nl = clamp((dot(n, l) + .25) / 1.1, 0., 1.), lit = lamp.w / (1. + .3 * lamp.w) * (1. - .8 * k), nk = max(dot(n, lamp.xyz) * .9 + .1, 0.);
   // A flame's light reddens as it fades, so the rim of a pool turns amber and rose where it meets the moonlight, not grey.
   // Close to the flame the eye is used to its colour, so the moon counts for less there.
-  float core = smoothstep(.03, .75, lit); vec3 lampc = mix(uLamp, vec3(1., .72, .5), .14) * mix(vec3(1.18, .78, .5), vec3(1., 1.1, .9), core), body = alb * (1. - me * .9);
-  vec3 c = body * (dim * (.62 + .5 * n.y) * ao + moon * nl * key) * (1. - .42 * core) * stage(p.xz);
+  // That keeps gold gold: added to full moonlight it would only turn the street beige.
+  float core = smoothstep(.02, .62, lit); vec3 lampc = mix(uLamp, vec3(1., .66, .42), .2) * mix(vec3(1.22, .62, .42), vec3(1.04, 1.02, .8), core), body = alb * (1. - me * .9);
+  vec3 c = body * (dim * (.62 + .5 * n.y) * ao + moon * nl * key) * (1. - .68 * core) * stage(p.xz);
   // Light things under a lantern would burn out, so the brighter the paint, the less it takes. The strength has a soft ceiling too, for a flash on top of a lantern.
   c += body * lampc * lit * nk * LAMP / (1. + 2.4 * lum(alb)) * (.35 + .65 * ao);
   // Light that has bounced off the lit street comes back on everything near it.
@@ -149,7 +167,7 @@ export function material(name, { vertex = '', tint = '', pars = '', body, unifor
   const m = new T.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o }); m.defaultAttributeValues = { look: [0, 0, 0, 1] }; Object.assign(m.userData, { kind: name, dress: g => dress(g) });       // batch.js passes every shape through `dress` before it packs it
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, LIGHT, uniforms); s.vertexShader = VERTEX(vertex, tint);
-    s.fragmentShader = `${COMMON}${pars}\nvoid main() {\n  vec4 diffuseColor = vec4(diffuse, opacity); vec3 c;\n${body}\n  gl_FragColor = vec4(grainy(max(c, 0.)), diffuseColor.a);\n  #include <colorspace_fragment>\n  #include <fog_fragment>\n}`;
+    s.fragmentShader = `${COMMON}${pars}\nvoid main() {\n  vec4 diffuseColor = vec4(diffuse, opacity); vec3 c;\n${body}\n  gl_FragColor = vec4(grainy(airOver(max(c, 0.), vWP)), diffuseColor.a);\n  #include <colorspace_fragment>\n}`;
   };
   m.customProgramCacheKey = () => name; return m;
 }
