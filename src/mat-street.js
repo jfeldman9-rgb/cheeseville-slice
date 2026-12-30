@@ -67,11 +67,11 @@ vec3 streak(vec3 p, vec3 n, vec3 v, float water) {
 }
 // What standing water shows: a black sky, moonlit clouds and a star here and there between them. The clouds hang 9 m up, so they slide past as you walk.
 vec3 puddle(vec3 p, vec3 v, vec3 r, float foot) {
-  vec2 q = p.xz + r.xz / max(r.y, .25) * 9.; float c = smoothstep(.36, .72, texture2D(tGrain, q * .041 + uTime * .0014).a * .7 + texture2D(tGrain, q * .13 - uTime * .0019).r * .3);
+  vec2 q = p.xz + r.xz / max(r.y, .25) * 9.; float c = smoothstep(.3, .68, texture2D(tGrain, q * .041 + uTime * .0014).a * .7 + texture2D(tGrain, q * .13 - uTime * .0019).r * .3);
   vec2 s = (p.xz - v.xz / max(v.y, .25) * 9.) * 1.15, cell = floor(s), h = fract(sin(vec2(dot(cell, vec2(12.99, 78.23)), dot(cell, vec2(39.35, 11.14)))) * 4375.85); s = fract(s) - .2 - h * .6;
   float star = step(.45, fract(h.x * 7.3 + h.y)) * exp(-dot(s, s) / (.0007 + foot * foot * 1.5)) * (.4 + .6 * h.x) * (.7 + .3 * sin(uTime * (1. + h.y * 2.) + h.x * 40.)) * (1. - c) * (1. - morning(p));
   vec2 at = vec2(atan(r.x, -r.z) * .15915494 + .5, asin(clamp(r.y, -1., 1.)) * .31830989 + .5); vec3 m = textureLod(tMirror, at, 2.).rgb;
-  return uSkyUp * vec3(.6, .76, 1.1) * mix(.04, .34, c * c) + uShine * (m.b * m.b * .1 * (.3 + c) + star * .8) + uLamp * m.g * m.g * .4 * uLampK;
+  return uSkyUp * vec3(.6, .78, 1.1) * mix(.075, .46, c * c) + uShine * (m.b * m.b * .1 * (.3 + c) + star * .8) + uLamp * m.g * m.g * .4 * uLampK;
 }
 // Slow, soft ripples: they bend what the water shows without breaking it up.
 vec2 ripple(vec2 p) { return (vec2(texture2D(tGrain, p * .21 + uTime * vec2(.009, .006)).r, texture2D(tGrain, p.yx * .19 - uTime * vec2(.007, .01)).r) - .5) * .11; }
