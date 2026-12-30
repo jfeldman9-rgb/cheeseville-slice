@@ -230,7 +230,12 @@ export class Troupe {
   draw({ lines, shadows, ink }) {
     const { stage, fill, balls: b, hatBalls: h } = this; if (ink && !this.line) this.ink();
     const phone = stage.dot > COARSE && !ink;
-    if (phone && this.prepareDistance) { this.prepareDistance(); this.prepareDistance = null; }
+    if (phone) {
+      // During warm-up the stage is still empty. Pack the near shadow as
+      // well, so the first rush from the gate never rebuilds the batch.
+      this.thrown ||= this.cast();
+      if (this.prepareDistance) { this.prepareDistance(); this.prepareDistance = null; }
+    }
     const far = phone && this.distant, l = stage.lens.elements;
     // Project one local metre, allowing for the taller portrait frame. Two
     // thresholds keep the shape steady while a cat bobs along the boundary.

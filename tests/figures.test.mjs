@@ -232,3 +232,33 @@ test('the phone changes body, shadow and worn helmet together with a margin for 
   stage.dot = 24 / 2048;
   assert.equal(at(20), false, 'desktop retains full shapes');
 });
+
+test('phone warm-up packs the close shadows before the distant cast runs into view', async () => {
+  const { Troupe, poseOf } = await import('../src/actors.js');
+  const scene = new T.Scene();
+  const cast = ['bella', 'indy', 'pom', 'grunt', 'zoomie', 'chonk'].map(name => new Troupe(scene, name));
+  const { stage } = cast[0];
+  stage.dot = 24 / 1024;
+  stage.ink = false;
+  const camera = new T.PerspectiveCamera(54, 844 / 390, .1, 90);
+  function draw(z, empty = false) {
+    for (const actor of cast) {
+      actor.begin();
+      if (!empty) actor.push({ x: 0, z: 0, yaw: 0 }, poseOf('run', .21));
+      actor.end();
+    }
+    camera.position.set(0, .7, z);
+    camera.updateMatrixWorld();
+    stage.ready(camera);
+    const materials = new Set(cast.map(actor => actor.fill));
+    materials.add(stage.shadows.moving);
+    return [...materials].reduce((n, m) => n + m.used * m.step * 16, 0);
+  }
+  const warm = draw(18, true);
+  assert.ok(warm < 5 * 1024 ** 2, 'the two distances fit in the character allocation');
+  assert.equal(draw(18), warm, 'no geometry to build on first appearance');
+  const far = stage.shadows.moving.n;
+  assert.equal(draw(5), warm, 'no geometry to build while approaching');
+  assert.ok(stage.shadows.moving.n > far, 'close actors really use the detailed shadows');
+  assert.equal(draw(18), warm);
+});
