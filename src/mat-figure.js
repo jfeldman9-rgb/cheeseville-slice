@@ -66,14 +66,20 @@ const BODY = `
   c = body * (key + fill + warm + bounce);
   // Gold is gold from every side, also from behind, where all it could mirror is the night.
   c += alb * me * (sky * (.25 + .6 * up) + moon * (.25 + .5 * sh) + lampc * .3 * lit) * mix(vec3(1.), vec3(1.25, 1.02, .72), step(alb.b * 1.6, alb.r)) * mix(.5, 1., ao);
-  // Black fur is never quite black: it holds a little of the sky all the way down. Without this her chin, arms and chest run into one dark shape, because the grade sends whatever is that dark to black.
-  c += sky * vec3(.98, .84, 1.08) * (.125 * uHero * fur * mix(.36, 1., up) * shut * (1. + strand * .3));
+  // A wide bank of skylight beside the camera. Give dark fur a soft reflected lobe even
+  // when the moon is behind it. Leave the roots dark and the pupils completely alone.
+  float velvet = fur * smoothstep(.35, .75, uHero);
+  vec3 bank = normalize(v + vec3(-.65, .48, .06));
+  float softKey = smoothstep(-.25, .95, dot(n, bank));
+  vec3 plum = mix(vec3(.74, .58, .85), vec3(.98, .88, 1.), softKey);
+  c += velvet * plum * (.056 + .075 * softKey + .038 * up) * mix(.22, 1., shut * shut)
+    * (1. + strand * .44 + clump * .16) * mix(1., .76, k);
   // Cloth keeps its colour in the dark.
   c += alb * cloth * (.07 + .1 * uHero) * uRimK * ao;
   vec3 f0 = mix(vec3(.045), alb, me), h = normalize(l + v), hl = normalize(lamp.xyz + v), t = normalize(vec3(.001, 1., 0.) - n * n.y);
   // A band of moonlight lies across the strands, as on combed hair. Satin takes a broader one along its folds.
   float lie = dot(normalize(t + n * (strand * .55 - .1)), h), comb = pow(max(0., 1. - lie * lie), 22.) * smoothstep(-.1, .55, nl) * sh * ao, gloss = pow(max(dot(n, h), 0.), 16.) * sh * ao;
-  c += (fur * comb * (alb * 1.5 + .05 * uHero) * 1.25 + cloth * gloss * (alb * 1.1 + .03)) * moon * 1.5;
+  c += (fur * comb * (alb * .87 + .055 * uHero) + cloth * gloss * (alb * .63 + .026)) * moon * 1.25;
   float away = 1. - nv; c += soft_ * away * away * away * (alb * 1.5 + .02) * (sky * up + moon * sh) * shut;
   vec3 glint = f0 * uShine * shine(max(dot(n, h), 0.), max(dot(l, h), 0.), rough) * max(nl, 0.) * sh * 1.5 + f0 * lampc * shine(max(dot(n, hl), 0.), max(dot(lamp.xyz, hl), 0.), rough) * max(nk, 0.) * lit * 2.8;
   if (sm > .5) glint += mirror(reflect(-v, n), rough, .35 + .65 * min(1., lit)) * bend(f0, nv, sm) * mix(.3, 1., shut) * 1.35 * (1. - soft_);
@@ -84,17 +90,17 @@ const BODY = `
   c += sky * vec3(.98, .84, 1.08) * (.11 * uHero * fur * (1. - on_) * (1. - pale) * mix(.6, 1., up) * mix(.6, 1., ao));
   c *= 1. - mix(mix(.4, .86, on_), mix(.3, .84, on_), pale) * smoothstep(mix(.42, .5, pale), mix(.8, .86, pale), away) * (1. - side * (1. - .75 * on_)) * (1. - .5 * min(1., flame)) * mix(soft_, 1., pale);
   // Black fur in full moonlight comes out the very colour of moonlit stone, feather by feather. So on bright ground it keeps less of the moon.
-  c *= 1. - vec3(.5, .47, .42) * (fur * (1. - pale) * on_);
+  c *= 1. - vec3(.24, .22, .2) * (velvet * on_);
   c += (alb * .8 + .05) * pale * soft_ * smoothstep(.4, .78, away) * (sky * .75 + moon * .55) * mix(.45, 1., ao) * side;
-  c += mix(uRim, vec3(.7, .86, 1.), .62) * rim_ * uRimK * mix(1.5, 3.6, uHero) * mix(.7, 1., both) * (1. - .6 * k);
-  c += lampc * edge * flame * mix(.5, .9, uHero);
+  c += mix(uRim, vec3(.7, .86, 1.), .62) * rim_ * uRimK * mix(.72, 1.28, uHero) * mix(.7, 1., both) * (1. - .6 * k);
+  c += lampc * edge * flame * mix(.45, .75, uHero);
   // Down into the shade at everybody's feet.
-  c *= mix(vec3(.5, .52, .62), vec3(1.), smoothstep(.02, .66, vWP.y));
+  c *= mix(vec3(.55, .56, .62), vec3(1.), smoothstep(.02, .53, vWP.y));
   // Fur, cloth and bright edges stay under the glow, or they lay a haze over whoever wears them. Gold and steel may still glint.
   c = below(c + alb * vLook.x * 1.4) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
   c = mix(c, vec3(1.7), vHit * .92);`;
 
-const LIFT = { bella: 1.02, indy: 0.96, pom: 1.46, cat: 1.46 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };
+const LIFT = { bella: 1.02, indy: 0.96, pom: 1.2, cat: 1.26 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };
 // Daisy's side is edged in violet, and brighter, because they come out of the dark. Friends keep the moon's own blue.
 const EDGE = { cat: 0xb06bff }, GLEAM = { cat: 1.6 };
 // name: bella, indy, pom, or any cat. grain: metres in one unit of a model's own corners. fur: what a model's fur is multiplied by, for one that comes in neutral grey.
