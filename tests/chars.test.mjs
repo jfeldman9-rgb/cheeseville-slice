@@ -45,7 +45,7 @@ test('every pose has a clip, and no clip is asked for a moment it does not have'
 
 test('everyone has eyes, and they look forward', () => {
   for (const n of ['bella', 'indy', 'pom', 'grunt', 'zoomie', 'chonk']) {
-    const g = createCharacter(n).head, p = g.attributes.position, l = g.attributes.look, m = g.attributes.normal; let eyes = 0, ahead = 0; for (let i = 0; i < p.count; i++) if (l.getZ(i) > 0.88 && p.getZ(i) > 0.2) { eyes++; if (m.getZ(i) > 0) ahead++; }
+    const g = createCharacter(n).head, p = g.attributes.position, l = g.attributes.look, m = g.attributes.normal; let eyes = 0, ahead = 0; for (let i = 0; i < p.count; i++) if (l.getZ(i) > 0.88 && p.getZ(i) > 0.2 && Math.abs(p.getX(i)) > 0.05 && Math.abs(p.getY(i) - 0.27) < 0.08) { eyes++; if (m.getZ(i) > 0) ahead++; }
     assert.ok(eyes > 60, `${n} has ${eyes} corners of eye`); assert.ok(ahead / eyes > 0.75, `${n}: ${ahead} of ${eyes} face forward`);
   }
 });
