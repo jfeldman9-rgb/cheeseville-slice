@@ -89,7 +89,7 @@ export class Hero {
       // The ink hull, if the page asks for ink and the file has one.
       if (!view.noHull) for (const h of p.hulls) { h.material = new T.MeshBasicMaterial({ color: 0x120a1c }); h.frustumCulled = false; mesh.parent.add(h); }
       // A shader is built for the picture it draws into.
-      group.visible = true; r.setRenderTarget(view.post.target); const built = r.compileAsync(group, view.camera, view.scene); r.setRenderTarget(null); group.visible = false; await built; this.mesh = group; this.state = 'ready';
+      group.visible = true; r.setRenderTarget(view.post.target); const built = r[r.extensions.has('KHR_parallel_shader_compile') ? 'compileAsync' : 'compile'](group, view.camera, view.scene); r.setRenderTarget(null); group.visible = false; await built; this.mesh = group; this.state = 'ready';
     } catch (e) { this.state = 'failed'; this.puppet?.group.removeFromParent(); this.puppet = this.mesh = null; console.warn(`Bella's model is not used, the built-in Bella plays on: ${e.message || e}`); }
   }
   // Takes over from the built Bella. For one frame she is drawn far under the street as well, because a shadow's shader is only built once something throws that shadow.

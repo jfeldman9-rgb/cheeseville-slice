@@ -60,6 +60,8 @@ const BODY = `
   // The lit street throws lantern light back up under chins, arms and capes.
   vec3 bounce = lampc * (.05 + .5 * lit) * (1. - up) * mix(.35, 1., ao); warm *= mix(1., .62, uHero * fur);
   c = body * (key + fill + warm + bounce);
+  // Gold is gold from every side, also from behind, where all it could mirror is the night.
+  c += alb * me * (sky * (.25 + .6 * up) + moon * (.25 + .5 * sh) + lampc * .3 * lit) * mix(vec3(1.), vec3(1.25, 1.02, .72), step(alb.b * 1.6, alb.r)) * mix(.5, 1., ao);
   // Cloth keeps its colour in the dark.
   c += alb * cloth * (.07 + .1 * uHero) * uRimK * ao;
   vec3 f0 = mix(vec3(.045), alb, me), h = normalize(l + v), hl = normalize(lamp.xyz + v), t = normalize(vec3(.001, 1., 0.) - n * n.y);
@@ -78,7 +80,7 @@ const BODY = `
   c = below(c + alb * vLook.x * 1.4) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
   c = mix(c, vec3(1.7), vHit * .92);`;
 
-const LIFT = { bella: 0.92, indy: 0.95, pom: 1.12, cat: 1.2 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };
+const LIFT = { bella: 1.02, indy: 1.02, pom: 1.14, cat: 1.2 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };
 // Daisy's side is edged in violet. Friends keep the moon's own blue.
 const EDGE = { cat: 0xb06bff };
 // name: bella, indy, pom, or any cat. rim: the moon's edge. on: what a lantern turns them. grain: metres in one unit of a model's own corners.
