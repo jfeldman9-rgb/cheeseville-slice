@@ -6,7 +6,7 @@
 import * as T from 'three';
 import { LIGHT } from './paint.js';
 import { BARK_REACH, BARK_HALF } from './sim.js';
-import { Pool, QUAY } from './sprites.js';
+import { Pool, QUAY, BARK_WAVE } from './sprites.js';
 
 const { sin, cos, min, max, PI, hypot, random, atan2 } = Math, between = (a, b) => a + random() * (b - a), C = new T.Color();
 export const RIBBONS = 30, NETS = 6, STRANDS = 16, SEGS = 24;                // glowing ribbons, nets, strings to a net, pieces to a ribbon
@@ -36,7 +36,10 @@ void main() {
     p = vec3(q.x * cos(a3.z), q.x * sin(a3.z) - curl, q.y);
     p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + vec3(uHero.x, a0.y, uHero.z);
   } else if (kind < 1.5) {                                      // a3: half its angle, reach, height, seed
-    float go = 1. - pow(1. - f, 2.2), R = a3.y * (.12 + .88 * go), th = a1.z + mix(-a3.x, a3.x, u), r = max(.02, R - (1. - w) * a1.w * (.5 + .7 * go)); p = vec3(a0.x + sin(th) * r, a0.y + a3.z * w * w * sin(3.1416 * min(1., .2 + f * .8)), a0.z + cos(th) * r); vLand = ${QUAY} - p.z;
+    float go = ${BARK_WAVE.shader}, R = a3.y * go;
+    float th = a1.z + mix(-a3.x, a3.x, u), r = max(.02, R - (1. - w) * a1.w * (.4 + .8 * go));
+    p = vec3(a0.x + sin(th) * r, a0.y + a3.z * w * sin(3.1416 * (.2 + f * .8)), a0.z + cos(th) * r);
+    vLand = ${QUAY} - p.z;
   } else if (kind < 2.5) {                                      // a3: how far to the side, half its width, height, 1 standing up
     float at = (1. - u) * float(${SEGS}); int i = int(at + .5); vec4 here = uPath[i], a = uPath[max(i - 1, 0)], b = uPath[min(i + 1, ${SEGS})]; vec2 d = a.xy - b.xy; d = dot(d, d) > 1e-6 ? normalize(d) : vec2(s, c); vec2 side = vec2(d.y, -d.x);
     float wide = a3.y; p = vec3(here.x, a3.z, here.y); p.xz += side * (a3.x + (a3.w > .5 ? 0. : v * wide)); if (a3.w > .5) p.y += v * wide; vC.a *= here.w; vSeed = a1.w;
@@ -102,6 +105,20 @@ void main() {
     k = max(stroke, wake * .39 + ember * .33) * edge * fade;
     hot = stroke * smoothstep(.14, .76, u) * (1. - smoothstep(.31, .76, f));
     cover = .72;
+  } else if (kind < 1.5 && vSeed < -2.5) {
+    // Two bending crests. Only the outer banks lift into sheets of mist.
+    float side = abs(2. * u - 1.), px = clamp(.58 * fwidth(w), .012, .145);
+    float grain = texture2D(tGrain, vec2(u * 2.9, w * .27 - f * .78)).b;
+    float crest = .89 - .16 * (1. - side * side);
+    float lip = band(w - crest, .052, px);
+    float echo = band(w - crest * .53, .024, px);
+    float ends = 1. - smoothstep(.92, 1., side);
+    float wake = smoothstep(.5, .91, side) * smoothstep(.33, .63, grain)
+      * smoothstep(.1, .4, w) * (1. - smoothstep(.6, .98, w));
+    k = (.86 * lip + .53 * echo + .42 * wake) * ends * (.36 + .64 * side)
+      * (1. - smoothstep(.4, .94, f));
+    hot = lip * (1. - f);
+    cover = .34;
   } else if (kind < 1.5 && vSeed < 0.) {
     // The court's brasswork echoes the third strike. The outer gear has
     // twelve cut teeth. A smaller circlet of points rises inside it.
@@ -141,9 +158,24 @@ void main() {
     k = max(.65 * line, jewel) * smoothstep(0., .12, f) * (1. - smoothstep(.42, .96, f));
     hot = max(.58 * line, jewel) * (1. - f);
     cover = .48;
-  } else if (kind > 4.5) {                                      // a hoop: a hard bright lip in front and pressed air behind it, in bands, as sound comes; thinner and torn the older it is
-    float grain = texture2D(tGrain, vec2(u * 2. + vSeed, w * .45 - f * .7 + vSeed)).b, lip = pow(smoothstep(.66, .92, w), 1.6) * (1. - smoothstep(.96, 1., w)), wave = .5 + .5 * cos((1. - w) * 21.), air = w * w * (.1 + .42 * wave * wave + .45 * smoothstep(.34, .74, grain));
-    k = max(lip, air) * smoothstep(0., .06, f); k *= smoothstep(f * f * 1.2 - .25, f * f * 1.2 + .1, grain * .55 + lip * .5); hot = lip * (1. - smoothstep(.15, .75, f)); cover = .3;
+  } else if (kind > 4.5) {
+    // The pressure ring shimmers at its two lips. The sound ripples
+    // across it in short crests, and opens into gaps as it travels.
+    float px = clamp(.54 * fwidth(w), .01, .17);
+    float grain = texture2D(tGrain, vec2(u * 2. + vSeed, w * .41 - f * .7 + vSeed)).b;
+    float wave = cos(6.2831853 * (u * 9. + vSeed + f * 1.7));
+    float crest = .84 + .038 * wave;
+    float lip = band(w - crest, .058, px);
+    float inner = band(w - .41 + .048 * wave, .031, px);
+    float comb = smoothstep(.51, .94, wave) * smoothstep(.24, .46, w)
+      * (1. - smoothstep(.51, .78, w));
+    float air = smoothstep(.37, .71, grain) * smoothstep(.18, .59, w)
+      * (1. - smoothstep(crest, .99, w));
+    float opening = smoothstep(.16 + .45 * f, .55 + .27 * f, grain + .16 * lip);
+    k = (lip + .61 * inner + .52 * comb + .17 * air) * (.25 + .75 * opening)
+      * smoothstep(0., .075, f) * (1. - smoothstep(.51, .94, f));
+    hot = lip * (1. - smoothstep(.18, .73, f));
+    cover = .34;
   } else {
     // Gilded filaments drawn over the crown, with light concentrated in
     // the descending tip and a gap between the two edges of the centre.
@@ -226,10 +258,20 @@ export class Trails {
       if (this.view.calm === 1) this.hoop(x, 1.05, z, face, .3, 1.62, 1.12, 0xffeeaf, { life: .32, glow: 2.6, deep: .3, wait: .059, stamp: -1 });
     }
     else if (e.type === 'bark') {
-      // Three walls of sound, each lower and later than the last, exactly as wide and as far as the bark reaches.
-      for (const [i, h, glow] of [[0, 1.35, 3.4], [1, 0.95, 2.4], [2, 0.6, 1.8]]) this.wall(e.x, e.z, e.face, BARK_HALF, BARK_REACH * (1 - i * 0.02), i ? TEAL : 0x8ff4ff, { h, glow, life: 0.5 + i * 0.03, thick: 1.7 - i * 0.3, wait: i * 0.085 });
-      // And the sound itself: hoops of pressed air, one after the other out of her mouth, each wider than her by the time it gets there.
-      const n = this.view.calm < 1 ? 2 : 4; for (let i = 0; i < n; i++) this.hoop(e.x + e.dx * 0.7, 1.15, e.z + e.dz * 0.7, e.face, 0.3, 2.2 - i * 0.26, BARK_REACH * (0.92 - i * 0.13), i % 2 ? TEAL : 0xa8f6ff, { life: 0.62 - i * 0.03, glow: 4.6 - i * 0.6, deep: 0.9 - i * 0.12, wait: i * 0.075 });
+      // A leading edge and two diminishing echoes. Share the timing of
+      // the foremost edge with the light on the street and all the dust.
+      for (let i = 0; i < 3; i++) {
+        this.wall(e.x, e.z, e.face, BARK_HALF, BARK_REACH * (1 - .052 * i), i ? TEAL : 0x8ff4ff, {
+          h: 1.14 - i * .32, glow: 2.7 - i * .69, life: BARK_WAVE.life, thick: 1.28 - i * .27,
+          wait: i * .087, stamp: -3,
+        });
+      }
+      const n = this.view.calm < 1 ? 2 : 4;
+      for (let i = 0; i < n; i++) {
+        this.hoop(e.x + e.dx * .7, 1.15, e.z + e.dz * .7, e.face,
+          .28, 2.08 - i * .28, BARK_REACH - .7 - i * .81, i % 2 ? TEAL : 0x94edff,
+          { life: .54 - i * .028, glow: 3.25 - i * .52, deep: .72 - i * .1, wait: i * .079 });
+      }
     } else if (e.type === 'roll') {
       for (const p of this.path) p.set(e.x, e.z, this.time, 0); this.at = null;
       this.laid = 0; for (const [side, wide, y, color, glow] of [[0, 0.84, 0.13, GOLD, 2.4], [-1, 0.075, 0.3, GOLD, 3], [1, 0.075, 0.3, GOLD, 3], [-0.86, 0.06, 0.8, 0xffe08a, 3], [0.86, 0.06, 0.8, 0xffe08a, 3], [-0.6, 0.045, 1.35, 0xfff0c0, 3], [0.6, 0.045, 1.35, 0xfff0c0, 3]]) this.ribbon(PATH, 0, 0, 0, 1.25, e.face ?? atan2(e.dx, e.dz), random(), color, glow, side, wide, y + (wide < 0.5 ? between(-0.12, 0.12) : 0), 0);

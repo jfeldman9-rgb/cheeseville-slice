@@ -10,6 +10,7 @@
 // and exactly 0.51 is a cape that hangs loose.
 import * as T from 'three';
 import { material } from './light.js';
+import { SHOW } from './mat-street.js';
 import { RIM, LAMP_ON } from './sky.js';
 
 // Actors use values above white for hit strength, a blink and an open mouth.
@@ -35,7 +36,8 @@ const TINT = `vHit = uHit; vFace = vec2(0.);
     float hang = clamp(-position.y * 1.9, 0., 1.), gust = uTime * 3.3 + instanceMatrix[3].x * 1.9 + instanceMatrix[3].z * 1.3;
     bPosition += normalize(vec3(position.x, 0., position.z - .121)) * (loose * hang * hang * (.028 * sin(gust + position.x * 8.) + .014 * sin(gust * 2.1 - position.y * 13. + position.x * 5.)));
   #endif`;
-const PARS = `varying float vHit; varying vec2 vFace; uniform vec3 uRim, uOn, uFur; uniform float uHero, uLift, uGrain;
+const PARS = `uniform vec4 sBoom; uniform vec2 sBoomTo;
+varying float vHit; varying vec2 vFace; uniform vec3 uRim, uOn, uFur; uniform float uHero, uLift, uGrain;
 #ifdef USE_ROUGHNESSMAP
   uniform sampler2D roughnessMap;
 #endif
@@ -250,6 +252,16 @@ const BODY = `
   c += mix(uRim, vec3(.7, .86, 1.), .62) * rim_ * uRimK * mix(.72, 1.28, uHero) * mix(.7, 1., both) * (1. - .6 * k);
   c += lampc * edge * flame * mix(.45, .75, uHero);
   c += impactLight(vWP, n, v, alb, sm) * shut;
+  // The sonic front on the stone also lights each coat as it crosses.
+  if (sBoom.w > 0.) {
+    vec2 to = vWP.xz - sBoom.xy;
+    float r = length(to), gap = r - sBoom.z;
+    to /= max(.05, r);
+    float reach = smoothstep(.68, .84, dot(to, sBoomTo)) * (1. - smoothstep(.15, 1.36, abs(gap)));
+    float side_ = dot(to, n.xz) * (1. - 2. * smoothstep(-.34, .34, gap));
+    float facing = .38 + .62 * smoothstep(-.55, .86, side_);
+    c += vec3(.077, .74, 1.) * reach * sBoom.w * facing * shut * (.16 + .35 * away + .27 * alb);
+  }
   // Down into the shade at everybody's feet.
   c *= mix(vec3(.55, .56, .62), vec3(1.), smoothstep(.02, .53, vWP.y));
   // Fur, cloth and bright edges stay under the glow, or they lay a haze over whoever wears them. Gold and steel may still glint.
@@ -275,6 +287,6 @@ const EDGE = { cat: 0xb06bff }, GLEAM = { cat: 1.6 };
 // name: bella, indy, pom, or any cat. grain: metres in one unit of a model's own corners. fur: what a model's fur is multiplied by, for one that comes in neutral grey.
 export function figure(name, { grain = 1, fur = [1, 1, 1], ...o } = {}) {
   const who = name === 'bella' || name === 'indy' || name === 'pom' ? name : 'cat';
-  const uniforms = { uRim: { value: new T.Color(EDGE[who] ?? RIM[who]).multiplyScalar(GLEAM[who] ?? 1) }, uOn: { value: new T.Color(LAMP_ON[who]) }, uHero: { value: HERO[who] }, uLift: { value: LIFT[who] }, uHit: { value: 0 }, uGrain: { value: grain }, uFur: { value: new T.Vector3(...fur) } };
+  const uniforms = { sBoom: SHOW.sBoom, sBoomTo: SHOW.sBoomTo, uRim: { value: new T.Color(EDGE[who] ?? RIM[who]).multiplyScalar(GLEAM[who] ?? 1) }, uOn: { value: new T.Color(LAMP_ON[who]) }, uHero: { value: HERO[who] }, uLift: { value: LIFT[who] }, uHit: { value: 0 }, uGrain: { value: grain }, uFur: { value: new T.Vector3(...fur) } };
   const m = material('figure', { vertex: VERTEX, tint: TINT, pars: PARS, body: BODY, uniforms }, { vertexColors: true, ...o }); m.userData.uniforms = uniforms; return m;
 }

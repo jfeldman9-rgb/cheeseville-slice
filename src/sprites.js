@@ -7,12 +7,27 @@
 import * as T from 'three';
 import { LIGHT } from './paint.js';
 import { Stage } from './batch.js';
+import { BARK_REACH, BARK_HALF } from './sim.js';
 
 const { sin, cos, min, max, sign, PI, atan2, hypot, random, ceil, floor } = Math, between = (a, b) => a + random() * (b - a), C = new T.Color();
 // Where each flipbook starts on the sheet and how many frames it has. The same list as in tools/bake-flipbooks.mjs.
 export const BOOKS = { puff: [0, 16], hit: [16, 16], splash: [32, 16], shock: [48, 8], glow: [56, 1], spark: [57, 1], glint: [58, 1], star: [59, 1], crumb: [60, 1], drop: [61, 1], tuft: [62, 1], crown: [63, 1] };
 export const SHEET = 1024;
 export const QUAY = 21.6;            // the street ends under the low wall here (town.js); past it is water, and nothing may lie on that
+// One front for the air, ground, reflected light and dust. The first
+// twelve percent is the distance from Bella's centre to her muzzle.
+const INITIAL = .12, EASE = 2.2;
+export const BARK_WAVE = {
+  life: .5,
+  shader: `1. - ${1 - INITIAL} * pow(1. - f, ${EASE})`,
+  radius(age) {
+    return BARK_REACH * (1 - (1 - INITIAL) * (1 - min(1, max(0, age / this.life))) ** EASE);
+  },
+  arrival(r) {
+    const rest = (1 - r / BARK_REACH) / (1 - INITIAL);
+    return this.life * (1 - min(1, max(0, rest)) ** (1 / EASE));
+  },
+};
 const STARS = 48, EYES = 48;         // places kept for the stars round dizzy heads, and for the shine in cats' eyes, two to a cat
 // What the chip has to know about every copy of a shape, four numbers at a time (a0, a1, ...), all in one buffer. The fourth is always the time it starts.
 // Only what changed is sent, and it lies side by side, so a whole blow is one small parcel.
@@ -311,10 +326,24 @@ const PLAY = {
     s.roll(x, z, 2, 7, { v: 4.1, up: .4, size: .42, life: .72, k: .6, color: 0xe0c8ae, wide: .4, wait: .11 });
   },
   bark(s, e) {
-    const a = e.face, x = e.x + e.dx * 0.85, z = e.z + e.dz * 0.85, late = r => (min(6.6, r) / 6.9) ** 1.7 * 0.36; s.add('halo', x, 1.1, z, e.dx * 5, 0, e.dz * 5, 0.24, 0x9cf4ff, 1.9, { k: 1.3 }); s.sparks(x, 1, z, e.dx, e.dz, 0x9cf4ff, 22, 1.1, { spread: 0.95, v: 21, up: 1.4 });
-    // It sweeps the street. Dust jumps where the front of the wave is just then and is pushed along in front of it; pebbles hop.
-    s.roll(e.x, e.z, 4.1, 24, { face: a, half: 0.74, wide: 4.6, v: 6, up: 0.5, size: 0.82, life: 0.95, color: 0xc9e2ee, k: 0.72, wait: late }); s.roll(e.x, e.z, 6.4, 11, { face: a, half: 0.8, wide: 0.6, v: 4.6, up: 1.4, size: 1.15, life: 1.3, color: 0xd6def0, k: 0.8, wait: late });
-    s.chips(e.x, e.z, 2.6, 7, { face: a, half: 0.7, v: 6.5, up: 3.6 });
+    const a = e.face, x = e.x + e.dx * .74, z = e.z + e.dz * .74;
+    const late = r => BARK_WAVE.arrival(r);
+    s.add('halo', x, 1.15, z, e.dx * 5, 0, e.dz * 5, .21, 0x9cf4ff, 1.27, { k: .93 });
+    s.sparks(x, 1, z, e.dx, e.dz, 0x9cf4ff, 14, .85, { spread: BARK_HALF, v: 21, up: 1.4 });
+    // The wave lifts two curling banks of frost-blue dust. Keep the sight
+    // line down the centre clear, including at shoulder height.
+    for (const side of [-1, 1]) {
+      const face = a + side * BARK_HALF * .745;
+      s.roll(e.x, e.z, BARK_REACH * .62, 9, {
+        face, half: BARK_HALF * .25, wide: BARK_REACH * .66, spin: side * .85,
+        v: 5, up: .61, size: .67, life: .77, color: 0xc9e5fc, k: .68, wait: late,
+      });
+    }
+    s.roll(e.x, e.z, BARK_REACH - .35, 8, {
+      face: a, half: BARK_HALF, wide: .56, v: 3.6, up: .76, size: .87,
+      life: .88, color: 0xc1def2, k: .6, wait: late,
+    });
+    s.chips(e.x, e.z, 2.6, 6, { face: a, half: BARK_HALF, v: 6.2, up: 3.5 });
   },
   roll(s, e) { s.add('burst', e.x - e.dx * 0.4, 0.5, e.z - e.dz * 0.4, 0, 0, 0, 0.24, TEAM.fire, 1); s.shock(e.x, e.z, 1.9, TEAM.gold, 0.34); s.sparks(e.x, 0.3, e.z, -e.dx, -e.dz, TEAM.gold, 10, 1, { spread: 0.9, v: 9 }); },
   bowl(s, e) { s.blow(e.x, 0.8, e.z, 0, 0, TEAM.fire, 1.2, { sparks: 8, embers: 5 }); s.shock(e.x, e.z, 1.7, TEAM.gold, 0.32); },

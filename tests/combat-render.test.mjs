@@ -158,3 +158,43 @@ test('the clockwork crown rises between two brass rings only on a connected thir
     assert.ok(crowns[0][1] > 2 && crowns[0][3] > coronet[3]);
   }
 });
+
+test('the bark lights fur and paving together and lifts dust only when the wave reaches it', async () => {
+  const { BARK_WAVE } = await import('../src/sprites.js');
+  const { BARK_REACH, BARK_HALF } = await import('../src/sim.js');
+  const { SHOW } = await import('../src/mat-street.js');
+  const { figure } = await import('../src/mat-figure.js');
+  const { trails, fx, sprites } = scene();
+  const e = { type: 'bark', ...at };
+  fx.mark('bark', at.x, at.z, 7.2, 0xffffff, .55, { angle: at.face });
+  fx.boom(at.x, at.z, at.dx, at.dz);
+  trails.react(e);
+  sprites.react(e);
+  const floor = rows(fx.marks);
+  assert.equal(floor.length, 1, 'the floor pass no longer draws a duplicate set of hoops');
+  assert.equal(floor[0][4], BARK_REACH);
+  assert.equal(floor[0][7], BARK_WAVE.life);
+  const first = rows(trails.pool)[0];
+  assert.equal(first[13], BARK_REACH);
+  assert.ok(Math.abs(first[12] - BARK_HALF) < 1e-5);
+  assert.equal(first[5], BARK_WAVE.life);
+  const dust = rows(sprites.pool).filter(r => r[23] > 1);
+  assert.ok(dust.length >= 12);
+  for (const r of dust) {
+    const d = Math.hypot(r[0] - at.x, r[2] - at.z);
+    assert.ok(d <= BARK_REACH);
+    assert.ok(Math.abs(BARK_WAVE.radius(r[3]) - d) < 1e-5);
+  }
+  const shirt = figure('indy');
+  assert.equal(shirt.userData.uniforms.sBoom, SHOW.sBoom);
+  assert.equal(shirt.userData.uniforms.sBoomTo, SHOW.sBoomTo);
+  assert.deepEqual(SHOW.sBoomTo.value, [at.dx, at.dz]);
+  fx.update(.125, 0);
+  const pulse = SHOW.sBoom.value;
+  assert.equal(pulse[2], BARK_WAVE.radius(.125));
+  assert.ok(pulse[3] > 0);
+  fx.update(.4, 0);
+  assert.equal(pulse[2], BARK_REACH);
+  assert.equal(pulse[3], 0);
+  shirt.dispose();
+});
