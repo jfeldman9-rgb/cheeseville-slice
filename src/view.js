@@ -23,6 +23,8 @@ import { Trails } from './trails.js';
 import { Foliage } from './foliage.js';
 import { Hero } from './hero.js';
 import { Desktop } from './desktop.js';
+import { Stage } from './batch.js';
+import { highUp } from './kit.js';
 
 const { sin, cos, min, max, abs, PI, hypot, atan2, floor, exp } = Math;
 const PLAN_FOV = 14;               // a long lens keeps rooftops from leaning over the map
@@ -34,7 +36,7 @@ const COURT_LOOK = lookOf([[0xf8a220, [0, 1, 0.74]], [0xd9780f, [0, 1, 0.5]]]); 
 // Nothing in town stands taller than LOW metres but the tower, the gate and the houses: x from, x to, top, z from, z to.
 const LOW = 4.6, TALL = [[12.5, 19.5, 13.6, 12.5, 19.5], [-7.5, 7.5, 9.4, -21, -14.8], ...HOUSES.map(([x0, x1, z0, z1]) => [x0 - 0.9, x1 + 0.9, 6.1, z0 - 0.9, z1 + 0.9])];
 // The low camera sees the sky, so there the moon hangs beside the clock on the Gate, and it is bigger. eye: from where its glow in the sky has to be right behind it.
-const LOW_MOON = { at: [23, 34.5, -128], r: 9.5, eye: [0, 4.4, 14] }, LOW_REACH = 16;
+const LOW_MOON = { at: [23, 34.5, -128], r: 9.5, eye: [0, 4.4, 14] }, LOW_REACH = 13;
 const DROP_VIA = { pos: [0, 5.2, -5], look: [0, 1.1, -25] };       // on the way down from the map, look out through the gate
 const PATHS = {
   main: court => court === 'main' ? [[0, -20], [0, 13.5]] : [[0, -20], [0, 0], [14, 0]],
@@ -57,6 +59,32 @@ class Recoil {
     // Small steps keep the spring steady when a frame is slow.
     for (let left = min(dt, 0.1); left > 0; left -= 0.008) { const h = min(left, 0.008); for (let i = 0; i < 4; i++) { this.v[i] -= (this.p[i] * 480 + this.v[i] * 17.5) * h; this.p[i] = max(-0.5, min(0.5, this.p[i] + this.v[i] * h)); } }
     this.jx = this.jy = 0; for (const s of this.shakes) { s.t += dt; const a = s.k * max(0, 1 - s.t / s.secs) ** 1.4; this.jx += sin(s.t * 71) * a; this.jy += sin(s.t * 57 + 1) * a; } this.shakes = this.shakes.filter(s => s.t < s.secs);
+  }
+}
+
+// The town again for the low camera, cut into small squares. It looks far up the street, where a stretch from the first thing in sight to the last would be most
+// of the town, though a good part of that is off to the sides or behind a house. So only the squares in sight are drawn, the nearest first, from one list of
+// corners. The list is written anew when another square comes into sight, with a little to spare, so while she runs that is a few times a second.
+const SQUARE = 2.5, SPARE = 0.5, EYE = new T.Frustum(), LENS_OF = new T.Matrix4(), WIDER = new T.Box3();
+class Squares {
+  // fixed: from batch.js. houses: those of its pieces that can turn see-through. They are drawn on their own while they are.
+  constructor(scene, fixed, houses = []) {
+    const { full, mesh, ranges } = fixed, p = mesh.geometry.attributes.position.array, Index = full.constructor, g = new T.BufferGeometry(), all = new Map(), at = new T.Vector3(), house = new Array(full.length / 3); this.old = fixed.parts;
+    for (const f of houses) { const { start, count } = ranges[f.piece]; house.fill(f, start / 3, (start + count) / 3); }
+    for (let q = 0; q < full.length; q += 3) {
+      const x = floor((p[full[q] * 3] + p[full[q + 1] * 3] + p[full[q + 2] * 3]) / 3 / SQUARE), z = floor((p[full[q] * 3 + 2] + p[full[q + 1] * 3 + 2] + p[full[q + 2] * 3 + 2]) / 3 / SQUARE), of = house[q / 3], X = [0, 1, 2].map(i => p[full[q + i] * 3]), Z = [0, 1, 2].map(i => p[full[q + i] * 3 + 2]), long = max(...X) - min(...X) > SQUARE || max(...Z) - min(...Z) > SQUARE, key = `${x},${z},${of ? of.piece : ''},${long}`;          // one long wall would put its whole square in sight
+      let c = all.get(key); if (!c) all.set(key, c = { l: [], box: new T.Box3(), of, z, on: false }); for (let i = 0; i < 3; i++) { const n = full[q + i]; c.l.push(n); c.box.expandByPoint(at.fromArray(p, n * 3)); }
+    }
+    this.list = [...all.values()].sort((a, b) => b.z - a.z); for (const c of this.list) { c.l = Index.from(c.l); c.box.expandByScalar(0.1); c.box.getSize(at); c.big = max(at.x, at.z) > SQUARE * 2; }
+    for (const k in mesh.geometry.attributes) g.setAttribute(k, mesh.geometry.attributes[k]); g.setIndex(this.index = new T.BufferAttribute(new Index(full.length), 1).setUsage(T.DynamicDrawUsage)); g.setDrawRange(0, 0);
+    const m = this.mesh = new T.Mesh(g, mesh.material); m.name = `${mesh.name}, square by square`; m.matrixAutoUpdate = m.frustumCulled = false; m.receiveShadow = true; m.layers.mask = 0; scene.add(m);
+  }
+  // EYE is ready. hidden: whether a box is behind a house.
+  draw(on, hidden) {
+    this.mesh.layers.mask = on ? 1 : 0; if (!on) return; for (const m of this.old) m.layers.mask = 0;
+    let fresh = false; for (const c of this.list) { const see = c.of?.ghost.visible ? false : EYE.intersectsBox(c.box) && (c.big || !hidden(c.box)); if (see && !c.on || c.on && c.of?.ghost.visible) { fresh = true; break; } } if (!fresh) return;
+    let n = 0; const to = this.index; for (const c of this.list) { c.on = !c.of?.ghost.visible && EYE.intersectsBox(WIDER.copy(c.box).expandByScalar(SPARE)) && (c.big || !hidden(c.box)); if (c.on) { to.array.set(c.l, n); n += c.l.length; } }
+    to.clearUpdateRanges(); to.addUpdateRange(0, n); to.needsUpdate = true; this.mesh.geometry.setDrawRange(0, n);
   }
 }
 
@@ -83,7 +111,7 @@ export class View {
     // Whatever later sessions add. Each looks after itself; the loops below keep them in step.
     this.parts = [this.fog = new Fog(this), this.sprites = new Sprites(this), this.trails = new Trails(this), this.foliage = new Foliage(this), this.hero = new Hero(this)];
     if (tier.extras) this.parts.push(this.desktop = new Desktop(this));          // mirrors, more leaves and sparks. A phone never gets here
-    if (low) this.goLow();
+    if (low) { this.goLow(); this.thinOut(); }
     this.warmUp(); this.watchChip();
   }
   // What the town has to have ready for the low camera. frame.js says where that stands.
@@ -95,6 +123,21 @@ export class View {
     moon.position.set(...at); moon.scale.setScalar(r); moon.updateMatrix(); moon.updateMatrixWorld(); const box = new T.Box3().setFromObject(moon); moon.intersectsFrustum = f => f.intersectsBox(box);
     // The sky is a dome round the middle of town, and its glow is told by where on the dome the moon stands.
     const e = new T.Vector3(...eye), way = moon.position.clone().sub(e).normalize(), b = e.dot(way); backdrop.u.uMoonAt.value.copy(e).addScaledVector(way, -b + Math.sqrt(b * b - e.lengthSq() + 330 * 330)).normalize();
+  }
+  // It also sees much more than the high one, so what does not show is left out: squares of town, and cats, that are off to the side or behind a house, and
+  // shadows of cats who stand outside the fighters' shadow map anyway.
+  thinOut() {
+    const { scene, camera, skyline: line } = this, W = this.world, stage = Stage.of(scene), dark = stage.shadows.moving, { sees } = stage, { put } = dark, before = scene.onBeforeRender, eye = camera.position;
+    const lots = [new Squares(scene, W.town.still, W.fade.filter(f => f.piece !== undefined)), new Squares(scene, this.foliage.still)]; if (this.desktop?.plants) lots.push(new Squares(scene, this.desktop.plants)); this.lots = lots;
+    const behind = (x, y, z, r) => { const dx = x - eye.x, dz = z - eye.z, l = hypot(dx, dz); if (l < 4) return false; for (const k of [0, 1, -1]) if (!line.hides(eye, x - dz / l * r * k, y, z + dx / l * r * k, 4)) return false; return true; };
+    const hidden = ({ min: a, max: b }) => behind((a.x + b.x) / 2, b.y + 0.9, (a.z + b.z) / 2, hypot(b.x - a.x, b.z - a.z) / 2 + 0.2);
+    stage.sees = (x, y, z, r) => sees.call(stage, x, y, z, r) && !(this.shoulder && behind(x, y + r, z, r));
+    dark.put = (shape, joint) => { const c = this.shadows.near.target.position, d = stage.data, o = joint * 16; if (!this.shoulder || hypot(d[o + 3] - c.x, d[o + 11] - c.z) < LOW_REACH + 2.5) put.call(dark, shape, joint); };
+    scene.onBeforeRender = (r, s, c, to) => {
+      before.call(scene, r, s, c, to); const mirror = this.desktop?.mirror?.cam, on = this.shoulder && (c === camera || c === mirror) && !highUp(camera); for (const l of lots.slice(1)) for (const m of l.old) m.layers.mask = 1;
+      // The puddles see the same squares upside down, so there what is above and below the picture counts too.
+      if (on) { EYE.setFromProjectionMatrix(LENS_OF.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth); if (mirror) EYE.planes[2].copy(EYE.planes[3].copy(EYE.planes[4])); } for (const l of lots) l.draw(on, hidden);
+    };
   }
   // Is the low camera the one behind her now? The title, the maps and the dawn have views of their own.
   get shoulder() { return this.low && (this.mode === 'night' || this.mode === 'now'); }

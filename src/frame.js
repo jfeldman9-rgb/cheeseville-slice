@@ -131,9 +131,10 @@ export class Skyline {
     const u = Math.min(NX - 1.001, Math.max(0, (x - X0) / CELL - 0.5)), v = Math.min(NZ - 1.001, Math.max(0, (z - Z0) / CELL - 0.5)), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, n = j * NX + i, t = Math.min(1, Math.max(0, yaw / LOW_TURN));
     const get = key => { const [p, q] = this.ways.map(w => { const m = w[key]; return mix(mix(m[n], m[n + 1], a), mix(m[n + NX], m[n + NX + 1], a), b); }); return mix(p, q, t); }; return { lift: get('lift'), shift: get('shift') };
   }
-  // Is there a building between the eye and a spot this high over the street?
-  hides(eye, x, y, z) {
-    const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z, n = Math.ceil(Math.hypot(dx, dz) / 0.6); for (let i = 1; i < n; i++) { const k = i / n; if (eye.y + dy * k < this.at(eye.x + dx * k, eye.z + dz * k, this.solid) - 0.15) return true; } return false;
+  // Is there a building between the eye and a spot this high over the street? deep: how many steps of 0.6 m of it there have to be in a row. An eave is one, a house more.
+  hides(eye, x, y, z, deep = 1) {
+    const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z, n = Math.ceil(Math.hypot(dx, dz) / 0.6); let in_ = 0;
+    for (let i = 1; i < n; i++) { const k = i / n; in_ = eye.y + dy * k < this.at(eye.x + dx * k, eye.z + dz * k, this.solid) - 0.15 ? in_ + 1 : 0; if (in_ >= deep) return true; } return false;
   }
   // How far in front of the eye the nearest part of town in the picture is. lens: see column.
   nearest(p, lens, most = 9) {
