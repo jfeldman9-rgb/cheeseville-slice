@@ -1,7 +1,7 @@
 // Checks for tiers.js and the stepped Quality. Not in tests/, because that folder is not Foundation A's to edit. Run: node --test tiers.test.mjs
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { TIERS, tierFor, ratioFor } from '/workspace/cv-gfx-found-a/src/tiers.js';
-import { Quality } from '/workspace/cv-gfx-found-a/src/quality.js';
+import { TIERS, tierFor, ratioFor } from '../src/tiers.js';
+import { Quality } from '../src/quality.js';
 const NEEDS_NO_SHADER = new Set(['ratio', 'sprites', 'fog', 'figures', 'bloom', 'wet', 'half', 'mirror', 'gtao']);
 const run = (q, ms, secs) => { let n = 0; for (let t = 0; t < secs * 1000; t += ms) if (q.frame(ms / 1000)) n++; return n; };
 test('no step does anything that could need a new shader', () => { for (const t of Object.values(TIERS)) for (const s of t.steps) for (const k of Object.keys(s)) assert.ok(NEEDS_NO_SHADER.has(k), k); });
