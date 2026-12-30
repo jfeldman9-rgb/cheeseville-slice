@@ -46,8 +46,8 @@ function fur(b, color, y, r, n, len) {         // fluffy ruff around the cheeks
 }
 function crown(b, y, jewel) {
   b.add(G.cyl, GOLD, 0, y, 0, 0.2, 0.1, 0.2);
-  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; b.add(G.spike, GOLD, Math.sin(a) * 0.17, y + 0.12, Math.cos(a) * 0.17, 0.065, 0.18, 0.065); b.add(G.small, 0xfff0a8, Math.sin(a) * 0.17, y + 0.22, Math.cos(a) * 0.17, 0.028); }
-  b.add(G.small, jewel, 0, y + 0.01, 0.2, 0.055);
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; b.add(G.spike, GOLD, Math.sin(a) * 0.17, y + 0.12, Math.cos(a) * 0.17, 0.07, 0.2, 0.07); b.fine = true; b.add(G.small, 0xfff0a8, Math.sin(a) * 0.17, y + 0.22, Math.cos(a) * 0.17, 0.034); b.fine = false; }
+  b.fine = true; b.add(G.small, jewel, 0, y + 0.01, 0.2, 0.055); b.fine = false;
 }
 function helmet(b, shell, band, gem, plume) {
   b.add(G.ball, shell, 0, 0.4, -0.01, 0.36, 0.23, 0.36);
@@ -78,7 +78,7 @@ function critter(o) {
   }
   for (const k of ['armL', 'armR']) { p[k].add(G.small, o.sleeve || o.fur, 0, -0.1, 0.03, 0.075, 0.13, 0.08); p[k].add(G.small, o.paw || o.fur, 0, -0.2, 0.05, 0.075); }
   for (const k of ['legL', 'legR']) p[k].add(G.small, o.paw || o.fur, 0, -0.1, 0.03, 0.1, 0.12, 0.13);
-  if (o.tail === 'fluff') { p.tail.add(G.ball, o.fluff, 0, 0.16, -0.12, 0.17, 0.23, 0.16, -0.5); fur(p.tail, o.fluff, 0.2, 0.13, 7, 0.16); }
+  if (o.tail === 'fluff') { const x = o.plume || 0; p.tail.add(G.ball, o.fluff, x, 0.16, x ? 0 : -0.12, 0.17, 0.23, 0.16, -0.5, 0, -x * 1.4); if (!x) fur(p.tail, o.fluff, 0.2, 0.13, 7, 0.16); else for (let i = 0; i < 6; i++) p.tail.add(G.spike, o.fluff, x + 0.06 + Math.sin(i) * 0.1, 0.24 + i * 0.035, Math.cos(i * 2) * 0.06, 0.09, 0.2, 0.09, 0, 0, -0.5 - i * 0.12); }
   else for (let i = 0; i < 5; i++) p.tail.add(G.small, i % 2 && o.stripe ? o.stripe : o.fur, 0, i * 0.095, -0.08 - Math.sin(i * 0.6) * 0.1, 0.062);
   if (o.cape) {
     p.cape.add(G.cone, o.cape, 0, -0.24, -0.1, 0.33 * w, 0.56, 0.13, 0.28);
@@ -86,6 +86,16 @@ function critter(o) {
   }
   if (o.extra) o.extra(p);
   return p;
+}
+
+// Bella's cape: a wide red fan in five folds with a gold hem. It is the biggest patch of colour on her, so lanterns find it.
+function drape(b) {
+  for (let i = -2; i <= 2; i++) {
+    const a = i * 0.42, x = Math.sin(a), z = -Math.cos(a), red = i % 2 ? 0xc01532 : 0xe8203f;
+    b.add(G.wedge3, red, x * 0.27, -0.24, z * 0.25 + 0.03, 0.155, 0.56, 0.055, 0.42 * Math.cos(a), a, -0.34 * x);
+    b.fine = true; b.add(G.box, GOLD, x * 0.4, -0.5, z * 0.385 + 0.03, 0.21, 0.055, 0.075, 0.42, a, 0); b.fine = false;
+  }
+  b.add(G.ball, 0xe8203f, 0, -0.01, 0.05, 0.27, 0.09, 0.21);
 }
 
 // Under the helmet: flattened fur, one tuft that will not lie down, and a sticking plaster.
@@ -97,13 +107,14 @@ function bareHead(h, tuft) {
 const CAT = { crowd: true, fur: 0x9a86b4, stripe: 0x6d5488, belly: 0xc3b3d6, muzzle: 0xd9cbe8, nose: 0xe88aa8, iris: 0xffc23c, inner: 0xe79ab8, ears: [0.13, 0.26, 0.23, 0.3], tunic: 0x6a2c9c, sleeve: 0x6a2c9c, cape: 0x51208a, collar: GOLD, gem: 0xb04cff, paw: 0xb9a7cf };
 export const FACTORIES = {
   bella: { glb: 'chr_bella.glb', cap: 1, rim: 0x6f7af4, make: () => critter({
-    fur: 0x3a2c54, fluff: 0x33264b, belly: 0x4a3a66, muzzle: 0x54436f, iris: 0xffa51f, inner: 0x8b5a78, ears: [0.12, 0.2, 0.23, 0.35], tail: 'fluff', cape: 0xd81f3c, collar: 0xd81f3c, gem: 0xffd95a,
+    fur: 0x3a2c54, fluff: 0x33264b, belly: 0x4a3a66, muzzle: 0x54436f, iris: 0xffa51f, inner: 0x8b5a78, ears: [0.12, 0.2, 0.23, 0.35], tail: 'fluff', plume: 0.3, collar: 0xd81f3c, gem: 0xffd95a,
     extra: p => {
       crown(p.head, 0.58, 0xe3173d);
       for (const s of [-1, 1]) p.head.add(G.cone, 0xff2b4e, 0.25 + s * 0.07, 0.56, 0.1, 0.075, 0.13, 0.05, 0, 0, s * Math.PI / 2);
       p.head.add(G.small, 0xc4122f, 0.25, 0.56, 0.12, 0.04);
       p.head.add(G.box, 0xe8b98a, -0.235, 0.09, 0.25, 0.13, 0.07, 0.03, 0, -0.65, 0.5);      // tan cheek bandage
       p.head.add(G.box, 0xfbe0bd, -0.242, 0.09, 0.262, 0.05, 0.05, 0.03, 0, -0.65, 0.5);
+      drape(p.cape);
     } }) },
   indy: { glb: 'chr_indy.glb', cap: 1, rim: 0x6f9bff, make: () => critter({
     fur: 0x3d3450, belly: 0x4d4462, muzzle: 0x574d6c, iris: 0xffa51f, inner: 0xe58a8a, ears: [0.18, 0.5, 0.31, 0.62], cape: 0x11949c, collar: 0x11949c, gem: 0xffc53d,

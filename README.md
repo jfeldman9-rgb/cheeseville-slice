@@ -15,7 +15,7 @@ Then open http://localhost:8000/. All paths are relative, so it also works from 
 | Action | Desktop | Phone |
 |---|---|---|
 | Move | WASD or arrows | Drag on the left |
-| Crown Combo | J or left click | Crown |
+| Crown Combo | J or left click; hold it to bonk on the beat | Crown; hold it to bonk on the beat |
 | Mayor's Bark | K | Bark |
 | Wheel Roll | Space | Roll |
 | Squad: with me / hold here | L | Squad button |
@@ -33,8 +33,11 @@ Then open http://localhost:8000/. All paths are relative, so it also works from 
 - Every second cat to reach the square goes for the Great Wheel, even with Bella beside it. The others steal unspent wheels from the stores. Each cat pulling adds speed, so every cat still on the streets counts.
 - Nets hold 5, 6 and 6 cats as they ripen and re-arm after 12, 10 and 8 seconds. A cat sitting on a net when it re-arms goes straight in. Each caught cat pays a wheel at dawn.
 - The streets hold 28 cats at once. The rest queue outside the gate, where their eyes show in the dark.
-- The court opens either Main Street or the dead-end cellar. Indy's chalk plan picks the cellar; choosing for yourself or erasing the chalk overrides him. An empty cellar fools three cats, then the rest climb the court wall. "Now, Bella!" turns it, tips its riders down the open street and springs every primed trap with a cat near it.
+- The court opens either Main Street or the dead-end cellar. Indy's chalk plan picks the cellar; choosing for yourself or erasing the chalk overrides him. An empty cellar fools three cats, then the rest climb the court's gate. "Now, Bella!" turns it, tips its riders down the open street and springs every primed trap with a cat near it.
 - One Great Move per night. A squad left holding on the court rewinds it once.
+- The town keeps time at 120 beats a minute. A tap swings at once; holding the button lands each blow on the beat: one, two, three, rest. Nets, cannon shots, falls and bites go off on the nearest eighth note. The Great Move is two knocks, three clunks and a breath, then one trap on each eighth note.
+- A blow stops Bella and the cats she hit for an instant, and nobody else: 35 ms for a light hit, 90 ms for the third, 140 ms for Big Chonk.
+- A cat that lingers under a lantern puts it out, and Bella lights it again by running past. Lanterns change what you see, never who wins.
 - Indy's Night Two sketch leaves the middle alley bare, so the player has a decision to make.
 - The view steps back when five cats crowd the court, and follows the cats when the court tips them. Nothing can hurt Bella unless she and the cat are both in the picture.
 - There is one Gouda Gun. Placing it again moves it.
@@ -54,10 +57,23 @@ Then open http://localhost:8000/. All paths are relative, so it also works from 
 | `src/characters.js` | One factory per character, and the GLB manifest |
 | `src/geom.js`, `src/actors.js`, `src/world.js` | Geometry helpers, instanced drawing and poses, the district |
 | `src/frame.js` | Where the night camera stands for each screen shape |
-| `src/view.js` | Camera, animation, effects |
+| `src/view.js` | Camera, animation, what everyone is doing |
+| `src/sky.js` | The colours of dusk, Deep Night, Midnight and dawn, and when each one comes |
+| `src/glow.js`, `src/paint.js` | Lantern light as a small map of the town, and the shaders that paint everything with it |
+| `src/react.js` | What each event looks like, sounds like and does to the camera: one row each |
+| `src/fx.js` | Bits, floor marks, mozzarella nets, flashes, and the splats that stay until dawn |
+| `src/voices.js`, `src/score.js`, `src/audio.js` | Every sound, made in code; the tune, written as numbers; and the player that keeps both on the simulation's clock |
 | `src/quality.js` | Lowers sharpness, then shadows, when frames are rough, and brings them back when they are smooth |
-| `src/ui.js`, `src/input.js`, `src/audio.js`, `src/perf.js`, `src/main.js` | Screens, controls, synthesized sound, frame timing, game flow |
+| `src/ui.js`, `src/input.js`, `src/perf.js`, `src/main.js` | Screens, controls, frame timing, game flow |
 | `tests/` | Rule tests and scripted players |
+
+## Tuning light, hits and sound
+
+- Colours of an hour: `KEY` in `src/sky.js`. Everything is painted in its Deep Night colour, and the other hours are worked out from the key.
+- Lanterns: `LAMPS` in `src/config.js` for where they stand, `REACH` in `src/glow.js` for how far they light. They cost no real lights.
+- One event's splash, noise or camera shove: its row in `src/react.js`. The noise itself is under the same name in `SOUNDS` in `src/audio.js`. A test fails if an event has no row, or a row is missing one of the three.
+- The tune: `SONG`, `SNEAK`, `LULLABY` and `HYMN` in `src/score.js`, one bar to a line. Bella's motif is `MOTIF`.
+- Limits: 256 bits, 32 floor marks and 6 nets at once, 24 sounds at once, 12 singing cats. The cheese map is 2.7 MB and the sound clips are about 1.8 MB.
 
 ## URL parameters
 

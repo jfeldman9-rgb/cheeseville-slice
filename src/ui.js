@@ -14,8 +14,12 @@ const MARK = {
   paw: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="16" rx="5.5" ry="4.5"/><circle cx="5" cy="10" r="2.4"/><circle cx="9.5" cy="6" r="2.4"/><circle cx="14.5" cy="6" r="2.4"/><circle cx="19" cy="10" r="2.4"/></svg>',
   wheel: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ffc53d"/><circle cx="9" cy="9" r="2.2" fill="#8a4a00"/><circle cx="15" cy="13" r="2.6" fill="#8a4a00"/><circle cx="9" cy="16" r="1.6" fill="#8a4a00"/></svg>',
 };
-const medal = (on, t) => `<li class="${on ? 'on' : ''}"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14"/><path d="M9 16.5l5 5L23.5 11"/></svg><span>${t}${on ? '' : ' <i>(not yet)</i>'}</span></li>`;
+// A medal that was won says what for. One that was not says what it takes, and how close tonight came.
+const medal = (on, won, goal = '', got = '') => `<li class="${on ? 'on' : ''}"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14"/><path d="M9 16.5l5 5L23.5 11"/></svg><span>${on ? won : `${goal}<i>${got}</i>`}</span></li>`;
+// The blob of cheese that now and then hits the lens. One flat shape and its smear.
+const BLOB = (body, edge, shine) => `<svg viewBox="0 0 120 150" aria-hidden="true"><path class="smear" d="M38 20Q60 -34 82 20L78 70H42z" fill="${body}" opacity=".32"/><path d="M60 8C84 4 108 20 110 46C114 72 104 84 101 104C99 118 88 118 87 104C86 96 80 96 78 106C75 132 60 134 58 110C56 98 50 98 47 108C44 122 32 120 32 104C31 88 12 82 10 54C8 26 34 12 60 8z" fill="${body}" stroke="${edge}" stroke-width="4" stroke-linejoin="round"/><path d="M28 48Q32 26 56 24" fill="none" stroke="${shine}" stroke-width="8" stroke-linecap="round"/><circle cx="80" cy="60" r="9" fill="${edge}" opacity=".55"/><circle cx="52" cy="76" r="6" fill="${edge}" opacity=".5"/><circle cx="33" cy="66" r="3.5" fill="${shine}"/></svg>`;
 const pct = f => Math.round((f || 0) * 100) + '%';
+const wheels = n => `${n} wheel${n === 1 ? '' : 's'}`;
 const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
 
 export class UI {
@@ -69,7 +73,7 @@ export class UI {
   refresh() {
     const g = this.plan; if (!g) return;
     const spend = Object.values(this.chalk).reduce((n, t) => n + CARDS[t].cost, 0), lock = this.fix && this.edited;
-    $('#purse').textContent = spend ? `${g.wheels} wheels (chalk ${spend})` : `${g.wheels} wheels`;
+    $('#purse').textContent = wheels(g.wheels) + (spend ? ` (chalk ${spend})` : '');
     for (const b of $('#cards').children) { b.classList.toggle('on', b.dataset.card === this.card); const c = CARDS[b.dataset.card], moves = c.only && P.gunSpot(g); b.disabled = lock || (!moves && c.cost > g.wheels); b.lastElementChild.textContent = moves ? 'Move (free)' : `${c.cost} wheels`; }
     const open = P.courtFor(g), drawn = !g.courtSet && g.chalkCourt;       // Indy's pick, in chalk, until the player chooses
     for (const b of $('#court').children) { const v = b.dataset.v; b.classList.toggle('on', v === open && !drawn); b.classList.toggle('drawn', v === drawn); b.setAttribute('aria-pressed', v === open); b.disabled = lock && v !== open; b.lastElementChild.textContent = v === drawn ? "Indy's pick" : ''; }
@@ -85,8 +89,10 @@ export class UI {
     for (const { r, d } of this.labels) { const n = this.counts[r]; d.hidden = !n; d.textContent = `${n} cats`; }
   }
   placeSpots() {
-    const v = this.view;
-    for (const { s, b } of this.spots) { const p = v.project(s.x, 0.3, s.z); b.style.left = p.x + 'px'; b.style.top = p.y + 'px'; if (s.id === this.sel) { const el = $('#pop'); el.style.left = Math.min(v.size.w - 110, Math.max(110, p.x)) + 'px'; el.style.top = Math.min(v.size.h - 120, p.y + 28) + 'px'; } }
+    const v = this.view, at = this.spots.map(({ s }) => v.project(s.x, 0.3, s.z)), room = Math.max(44, this.spots[0].b.offsetWidth) + 4;
+    // Two spots whose touch areas would meet are nudged apart, so a thumb always gets the one it meant.
+    at.forEach((p, i) => { for (const q of at.slice(i + 1)) { const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, k = (room - d) / 2 / d; if (k > 0) { p.x -= dx * k; p.y -= dy * k; q.x += dx * k; q.y += dy * k; } } });
+    for (const [i, { s, b }] of this.spots.entries()) { const p = at[i]; b.style.left = p.x + 'px'; b.style.top = p.y + 'px'; if (s.id === this.sel) { const el = $('#pop'); el.style.left = Math.min(v.size.w - 110, Math.max(110, p.x)) + 'px'; el.style.top = Math.min(v.size.h - 120, p.y + 28) + 'px'; } }
     if (!this.memo.hidden) { const p = this.plan.memory.route === 'main' ? v.project(7.6, 0, 6.6) : v.project(-6.2, 0, 4.6); this.memo.style.left = p.x + 'px'; this.memo.style.top = p.y + 'px'; }
     for (const { r, d } of this.labels) { const p = r === 'main' ? v.project(2.6, 0, -20.2) : v.project(-8.5, 0, -15.2); d.style.left = p.x + 'px'; d.style.top = Math.max(14, p.y) + 'px'; }
   }
@@ -97,7 +103,7 @@ export class UI {
     const tired = b.maxPluck - b.pluck, meter = $('#winded');
     [...meter.children].forEach((el, i) => el.style.setProperty('--f', Math.max(0, Math.min(1, tired - i)) * 100 + '%')); meter.setAttribute('aria-label', `Winded ${Math.round(tired)} of ${b.maxPluck}`);
     this.sky(sim);
-    $('#wheels').textContent = `${sim.wheels} wheels`; $('#nightInfo').textContent = `${sim.stats.netted} caught`; $('#waveInfo').textContent = `Wave ${sim.wave} of ${sim.waveCount}`;
+    $('#wheels').textContent = wheels(sim.wheels); $('#nightInfo').textContent = `${sim.stats.netted} caught`; $('#waveInfo').textContent = `Wave ${sim.wave} of ${sim.waveCount}`;
     if (this.callUntil > now) { const y = this.view.yaw, dx = this.callAt.x - b.x, dz = this.callAt.z - b.z; $('#callDir').style.transform = `rotate(${Math.atan2(dx * Math.sin(y) + dz * Math.cos(y), dx * Math.cos(y) - dz * Math.sin(y))}rad)`; }
     const g = sim.great; show($('#haul'), g.s > 0.5 && !(this.shoutUntil > now)); $('#haul b').style.width = (g.frac || 0) * 100 + '%'; $('#haul p').textContent = g.moving ? this.pullers(sim) : 'The Great Wheel is rolling home';
     const k = sim.court, n = $('#bNow'), riders = sim.cats.filter(c => sim.hittable(c) && Math.hypot(c.x, c.z) < 6).length;
@@ -129,6 +135,12 @@ export class UI {
   shout(text, now, s = 1.2) { $('#shout p').textContent = text; this.shoutUntil = now + s; }
   call(e, now) { $('#call p').textContent = e.text; $('#callDir').hidden = e.x === null; this.callAt = e; this.boxes = null; this.callUntil = now + 2.8; }
   hint(text, now, s = 5) { $('#hint p').textContent = text; this.boxes = null; this.hintUntil = now + s; }
+  // Cheese on the lens: it lands off to one side, clear of Bella and the buttons, and slides away.
+  lens(mozz) {
+    const el = $('#lens'); el.innerHTML = mozz ? BLOB('#fff0c8', '#dcae6c', '#ffffff') : BLOB('#ffb52e', '#c9680c', '#ffe9a8');
+    // To one side of Bella, and clear of the words and the map: below them on a tall screen, between them on a wide one.
+    const { w, h } = this.view.size, left = Math.random() < 0.5, some = Math.random() * 7; el.style.left = some + (h > w ? left ? 17 : 75 : left ? 32 : 61) + '%'; el.style.top = Math.random() * 6 + (h > w ? 34 : 37) + '%'; show(el, true); clearTimeout(this.lensOff); this.lensOff = setTimeout(() => show(el, false), 2900);
+  }
   // Where a pop-up sits on screen, measured once each time it changes.
   boxOf(id) { const el = $(id); if (el.hidden) return null; const r = el.getBoundingClientRect(), o = $('#game').getBoundingClientRect(); return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top }; }
   // Up to three markers: a paw for attackers, a wheel for thieves.
@@ -161,14 +173,14 @@ export class UI {
   // ---------- cards between phases ----------
   panel(html, buttons) {
     const p = $('#panel'); p.innerHTML = html + `<div class="row">${buttons.map((b, i) => `<button data-i="${i}" class="${b.go ? 'go' : ''}">${b.t}</button>`).join('')}</div>`;
-    p.querySelectorAll('button[data-i]').forEach(b => { b.onclick = () => buttons[b.dataset.i].f(); }); show(p, true); p.querySelector('.go')?.focus({ preventScroll: true });
+    p.querySelectorAll('button[data-i]').forEach(b => { b.onclick = () => buttons[b.dataset.i].f(b); }); show(p, true); p.querySelector('.go')?.focus({ preventScroll: true });
   }
   clock(s) { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
   dawn(night, r, d, buttons, extra = '') {
     const names = { main: 'Main Street', alley: 'the side alley' }, ripe = d.ripened.map(x => `${SPOT[x.spot].name}: ${CARDS[x.type].name} is now ${AGES[x.age]}`);
     this.panel(`<div class="head"><img src="assets/portraits/por_bama.png" alt="Bama"><div><h2>Dawn after ${NIGHTS[night].title}</h2><p>Bama has counted the stores.</p></div></div>
-      <ul class="medals">${medal(true, 'Great Wheel safe')}${medal(r.netted >= NIGHTS[night].goal, `${NIGHTS[night].goal} cats caught`)}${medal(r.haul < WHEEL_MEDAL, 'Great Wheel hardly moved')}</ul>
-      <dl><dt>Cats caught</dt><dd>${r.netted}</dd><dt>Helmets knocked off</dt><dd>${r.chased}</dd><dt>Great Wheel dragged</dt><dd>${pct(r.haul)}</dd><dt>Wheels stolen</dt><dd>${r.stolen}</dd><dt>Wheels won back</dt><dd>${r.recovered}</dd><dt>Wheels saved</dt><dd>${r.wheels}</dd><dt>Income: town ${d.income.base}, caught cats ${d.income.netted}, cellar ${d.income.cellar}</dt><dd>+${d.income.base + d.income.netted + d.income.cellar}</dd></dl>
+      <ul class="medals">${medal(true, 'Great Wheel safe')}${medal(r.netted >= NIGHTS[night].goal, `${NIGHTS[night].goal} cats caught`, `Goal: catch ${NIGHTS[night].goal} cats`, `Tonight: ${r.netted}`)}${medal(r.haul < WHEEL_MEDAL, 'Great Wheel hardly moved', `Goal: Great Wheel dragged under ${pct(WHEEL_MEDAL)}`, `Tonight: ${pct(r.haul)}`)}</ul>
+      <dl><dt>Cats caught</dt><dd>${r.netted}</dd><dt>Helmets knocked off</dt><dd>${r.chased}</dd><dt>Great Wheel dragged</dt><dd>${pct(r.haul)}</dd><dt>Wheels stolen</dt><dd>${r.stolen}</dd><dt>Wheels won back</dt><dd>${r.recovered}</dd><dt>Wheels saved</dt><dd>${r.wheels}</dd><dt>Lanterns still lit</dt><dd>${r.lamps} of ${r.lampCount}</dd><dt>Income: town ${d.income.base}, caught cats ${d.income.netted}, cellar ${d.income.cellar}</dt><dd>+${d.income.base + d.income.netted + d.income.cellar}</dd></dl>
       ${ripe.length ? `<div><h3>Ripened overnight</h3><p>${ripe.join('<br>')}</p></div>` : ''}<div><h3>What Daisy learned</h3><p>You guard ${names[d.memory.route]} most${d.memory.trap ? `, and the ${CARDS[d.memory.trap].name} did the most work` : ''}.</p></div>${extra}`, buttons);
   }
   // Both nights side by side.

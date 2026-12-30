@@ -1,22 +1,43 @@
-// Draws the simulation: camera, characters, effects.
+// Draws the simulation: camera, characters, and how both of them react.
 import * as T from 'three';
 import { World } from './world.js';
 import { Troupe, poseOf, LOOSE } from './actors.js';
-import { Builder, G, toon, glow } from './geom.js';
-import { SPOT, SPOTS, CATS, HOME, DAZE_TIME, LAST_LIGHT } from './config.js';
+import { Builder, G, glow } from './geom.js';
+import { LIGHT } from './paint.js';
+import { Effects, MAP_W, MAP_H } from './fx.js';
+import { REACT } from './react.js';
+import { nightMix } from './sky.js';
+import { SPOT, SPOTS, HOME, DAZE_TIME, BEAT_STEPS, NET_REARM } from './config.js';
 import { nightShot, nightView, LENS, CROWD, THIN, beside } from './frame.js';
 
-const { sin, cos, min, max, PI, hypot, atan2 } = Math;
+const { sin, cos, min, max, abs, PI, hypot, atan2, floor, exp } = Math;
 const PLAN_FOV = 14;               // a long lens keeps rooftops from leaning over the map
-const lerp = (a, b, k) => a + (b - a) * k, ease = t => t * t * (3 - 2 * t);
+const lerp = (a, b, k) => a + (b - a) * k, ease = t => t * t * (3 - 2 * t), clamp01 = v => min(1, max(0, v));
 // Everyone is drawn a little larger than life, and Bella most of all, so faces still read with the camera back.
 const SIZE = { bella: 1.57, indy: 1.2, pom: 1, grunt: 1.06, zoomie: 1, chonk: 1.85 };
 const OUTLINE_R = 15;              // cats further than this from the middle of the view go without an outline
+const DROP_VIA = { pos: [0, 5.2, -5], look: [0, 1.1, -25] };       // on the way down from the map, look out through the gate
 const PATHS = {
   main: court => court === 'main' ? [[0, -20], [0, 13.5]] : [[0, -20], [0, 0], [14, 0]],
   alley: () => [[-0.8, -15], [-12.8, -15], [-12.8, 14], [-8.5, 15.5]],
 };
-const NAMES = ['bella', 'indy', 'pom', 'grunt', 'zoomie', 'chonk'];
+const NAMES = ['bella', 'indy', 'pom', 'grunt', 'zoomie', 'chonk'], NOBODY = { queue: [], waves: [], away: [], time: 0, light: 0 };
+
+// The camera's body language. A blow shoves it the way the blow went, and a spring brings it back.
+class Recoil {
+  constructor(calm) { this.calm = calm; this.p = [0, 0, 0, 0]; this.v = [0, 0, 0, 0]; this.shakes = []; this.x = this.z = 0; }
+  near(e) { return e && e.x !== undefined ? clamp01(1 - (hypot(e.x - this.x, e.z - this.z) - 5) / 13) : 1; }
+  push(i, k) { this.v[i] += k * 36 * this.calm; }                       // 36: the shove that peaks at k metres on this spring
+  kick(dx, dz, k, e) { const n = this.near(e); this.push(0, (dx || 0) * k * n); this.push(2, (dz || 0) * k * n); }
+  dip(k, e) { this.push(1, -k * this.near(e)); }                         // the ground jumps, or drops away
+  glance(k, e) { this.push(3, k * this.near(e)); }                       // lean in, or rock back
+  rumble(k, secs, e) { const n = this.near(e); if (n > 0.05 && this.calm === 1) this.shakes.push({ k: k * n, t: 0, secs }); }
+  step(dt) {
+    // Small steps keep the spring steady when a frame is slow.
+    for (let left = min(dt, 0.1); left > 0; left -= 0.008) { const h = min(left, 0.008); for (let i = 0; i < 4; i++) { this.v[i] -= (this.p[i] * 480 + this.v[i] * 17.5) * h; this.p[i] = max(-0.5, min(0.5, this.p[i] + this.v[i] * h)); } }
+    this.jx = this.jy = 0; for (const s of this.shakes) { s.t += dt; const a = s.k * max(0, 1 - s.t / s.secs) ** 1.4; this.jx += sin(s.t * 71) * a; this.jy += sin(s.t * 57 + 1) * a; } this.shakes = this.shakes.filter(s => s.t < s.secs);
+  }
+}
 
 export class View {
   constructor(canvas) {
@@ -24,14 +45,14 @@ export class View {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = T.PCFShadowMap;
     this.scene = new T.Scene(); this.camera = new T.PerspectiveCamera(40, 1, 1, 420);
-    this.world = new World(this.scene);
+    this.world = new World(this.scene); this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 1;
     this.troupes = Object.fromEntries(NAMES.map(n => [n, new Troupe(this.scene, n)]));
     this.ratio = min(devicePixelRatio || 1, 2); this.inset = { l: 0, t: 0, r: 0, b: 0 };
-    this.mode = 'title'; this.blend = 1; this.blendTime = 1; this.clock = 0; this.yaw = 0; this.focus = new T.Vector3(0, 0, 9); this.shake = 0;
-    this.pos = new T.Vector3(0, 6, 4); this.look = new T.Vector3(0, 3, -18); this.fromPos = this.pos.clone(); this.fromLook = this.look.clone();
+    this.mode = 'title'; this.blend = 1; this.blendTime = 1; this.clock = 0; this.yaw = 0; this.focus = new T.Vector3(0, 0, 9); this.recoil = new Recoil(this.calm);
+    this.pos = new T.Vector3(0, 6, 4); this.look = new T.Vector3(0, 3, -18); this.fromPos = this.pos.clone(); this.fromLook = this.look.clone(); this.via = null;
     this.wide = this.wideFor = this.lean = this.leanFor = this.show = this.showFor = 0; this.helmets = [];
-    this.mood = 'dusk'; this.dome = []; this.tmp = new T.Vector3(); this.size = { w: 1, h: 1 };
-    this.effects();
+    this.mood = 'dusk'; this.tmp = new T.Vector3(); this.size = { w: 1, h: 1 }; this.beat = 0; this.beatN = 0; this.anim = new Map(); this.licking = 0; this.lensAt = -99; this.lensLeft = 2;
+    this.effects(); this.warmUp();
   }
   resize(w, h) {
     this.size = { w, h };
@@ -44,25 +65,26 @@ export class View {
     this.renderer.shadowMap.enabled = on; this.world.moon.castShadow = on;
     this.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
   }
+  // Build every shader now, including the see-through houses, so the first time one is needed in a fight costs nothing.
+  warmUp() {
+    const thin = on => { for (const f of this.world.fade) for (const m of f.mats) { m.transparent = on; m.needsUpdate = true; } this.renderer.compile(this.scene, this.camera); };
+    thin(true); thin(false);
+  }
 
   effects() {
-    const s = this.scene;
-    const crumb = new Builder().add(G.box, 0xffffff, 0, 0, 0, 0.16).build();
-    this.bits = new T.InstancedMesh(crumb, new T.MeshBasicMaterial({ color: 0xffffff }), 160); this.bits.frustumCulled = false; this.bits.count = 0; this.bits.setColorAt(0, new T.Color()); s.add(this.bits); this.particles = [];
-    const ringGeo = new T.RingGeometry(0.86, 1, 36).rotateX(-PI / 2), disc = new T.CircleGeometry(1, 36).rotateX(-PI / 2);
-    const mk = (geo, color, opacity) => { const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })); m.visible = false; m.renderOrder = 2; s.add(m); return m; };
-    this.warns = Array.from({ length: 6 }, () => ({ ring: mk(ringGeo, 0xff4a7a, 0.95), disc: mk(disc, 0xff2f6a, 0.35), t: 0, d: 1, r: 1 }));
-    this.pulses = Array.from({ length: 8 }, () => ({ m: mk(ringGeo, 0xffe17a, 0.8), t: 0, d: 1, r: 1 }));
-    this.cone = mk(new T.RingGeometry(0.5, 6.5, 24, 1, -0.8, 1.6).rotateZ(-PI / 2).rotateX(-PI / 2), 0xffe9a0, 0.5); this.coneT = 0;
-    this.halo = mk(ringGeo, 0xffd95a, 0.75); this.mark = mk(ringGeo, 0xffffff, 0.9);
-    this.arcs = mk(new T.RingGeometry(0.75, 1.9, 20, 1, -1.2, 2.4).rotateZ(-PI / 2).rotateX(-PI / 2), 0xfff2c0, 0.6); this.arcT = 0;
-    // cheese-string domes over netted cats
-    const d = new Builder(); for (let i = 0; i < 6; i++) d.add(G.ring, 0xffdf70, 0, 0, 0, 1, 1, 0.35, 0, i * PI / 6); for (const y of [0.3, 0.7]) d.add(G.ring, 0xffdf70, 0, y, 0, Math.sqrt(1 - y * y), Math.sqrt(1 - y * y), 0.35, PI / 2);
-    const dg = d.build(); this.domes = Array.from({ length: 6 }, () => { const m = new T.Mesh(dg, toon({ transparent: true, opacity: 0.5 })); m.visible = false; s.add(m); return { m, t: 0 }; });
+    const s = this.scene, fx = this.fx = new Effects(s, this.renderer); fx.calm = this.calm < 1 ? 0.5 : 1;
+    // The reactions that belong to a character or the whole picture rather than to a spot on the ground.
+    Object.assign(fx, {
+      struck: (id, k, dx, dz) => { const a = this.animOf(id); a.age = 0; a.k = min(1.2, k); a.way = dx || dz ? atan2(dx, dz) : a.way; },
+      thump: id => { this.animOf(id).thump = 0; },
+      bagged: ids => { for (const id of ids || []) { const a = this.animOf(id); a.age = 0; a.k = 0.8; } },
+      helmet: e => this.popHelmet(e), lick: () => { this.licking = 1e-4; },
+      lens: mozz => { if (this.calm < 1 || !this.lensLeft || this.clock - this.lensAt < 25) return; this.lensLeft--; this.lensAt = this.clock; this.onLens?.(!!mozz); },
+    });
     // Gold stars going round a dizzy cat's head. Three, then two, then one: that is how long is left before he gets up.
     const st = new T.Shape(); for (let i = 0; i < 10; i++) { const a = i * PI / 5, r = i % 2 ? 0.075 : 0.18; st[i ? 'lineTo' : 'moveTo'](sin(a) * r, cos(a) * r); }
     this.stars = new T.InstancedMesh(new T.ShapeGeometry(st), new T.MeshBasicMaterial({ color: 0xffe27a, side: T.DoubleSide }), 90); this.stars.frustumCulled = false; this.stars.count = 0; s.add(this.stars);
-    // Whoever is waiting outside the gate shows as a pair of eyes in the dark.
+    // Someone is always out there. Whoever is waiting beyond the gate shows as a pair of eyes in the dark.
     const eyes = new Builder(), round = new T.CircleGeometry(1, 12);
     for (const x of [-0.19, 0.19]) { eyes.add(round, 0xffd84a, x, 0, 0, 0.14, 0.1, 1); eyes.add(round, 0x1a0b30, x, 0, 0.01, 0.028, 0.085, 1); }
     this.eyes = new T.InstancedMesh(eyes.build(), glow({ fog: false }), 24); this.eyes.frustumCulled = false; this.eyes.count = 0; s.add(this.eyes);
@@ -70,6 +92,11 @@ export class View {
     // Daisy's routes, drawn in purple on the planning map
     this.arrows = new T.Group(); s.add(this.arrows);
   }
+  animOf(id) { let a = this.anim.get(id); if (!a) { if (this.anim.size > 90) this.anim.clear(); this.anim.set(id, a = { age: 9, k: 0, way: 0, thump: 9 }); } return a; }
+  // A clean street, two fresh blobs for the lens, and nobody mid-tumble.
+  newNight() { this.fx.wipe(); this.fx.clear(); this.anim.clear(); this.helmets.length = 0; this.licking = 0; LIGHT.uLick.value = 0; this.lensLeft = 2; this.lensAt = this.clock - 20; this.recoil = new Recoil(this.calm); for (const f of this.world.flames) f.lit = true; }
+  react(e) { const r = REACT[e.type]; if (!r) return; r.fx(this.fx, e); r.cam(this.recoil, e); }
+
   drawArrows(counts, court, show) {
     for (const c of [...this.arrows.children]) { this.arrows.remove(c); c.geometry.dispose(); c.material.dispose(); }
     if (!show) return;
@@ -100,14 +127,15 @@ export class View {
   stopScout() { const s = this.scout; if (!s) return; this.scene.remove(s.m); s.m.geometry.dispose(); s.m.material.dispose(); this.scout = null; }
   drawScout(dt) {
     const s = this.scout; if (!s) return;
-    s.t = min(s.d, s.t + dt); const f = s.t / s.d * (s.dash.length - 1), i = Math.floor(f), p = s.dash[i], q = s.dash[min(i + 1, s.dash.length - 1)];
+    s.t = min(s.d, s.t + dt); const f = s.t / s.d * (s.dash.length - 1), i = floor(f), p = s.dash[i], q = s.dash[min(i + 1, s.dash.length - 1)];
     s.m.geometry.setDrawRange(0, (i + 1) * s.each);
-    const run = s.t < s.d; this.troupes.grunt.push({ x: lerp(p[0], q[0], f - i), z: lerp(p[1], q[1], f - i), yaw: run ? p[2] : 0, scale: 2, y: run ? Math.abs(sin(this.clock * 14)) * 0.2 : 0 }, poseOf(run ? 'run' : 'up', this.clock));
+    const run = s.t < s.d; this.troupes.grunt.push({ x: lerp(p[0], q[0], f - i), z: lerp(p[1], q[1], f - i), yaw: run ? p[2] : 0, scale: 2, y: run ? abs(sin(this.clock * 14)) * 0.2 : 0 }, poseOf(run ? 'run' : 'up', this.clock));
   }
 
   // ---------- camera ----------
   setMode(mode, time = 1.6) {
     if (mode === this.mode) return;
+    this.via = this.mode === 'plan' && mode === 'night' ? DROP_VIA : null;
     this.fromPos.copy(this.pos); this.fromLook.copy(this.look); this.fromFov = this.camera.fov; this.mode = mode; this.blend = 0; this.blendTime = time;
   }
   aim(mode, pos, look, dt) {
@@ -131,74 +159,54 @@ export class View {
   }
   // Ease out when cats crowd the court or the town is turning, and come back in once it thins out.
   watchCourt(dt, sim) {
-    const k = sim.court, turning = k.shout || k.snap > 0, near = beside(sim.bella.x, sim.bella.z), n = near ? sim.cats.filter(c => sim.hittable(c) && hypot(c.x, c.z) < 6.6).length : 0;
+    const k = sim.court, falling = k.snap > 0 || !!k.volley, turning = k.shout || falling, near = beside(sim.bella.x, sim.bella.z), n = near ? sim.cats.filter(c => sim.hittable(c) && hypot(c.x, c.z) < 6.6).length : 0;
     // Also at sunrise, to watch them all run.
     if (near && (n >= CROWD || sim.moving()) || turning || sim.light) this.wideFor = 1.5; else if (n <= THIN) this.wideFor -= dt;
     // The Great Move is for everyone to see, so if Bella called it from somewhere else the view goes to the court.
     if (turning && !near) this.showFor = 0.9; else this.showFor -= dt;
-    this.show += ((this.showFor > 0 ? 1 : 0) - this.show) * (1 - Math.exp(-dt * 5)); if (this.show < 0.001) this.show = 0;
+    this.show += ((this.showFor > 0 ? 1 : 0) - this.show) * (1 - exp(-dt * 5)); if (this.show < 0.001) this.show = 0;
     // As the court tips its riders, lean toward where they land, just until the nets have closed. On a tall phone
     // that can put Bella out of the picture for a moment, so keep it short; nothing can hurt her while it lasts.
-    if (k.phase === 'turn' && k.shout && k.t > 1.05) { this.leanFor = 0.55; this.land = sim.landing(k.pos === 'main'); } else if (k.snap > 0) this.leanFor = 0.55; else this.leanFor -= dt;
-    this.lean += ((this.leanFor > 0 ? 1 : 0) - this.lean) * (1 - Math.exp(-dt * 3.4)); if (this.lean < 0.001) this.lean = 0;
-    this.wide += ((this.wideFor > 0 ? 1 : 0) - this.wide) * (1 - Math.exp(-dt * 2.4)); if (this.wide < 0.001) this.wide = 0;
+    if (k.phase === 'turn' && k.shout && k.n > BEAT_STEPS * 2.1) { this.leanFor = 0.55; this.land = sim.landing(k.pos === 'main'); } else if (falling) this.leanFor = 0.55; else this.leanFor -= dt;
+    this.lean += ((this.leanFor > 0 ? 1 : 0) - this.lean) * (1 - exp(-dt * 3.4)); if (this.lean < 0.001) this.lean = 0;
+    this.wide += ((this.wideFor > 0 ? 1 : 0) - this.wide) * (1 - exp(-dt * 2.4)); if (this.wide < 0.001) this.wide = 0;
   }
   fogTo(near, far, k) { const f = this.scene.fog; f.near = lerp(f.near, near, k); f.far = lerp(f.far, far, k); }
   moveCamera(dt, bella, sim) {
     if (sim) this.watchCourt(dt, sim); else this.wide = this.wideFor = this.lean = this.leanFor = this.show = this.showFor = 0;
     if (bella) {
-      const k = 1 - Math.exp(-dt * 7); this.focus.x = lerp(this.focus.x, bella.vx, k); this.focus.z = lerp(this.focus.z, bella.vz, k);
-      const goal = bella.vx > 6.5 && Math.abs(bella.vz) < 3 ? -0.5 : 0;     // the cellar street has its own angle
-      this.yaw = lerp(this.yaw, goal, 1 - Math.exp(-dt * 2.2));
+      const k = 1 - exp(-dt * 7); this.focus.x = lerp(this.focus.x, bella.vx, k); this.focus.z = lerp(this.focus.z, bella.vz, k);
+      const goal = bella.vx > 6.5 && abs(bella.vz) < 3 ? -0.5 : 0;     // the cellar street has its own angle
+      this.yaw = lerp(this.yaw, goal, 1 - exp(-dt * 2.2));
     }
     const p = this.tmp, l = this.tmp2 ||= new T.Vector3();
     this.aim(this.mode, p, l, dt);
-    const top = this.mode === 'plan' || this.mode === 'map', want = top ? PLAN_FOV : LENS;
-    const fov = this.blend < 1 ? lerp(this.fromFov, want, ease(min(1, this.blend + dt / this.blendTime))) : want;
+    const top = this.mode === 'plan' || this.mode === 'map', want = top ? PLAN_FOV : LENS, b = this.blend < 1 ? min(1, this.blend + dt / this.blendTime) : 1;
+    let fov = want;
+    if (this.blend < 1) {
+      this.blend = b;
+      if (this.via) {
+        // The dive: down from the map to the gate, where the eyes are, then back behind Bella. Height shrinks by halves, so it falls evenly.
+        const e1 = ease(min(1, b / 0.6)), e2 = ease(clamp01((b - 0.52) / 0.48)), v = this.via; fov = lerp(this.fromFov, want, ease(min(1, b / 0.5)));
+        const at = (a, m, z, k) => lerp(lerp(a, m, e1), z, e2); this.pos.set(at(this.fromPos.x, v.pos[0], p.x), lerp(exp(lerp(Math.log(max(1, this.fromPos.y)), Math.log(v.pos[1]), e1)), p.y, e2), at(this.fromPos.z, v.pos[2], p.z));
+        this.look.set(at(this.fromLook.x, v.look[0], l.x), at(this.fromLook.y, v.look[1], l.y), at(this.fromLook.z, v.look[2], l.z));
+      } else { const e = ease(b); fov = lerp(this.fromFov, want, e); this.pos.lerpVectors(this.fromPos, p, e); this.look.lerpVectors(this.fromLook, l, e); }
+    } else { this.pos.copy(p); this.look.copy(l); }
     if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
-    if (this.blend < 1) { this.blend = min(1, this.blend + dt / this.blendTime); const e = ease(this.blend); this.pos.lerpVectors(this.fromPos, p, e); this.look.lerpVectors(this.fromLook, l, e); } else { this.pos.copy(p); this.look.copy(l); }
     this.camera.position.copy(this.pos);
     // At night the mist closes in just past what the player needs to see. Everywhere else it stays far off.
     if (top || this.fromFov < 39 && this.blend < 1 && this.mode !== 'night') this.fogTo(900, 990, 1);
     else if (this.mode === 'night') { const d = this.pos.distanceTo(this.look), n = nightShot(this.size.w, this.size.h, 0); this.fogTo(d + 3, max(n.fogFar, d + 26), this.blend < 1 ? 1 : min(1, dt * 5)); } else this.fogTo(60, 150, min(1, dt * 6));
-    if (this.shake > 0) { this.shake = max(0, this.shake - dt); const a = this.shake * 0.22; this.camera.position.x += sin(this.clock * 71) * a; this.camera.position.y += sin(this.clock * 57) * a; }
-    this.camera.lookAt(this.look); this.camera.updateMatrixWorld();
+    const r = this.recoil; r.x = this.look.x; r.z = this.look.z; r.step(dt);
+    const eye = this.camera.position, t = this.tmp3 ||= new T.Vector3(); if (!top) { t.copy(this.look).sub(eye).normalize().multiplyScalar(r.p[3]); eye.add(t); eye.x += r.p[0] + r.jx; eye.y += r.p[1] + r.jy; eye.z += r.p[2]; t.set(this.look.x + r.p[0], this.look.y + r.p[1], this.look.z + r.p[2]); } else t.copy(this.look);
+    this.camera.lookAt(t); this.camera.updateMatrixWorld();
   }
   project(x, y, z) {
     const v = this.pv ||= new T.Vector3(); v.set(x, y, z).project(this.camera);
     return { x: (v.x * 0.5 + 0.5) * this.size.w, y: (-v.y * 0.5 + 0.5) * this.size.h, nx: v.x, ny: v.y, front: v.z < 1 };
   }
-  visible(x, z) { const p = this.project(x, 0.6, z); return p.front && Math.abs(p.nx) < 0.96 && Math.abs(p.ny) < 0.94; }
+  visible(x, z) { const p = this.project(x, 0.6, z); return p.front && abs(p.nx) < 0.96 && abs(p.ny) < 0.94; }
   stick(x, z) { const s = sin(this.yaw), c = cos(this.yaw); return { x: x * c + z * s, z: -x * s + z * c }; }
-
-  // ---------- events ----------
-  bitsAt(x, z, n, color, v = 4, y = 0.6) { for (let i = 0; i < n && this.particles.length < 160; i++) { const a = Math.random() * 6.28, s = v * (0.4 + Math.random() * 0.6); this.particles.push({ x, y, z, vx: sin(a) * s, vy: 2 + Math.random() * 4, vz: cos(a) * s, t: 0.5 + Math.random() * 0.4, c: color, k: 0.6 + Math.random() }); } }
-  pulse(x, z, r, color, d = 0.45) { const p = this.pulses.find(q => q.t <= 0) || this.pulses[0]; p.t = p.d = d; p.r = r; p.m.material.color.set(color); p.m.position.set(x, 0.22, z); }
-  react(e) {
-    switch (e.type) {
-      case 'hit': this.bitsAt(e.x, e.z, e.dmg >= 1 ? 6 : 2, 0xffe9a8, 4, 0.9); break;
-      case 'strike': this.arcT = 0.16; if (e.third && e.n) this.shake = 0.15; break;
-      case 'bark': this.coneT = 0.35; this.cone.position.set(e.x, 0.3, e.z); this.cone.rotation.y = e.face; break;
-      case 'roll': case 'bounce': this.bitsAt(e.x, e.z, 5, 0xffc53d, 3, 0.3); break;
-      case 'warn': { const w = this.warns.find(q => q.t <= 0) || this.warns[0]; w.t = w.d = e.t; w.r = e.r; w.id = e.id; w.ring.position.set(e.x, 0.2, e.z); w.disc.position.set(e.x, 0.19, e.z); break; }
-      case 'smash': this.shake = 0.35; this.bitsAt(e.x, e.z, 16, 0xcdb0dc, 6, 0.2); this.pulse(e.x, e.z, 3, 0xff7aa0); break;
-      case 'wallbreak': this.shake = 0.3; this.bitsAt(e.x, e.z, 30, 0xffb03a, 6, 0.8); break;
-      case 'net': { const d = this.domes.find(q => q.t <= 0) || this.domes[0]; d.t = 2.7; d.m.position.set(e.x, 0, e.z); this.bitsAt(e.x, e.z, 18, 0xffe27a, 5); this.pulse(e.x, e.z, 3.4, 0xffe17a); break; }
-      case 'fall': this.pulse(e.x, e.z, 2, 0xffb03a); break;
-      case 'pop': case 'puff': case 'fluff': this.bitsAt(e.x, e.z, 8, 0xf6e8ff, 3); break;
-      case 'scram': this.bitsAt(e.x, e.z, 10, 0xfff27a, 5, 1.2); break;
-      case 'helmet': this.popHelmet(e); this.bitsAt(e.x, e.z, 6, 0xffd95a, 5, 1.4); break;
-      case 'dazed': this.pulse(e.x, e.z, 1.5, 0xffe27a, 0.4); this.bitsAt(e.x, e.z, 7, 0xffe27a, 3.5, 1.3); break;
-      case 'getup': this.pulse(e.x, e.z, 1.2, 0xc79bff, 0.35); this.bitsAt(e.x, e.z, 4, 0xe9d8ff, 2, 0.3); break;
-      case 'sunrise': this.pulse(0, 0, 26, 0xffe9a0, 1.6); this.shake = 0.12; break;
-      case 'laugh': this.pulse(e.x, e.z, 4, 0xffd95a, 0.6); this.bitsAt(e.x, e.z, 14, 0xffd95a, 5); break;
-      case 'rearm': this.pulse(e.x, e.z, 2.4, 0xffe17a, 0.6); break;
-      case 'saved': this.pulse(e.x, e.z, 1.3, 0xffd95a); break;
-      case 'turn': case 'rewind': this.shake = 0.9; break;
-      case 'now': this.shake = 0.9; for (let i = 0; i < 20; i++) { const a = i * PI / 10; this.bitsAt(cos(a) * 6.4, sin(a) * 6.4, 1, 0xd9c2e6, 2, 0.2); } break;
-      case 'land': this.pulse(e.x, e.z, 1, 0xffffff, 0.25); break;
-    }
-  }
 
   // ---------- helmets ----------
   // A beaten cat's helmet flies off, bounces, and stays in the street until dawn.
@@ -209,12 +217,12 @@ export class View {
   }
   drawHelmets(dt, sim, far) {
     for (const h of this.helmets) {
-      if (!far && !h.still) {
-        const floor = 0.17 * h.k; h.vy -= 18 * dt; h.y += h.vy * dt;
+      if (sim && !far && !h.still) {
+        const low = 0.17 * h.k; h.vy -= 18 * dt; h.y += h.vy * dt;
         const nx = h.x + h.vx * dt, nz = h.z + h.vz * dt; if (sim.walkable(nx, nz, 0.35, false)) { h.x = nx; h.z = nz; } else { h.vx *= -0.6; h.vz *= -0.6; }
         h.rx += h.sx * dt; h.rz += h.sz * dt;
-        if (h.y < floor) {
-          h.y = floor; h.vx *= 0.6; h.vz *= 0.6; h.sx *= 0.5; h.sz *= 0.5;
+        if (h.y < low) {
+          h.y = low; h.vx *= 0.6; h.vz *= 0.6; h.sx *= 0.5; h.sz *= 0.5;
           if (h.vy < -2.2) h.vy *= -0.45; else { h.still = true; h.rx = 0.35; h.rz = h.rest; }
         }
       }
@@ -227,112 +235,148 @@ export class View {
   frame(dt, sim, alpha, plan, camDt = dt) {
     this.clock += dt;
     const t = this.clock, W = this.world, R = this.troupes;
-    // The sky keeps time: deep night, midnight, then first light before the sun.
-    const mood = sim && this.mood === 'night' ? sim.light ? 'dawn' : sim.dawnAt - sim.time < LAST_LIGHT ? 'first' : sim.time > sim.dawnAt * 0.4 ? 'midnight' : 'night' : this.mood;
-    W.setMood(mood, min(1, dt * (mood === 'midnight' ? 0.25 : mood === 'first' ? 0.3 : 1.6)));
+    // One clock for everything: beats since the music's downbeat. Before the night starts it simply runs at the same 120 a minute.
+    const was = this.beatN; this.beat = sim ? (sim.tick - sim.tick0 + alpha) / BEAT_STEPS : t * 2; this.beatN = floor(this.beat); this.onBeat = this.beatN !== was;
+    // The sky keeps time: Deep Night, Midnight for the biggest waves, then first light over the mountains.
+    const playing = sim && this.mood === 'night', mix = playing ? nightMix(sim.time, sim.dawnAt, sim.light) : this.mood === 'night' ? { deep: 1, leak: 0 } : { [this.mood]: 1, leak: this.mood === 'dawn' ? 2 : 0 };
+    W.setNight(mix, min(1, dt * 1.6), mix.leak); this.midnight = mix.midnight || 0;
     W.setMoon(sim && isFinite(sim.dawnAt) ? min(1, sim.time / sim.dawnAt) : 0.12);
     for (const n of NAMES) R[n].begin();
     const at = e => { const o = this.o ||= {}; o.x = lerp(e.px ?? e.x, e.x, alpha); o.z = lerp(e.pz ?? e.z, e.z, alpha); return o; };
     if (sim) this.drawSim(dt, sim, at, t); else this.drawPlan(plan, t);
     this.drawScout(camDt);
+    // Short-lived lights: a glow Bella carries, a warm one on the Great Wheel, and every flash from fx.js.
+    const lights = this.lit ||= []; lights.length = 0; if (sim) lights.push({ x: sim.bella.vx, z: sim.bella.vz, r: 2.7, k: 0.3 }, { x: W.great.position.x, z: W.great.position.z, r: 3.2, k: 0.42 }); lights.push(...this.fx.lights);
+    W.burn(dt, t, this.beat - this.beatN, sim ? sim.lamps : null, lights); this.fx.update(dt, W.courtAngle);
+    if (this.licking) { this.licking += dt; LIGHT.uLick.value = min(1, this.licking / 2.2); }
     const map = this.mode === 'plan' || this.mode === 'map', turning = !!sim && sim.court.phase !== 'idle';
     W.runSeams(camDt, sim ? sim.court.pos : plan ? plan.court : 'main', this.mode === 'title' || this.mode === 'window' ? 0.35 : turning ? 0.5 : 1, turning ? 1 : 0, map ? 1 : 0);
     for (const n of NAMES) R[n].end();
     this.moveCamera(camDt, sim ? sim.bella : null, sim);
     W.fadeFor(this.camera, sim ? sim.bella.vx : 0, sim ? sim.bella.vz : 0, dt, !!sim && this.mode === 'night');
-    this.drawBits(dt);
     this.renderer.render(this.scene, this.camera);
   }
-  drawSim(dt, sim, at, t) {
-    const W = this.world, R = this.troupes, b = sim.bella, turnY = (e, k = 14) => { e.vy_ = e.vy_ === undefined ? e.face : e.vy_ + atan2(sin(e.face - e.vy_), cos(e.face - e.vy_)) * min(1, dt * k); return e.vy_; };
-    W.court.rotation.y = -sim.court.angle;
-    if (sim.court.phase === 'rumble') W.court.position.y = sin(t * 60) * 0.03; else W.court.position.y = 0;
-    let p = at(b); b.vx = p.x; b.vz = p.z;
-    const r = { x: p.x, z: p.z, yaw: turnY(b, 20), scale: SIZE.bella };
-    this.halo.visible = true; this.halo.position.set(p.x, 0.17, p.z); this.halo.scale.setScalar(1.02);
-    this.roller = 0;
-    if (b.curl > 0) { r.sq = 0.6 + sin(t * 3) * 0.03; r.y = 0; R.bella.push(r, poseOf('dizzy', t * 0.4)); } else if (b.roll > 0) { r.y = 1.28; this.roller = 1; R.bella.push(r, poseOf('up', t)); } else if (b.strike > 0) { r.y = b.combo === 3 ? sin(min(1, b.strike / 0.4) * PI) * 0.4 : 0; r.yaw += b.combo === 2 ? -0.5 + b.strike * 3 : 0; R.bella.push(r, poseOf('swing', t, 1 - b.strike / 0.3)); } else if (b.barkCool > 1.1) R.bella.push(r, poseOf('bark', t)); else R.bella.push({ ...r, y: b.moving ? Math.abs(sin(t * 14)) * 0.09 : 0 }, poseOf(b.moving ? 'run' : 'idle', t), b.hurt > 0 && sin(t * 40) > 0 ? 0xff9aa8 : 0xffffff);
-    this.arcYaw = b.face;
+  // Bella, Indy and the Poms. Bella's clock stops with her during hit-stop; nobody else's does.
+  drawFriends(dt, sim, at, t) {
+    const R = this.troupes, b = sim.bella, bt = this.beat, turnY = this.turnY; let p = at(b); b.vx = p.x; b.vz = p.z;
+    const r = { x: p.x, z: p.z, yaw: turnY(b, dt, 20), scale: SIZE.bella, flash: 0 }, hurt = b.hurt > 0 && sin(t * 40) > 0 ? 0xff9aa8 : 0xffffff; this.roller = 0;
+    this.fx.keep('bella', true, p.x, p.z, 1.08, 0xffd95a, 0.62);
+    if (b.curl > 0) { r.sq = 0.6 + sin(t * 3) * 0.03; R.bella.push(r, poseOf('dizzy', t * 0.4)); } else if (b.roll > 0) { r.y = 1.28; this.roller = 1; R.bella.push(r, poseOf('up', t)); } else if (b.strike > 0) {
+      const f = 1 - b.strike / b.swingLen, third = b.combo === 3, side = b.combo === 2 ? -1 : 1, hit = clamp01((b.swingLen - b.strike) / 5);
+      r.y = third ? sin(min(1, f * 1.5) * PI) * 0.45 : 0; r.yaw += third ? f * f * 6.28 : side * (0.9 - 1.8 * ease(min(1, f * 1.6))); r.way = b.face; r.long = 1 + 0.22 * sin(hit * PI * 0.9); r.lean = 0.18 * hit * (1 - f); if (b.stop > 0) r.sq = 0.88;
+      R.bella.push(r, poseOf('swing', t, f), hurt);
+    } else if (b.barkCool > 1.1) { const f = (1.4 - b.barkCool) / 0.3; r.sq = 1 + 0.2 * sin(f * PI); r.way = b.face; r.lean = -0.25 * sin(f * PI); R.bella.push(r, poseOf('bark', t), hurt); } else if (b.moving) { r.y = abs(sin(bt * PI * 2)) * 0.1; r.way = b.face; r.lean = 0.12; R.bella.push(r, poseOf('march', bt), hurt); } else R.bella.push(r, poseOf('idle', t), hurt);
     const i = sim.indy; p = at(i);
-    R.indy.push({ x: p.x, z: p.z, yaw: turnY(i), scale: SIZE.indy, y: i.moving ? Math.abs(sin(t * 15)) * 0.08 : 0 }, i.slash > 0 ? poseOf('slash', t, 1 - i.slash / 0.3) : sim.court.phase === 'rumble' && sim.court.shout ? poseOf('up', t) : poseOf(i.moving ? 'run' : 'idle', t + 1));
-    for (const m of sim.poms) { p = at(m); const k = m.dizzy > 0 ? 'dizzy' : m.tug ? 'reach' : m.moving ? 'run' : 'idle'; R.pom.push({ x: p.x, z: p.z, yaw: turnY(m), scale: SIZE.pom, sq: m.dizzy > 0 ? 0.7 : 1, y: m.moving ? Math.abs(sin(t * 15 + m.i)) * 0.08 : 0 }, poseOf(k, t + m.i * 0.7)); }
-
+    R.indy.push({ x: p.x, z: p.z, yaw: turnY(i, dt), scale: SIZE.indy, y: i.moving ? abs(sin(bt * PI * 2)) * 0.09 : 0 }, i.slash > 0 ? poseOf('slash', t, 1 - i.slash / 0.3) : sim.court.phase === 'rumble' && sim.court.shout ? poseOf('up', t) : i.moving ? poseOf('march', bt) : poseOf('idle', t + 1));
+    for (const m of sim.poms) {
+      p = at(m); const lick = this.licking > 0 && m.dizzy <= 0 && !m.moving, k = m.dizzy > 0 ? 'dizzy' : lick ? 'lick' : m.tug ? 'reach' : m.moving ? 'march' : 'idle';
+      R.pom.push({ x: p.x, z: p.z, yaw: turnY(m, dt), scale: SIZE.pom, sq: m.dizzy > 0 ? 0.7 : lick ? 0.85 : 1, y: m.moving ? abs(sin(bt * PI * 2)) * 0.1 : 0 }, poseOf(k, k === 'march' ? bt : t + m.i * 0.7));
+    }
+  }
+  turnY(e, dt, k = 14) { e.vy_ = e.vy_ === undefined ? e.face : e.vy_ + atan2(sin(e.face - e.vy_), cos(e.face - e.vy_)) * min(1, dt * k); return e.vy_; }
+  // One cat: what he is doing, plus whatever has just been done to him. Returns his height, or null if he is out of sight.
+  drawCat(c, dt, t, at) {
+    const p = at(c), sc = SIZE[c.type], big = c.type === 'chonk', a = this.anim.get(c.id), stop = c.stop > 0; c.vt = (c.vt ?? c.id * 1.7) + (stop ? 0 : dt); const v = c.vt;
+    const o = this.co ||= {}; Object.assign(o, { x: p.x, z: p.z, yaw: this.turnY(c, stop ? 0 : dt, 12), scale: sc, y: 0, sq: 1, pitch: 0, roll: 0, way: 0, lean: 0, long: 1, flash: 0, bare: c.bare });
+    let k = 'march', tt = this.beat * (c.type === 'zoomie' ? 2 : 1), heavy = big ? 1 : 0;
+    if (c.air > 0) {
+      // In the air he stretches along the way he is going, and tumbles.
+      const f = 1 - c.air / c.airT, s = hypot(c.vx, c.vz); o.y = sin(f * PI) * 2; o.way = atan2(c.vx, c.vz); o.lean = -atan2(cos(f * PI) * 2 * PI / c.airT, s + 0.1) * 0.8; o.long = 1 + min(0.55, s * 0.045) * (1 - f * 0.4); o.yaw = o.way; o.pitch = c.soft ? 0 : f * 6.28; k = 'flail'; tt = v;
+    } else if (c.state === 'netted') {
+      // Bundled up with the rest of the catch, limbs out, until the whole parcel is whisked away.
+      const g = c.bag || { x: c.x, z: c.z, i: 0, n: 1, fx: c.x, fz: c.z }, in_ = ease(clamp01((c.t - 0.08) / 0.3)), ring = g.n > 1 ? 0.62 : 0.05, an = g.i / g.n * 6.28 + 0.4, go = max(0, c.t - 2.25), wr = sin(v * 13 + c.id) * 0.06;
+      o.x = lerp(g.fx, g.x + sin(an) * ring + wr, in_); o.z = lerp(g.fz, g.z + cos(an) * ring, in_); o.y = in_ * (0.12 + (g.i % 2) * 0.62 + abs(sin(v * 9 + c.id)) * 0.07) + go * go * 58; o.yaw = an + sin(v * 5) * 0.4; o.roll = in_ * sin(v * 8 + c.id * 2) * 0.35; o.pitch = in_ * -0.25; o.scale = sc * lerp(1, big ? 0.72 : 0.84, in_); if (o.y > 9) return null; k = 'bagged'; tt = v;
+    } else if (c.state === 'hole') {
+      if (c.t < 0) { o.y = 0.28 + sin(v * 30) * 0.03; o.sq = 1.08; k = 'treading'; } else { if (c.t > 0.34) return null; o.y = 0.28 - c.t * c.t * 26; o.sq = 1.35; k = 'up'; } tt = v;
+    } else if (c.daze > 0) {        // sat down, seeing stars; he shakes his head just before he gets up
+      const last = c.daze < 1.1; o.sq = 0.78; k = 'dizzy'; tt = v * (last ? 2.6 : 1); if (last) o.yaw += sin(t * 34) * 0.22;
+      for (let i = 0, m = Math.ceil(c.daze / DAZE_TIME * 3); i < m && this.starN < 90; i++) { const an = t * 3.4 + i * 6.283 / m + c.id; this.stars.setMatrixAt(this.starN++, this.mat.compose(this.v.set(p.x + sin(an) * 0.5 * sc, (1.12 + sin(an * 2) * 0.05) * sc, p.z + cos(an) * 0.5 * sc), this.camera.quaternion, this.one.setScalar(1.15 * sc))); }
+    } else if (c.sit > 0) { o.sq = 0.75; k = c.stun > 0 ? 'dizzy' : 'idle'; tt = v; } else if (c.state === 'vault') { k = 'wiggle'; o.sq = 0.9; o.yaw += sin(v * 18) * 0.16; tt = v; } else if (c.stun > 0) { k = a && a.age < 0.28 ? 'flail' : 'dizzy'; tt = v; } else if (c.attack > 0) { k = 'up'; o.sq = 1 + 0.12 * sin(v * 22); tt = v; } else if (c.state === 'scram') { k = 'flail'; o.y = abs(sin(v * 16)) * 0.3; o.way = o.yaw; o.lean = 0.3; o.long = 1.12; tt = v; } else if (c.state === 'chew' || c.state === 'haul' || c.state === 'grab' && c.hold > 0) { k = 'reach'; tt = v; if (c.state === 'chew') o.lean = 0.12 * exp(-(this.beat * 2 % 1) * 5), o.way = o.yaw; } else if (c.state === 'sniff') { k = 'idle'; tt = v; }
+    if (k === 'march') { const f = tt - floor(tt); o.y = heavy ? abs(sin(tt * PI)) * 0.1 : abs(sin(tt * PI * 2)) * 0.1; o.sq = 1 - (heavy ? 0.1 : 0.06) * exp(-f * 7); }
+    // What the last blow did: squashed and white while everything is stopped, then he springs back past his own shape.
+    if (a) {
+      if (!stop) { a.age += dt; a.thump += dt; }
+      if (a.age < 0.7) { const w = a.k * exp(-a.age * 8); o.sq *= 1 - 0.4 * w * cos(a.age * 26); if (stop || a.age < 0.09) o.flash = stop ? 1 : 1 - a.age / 0.09; if (!(c.air > 0) && c.state !== 'netted') { o.way = a.way; o.lean = 0.55 * w; o.long = max(o.long, 1 + 0.3 * w * (a.age < 0.04 ? 0 : 1)); } }
+      if (a.thump < 0.6) o.sq *= 1 - 0.5 * exp(-a.thump * 9) * cos(a.thump * 22);
+    }
+    const ps = poseOf(k, tt, heavy); if (c.carry) { ps.armL[0] = ps.armR[0] = -2.8; ps.armL[2] = 0.2; ps.armR[2] = -0.2; }
+    this.troupes[c.type].push(o, ps); return o.y;
+  }
+  drawSim(dt, sim, at, t) {
+    const W = this.world, R = this.troupes, b = sim.bella;
+    W.turnCourt(-sim.court.angle); W.court.position.y = sim.court.phase === 'rumble' ? sin(t * 60) * 0.02 * this.calm : 0;
     const M = this.mat ||= new T.Matrix4(), q = this.q ||= new T.Quaternion(), e = this.e ||= new T.Euler(), v = this.v ||= new T.Vector3(), one = this.one ||= new T.Vector3(1, 1, 1);
+    this.drawFriends(dt, sim, at, t);
     let nw = 0; const slot = this.slot ||= new T.Vector3();
     const wheel = (x, y, z, rx = 0, ry = 0, rz = 0, k = 1) => { if (nw < 90) W.wheels.setMatrixAt(nw++, M.compose(v.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz, 'YXZ')), one.setScalar(k))); };
     for (let k = 0; k < min(60, sim.wheels); k++) { W.storeSlot(k, slot); wheel(slot.x, slot.y, slot.z); }
-    for (const w of sim.dropped) wheel(w.x, 0.5 + Math.abs(sin(t * 4)) * 0.2, w.z, PI / 2, t * 2);
+    for (const w of sim.dropped) wheel(w.x, 0.5 + abs(sin(this.beat * PI)) * 0.25, w.z, PI / 2, t * 2);
     if (this.roller) wheel(b.vx, 0.64, b.vz, t * 20, b.vy_, PI / 2, 1.52);
     // Near cats first, with outlines. Then the far ones without.
-    const near = c => hypot(c.x - this.look.x, c.z - this.look.z) < OUTLINE_R, cats = [...sim.cats.filter(near), null, ...sim.cats.filter(c => !near(c))]; let stars = 0;
+    const near = c => hypot(c.x - this.look.x, c.z - this.look.z) < OUTLINE_R; this.starN = 0;
     this.drawHelmets(dt, sim, false);
-    for (const c of cats) {
-      if (!c) { for (const n of ['grunt', 'zoomie', 'chonk']) R[n].split(); continue; }
-      p = at(c); const sc = SIZE[c.type];
-      const o = { x: p.x, z: p.z, yaw: turnY(c, 12), scale: sc, y: 0, bare: c.bare }; let k = 'run', tt = t * (c.type === 'chonk' ? 0.45 : 0.85) + c.id, tint = c.bonk > 0 ? 0xffc0d0 : 0xffffff;
-      if (c.air > 0) { const f = 1 - c.air / c.airT; o.y = sin(f * PI) * 2; o.pitch = f * 6.28; k = 'flail'; } else if (c.state === 'netted') { k = 'flail'; o.sq = 0.75; o.scale *= c.t > 2.3 ? max(0.01, (2.6 - c.t) / 0.3) : 1; } else if (c.state === 'hole') { if (c.t > 0.25) continue; o.y = -c.t * 5; k = 'flail'; } else if (c.daze > 0) {        // sat down, seeing stars; he shakes his head just before he gets up
-        const last = c.daze < 1.1; o.sq = 0.78; k = 'dizzy'; tt = t * (last ? 2.6 : 1) + c.id; if (last) o.yaw += sin(t * 34) * 0.22;
-        for (let i = 0, m = Math.ceil(c.daze / DAZE_TIME * 3); i < m && stars < 90; i++) { const a = t * 3.4 + i * 6.283 / m + c.id; this.stars.setMatrixAt(stars++, M.compose(v.set(p.x + sin(a) * 0.5 * sc, (1.12 + sin(a * 2) * 0.05) * sc, p.z + cos(a) * 0.5 * sc), this.camera.quaternion, one.setScalar(1.15 * sc))); }
-      } else if (c.sit > 0) { o.sq = 0.75; k = c.stun > 0 ? 'dizzy' : 'idle'; } else if (c.state === 'vault') { k = 'wiggle'; o.sq = 0.9; o.yaw += sin(t * 18) * 0.16; } else if (c.stun > 0) k = 'dizzy'; else if (c.attack > 0) k = 'up'; else if (c.state === 'scram') { k = 'flail'; o.y = Math.abs(sin(t * 16 + c.id)) * 0.3; } else if (c.state === 'chew' || c.state === 'haul') k = 'reach'; else if (c.state === 'grab' && c.hold > 0) k = 'reach'; else if (c.state === 'sniff') k = 'idle';
-      if (k === 'run') o.y = Math.abs(sin(tt * 14)) * 0.07;
-      const ps = poseOf(k, tt); if (c.carry) { ps.armL = [-2.8, 0, 0.2]; ps.armR = [-2.8, 0, -0.2]; wheel(p.x, 1.55 * sc + o.y, p.z); }
-      R[c.type].push(o, ps, tint);
+    for (const far of [false, true]) {
+      if (far) { for (const n of ['grunt', 'zoomie', 'chonk']) R[n].split(); this.drawHelmets(0, sim, true); }
+      for (const c of sim.cats) {
+        if (near(c) === far) continue;
+        const y = this.drawCat(c, dt, t, at); if (c.carry && y !== null) { const p = at(c); wheel(p.x, 1.55 * SIZE[c.type] + y, p.z); }
+        // The ground jumps a little every time Big Chonk puts a foot down.
+        if (this.onBeat && c.type === 'chonk' && c.state === 'walk' && c.stun <= 0 && c.sit <= 0 && c.stop <= 0 && dt > 0) { this.fx.ringOf(c.x, c.z, 0.8, 'puff', 6, 0xc9b4d8, { v: 1.8, up: 0.7, size: 0.4 }); this.recoil.dip(0.07, c); }
+      }
     }
-    this.drawHelmets(0, sim, true); one.setScalar(1);
-    this.drawEyes(sim, t);
-    this.stars.count = stars; this.stars.visible = stars > 0; this.stars.instanceMatrix.needsUpdate = true;
+    one.setScalar(1); this.drawEyes(sim, t);
+    this.stars.count = this.starN; this.stars.visible = this.starN > 0; this.stars.instanceMatrix.needsUpdate = true;
     W.wheels.count = nw; W.wheels.instanceMatrix.needsUpdate = true;
-    this.mark.visible = !!(sim.barkTarget && sim.hittable(sim.barkTarget) && sim.items.some(z => z.type === 'gouda'));
-    if (this.mark.visible) { this.mark.position.set(sim.barkTarget.x, 0.2, sim.barkTarget.z); this.mark.scale.setScalar(0.8 + sim.barkTarget.r + sin(t * 8) * 0.08); }
+    const mark = sim.barkTarget && sim.hittable(sim.barkTarget) && sim.items.some(z => z.type === 'gouda') ? sim.barkTarget : null;
+    this.fx.keep('target', !!mark, mark?.x, mark?.z, mark && 0.85 + mark.r + sin(this.beat * PI) ** 2 * 0.14, 0xffffff, 0.85);
 
-    p = at(sim.great); const g = W.great; g.position.x = p.x; g.position.z = p.z; g.position.y = sim.great.s > 0 ? 1.3 : 1.5;
+    const p = at(sim.great), g = W.great; g.position.x = p.x; g.position.z = p.z; g.position.y = sim.great.s > 0 ? 1.3 : 1.5;
     const d = hypot(p.x - (this.gx ?? p.x), p.z - (this.gz ?? p.z)); if (d > 0.0005) { g.rotation.y = atan2(p.x - this.gx, p.z - this.gz); g.children.forEach(c => { c.rotation.x += d / 1.25; }); } else if (!sim.great.s) g.rotation.y = 0.6; this.gx = p.x; this.gz = p.z;
 
-    let ns = 0; for (const s of [...sim.shots, ...sim.blocks]) { if (ns >= 24) break; p = at(s); this.shotMesh.setMatrixAt(ns++, M.compose(v.set(p.x, 0.55 + Math.abs(sin(s.t * 9)) * 0.35, p.z), q.setFromEuler(e.set(t * 14, atan2(s.vx, s.vz), PI / 2, 'YXZ')), this.big ||= new T.Vector3(1.35, 1.35, 1.35))); }
-    this.shotMesh.count = ns; this.shotMesh.instanceMatrix.needsUpdate = true;
+    let ns = 0; for (const s of [...sim.shots, ...sim.blocks]) { if (ns >= 24) break; const w = at(s); this.shotMesh.setMatrixAt(ns++, M.compose(v.set(w.x, 0.55 + abs(sin(s.t * 9)) * 0.35, w.z), q.setFromEuler(e.set(t * 14, atan2(s.vx, s.vz), PI / 2, 'YXZ')), this.big ||= new T.Vector3(1.35, 1.35, 1.35))); }
+    this.shotMesh.count = ns; this.shotMesh.visible = ns > 0; this.shotMesh.instanceMatrix.needsUpdate = true;
 
     for (const it of sim.items) {
-      const m = W.setItem(it.spot, SPOT[it.spot], { type: it.type, age: it.age, spent: it.spent || (it.type === 'net' && it.cool > 0) }); if (!m) continue;
-      if (m.turret) { m.turret.rotation.y = it.aim; m.turret.scale.setScalar(1 + max(0, it.cool - 2.4) * 0.15); }
-      if (it.type === 'wall' && !it.spent) m.body.scale.y = 0.45 + 0.55 * max(0, it.hp / it.maxHp);
-      if (m.ring && !it.spent && !(it.type === 'net' && it.cool > 0)) { m.ring.material.opacity = (it.type === 'wall' ? 0.22 : 0.6) + sin(t * 4) * 0.12; m.ring.material.color.set(it.fuse > 0 ? 0xffffff : 0xffd84a); }
+      const m = W.setItem(it.spot, SPOT[it.spot], { type: it.type, age: it.age, spent: it.spent }); if (!m) continue;
+      // The gun rears back when it fires, and settles again before the next shot.
+      if (m.turret) { const full = [3, 2.5, 2][it.age], f = (full - it.cool) / 0.45, back = it.cool > 0 && f < 1 ? (1 - f) ** 2 : 0; m.turret.rotation.y = it.aim; m.turret.scale.set(1 + 0.18 * back, 1 + 0.12 * back, 1 - 0.3 * back); m.turret.position.set(-sin(it.aim) * 0.45 * back, 0, -cos(it.aim) * 0.45 * back); }
+      // Cheddar shivers at every bite and sinks as it goes.
+      if (it.type === 'wall' && !it.spent) { const left = max(0, it.hp / it.maxHp), bite = left < (m.left ?? 1) - 1e-4 ? exp(-(this.beat * 2 % 1) * 5) : 0; m.left = left; m.body.scale.y = (0.45 + 0.55 * left) * (1 - 0.05 * bite); m.body.position.x = bite * 0.04 * sin(t * 60); }
+      // A sprung net has no strings; they creep back out from the middle, and span the pegs just as it is ready.
+      if (m.web) { const grown = it.cool > 0 ? 1 - it.cool / NET_REARM[it.age] : 1; m.web.visible = grown > 0.04; m.web.scale.set(grown, 1, grown); m.web.position.y = it.fuse ? abs(sin(t * 40)) * 0.06 : 0; }
     }
   }
   drawEyes(sim, t) {
-    let soon = sim.queue.length; for (const w of sim.waves) if (w.left > 0 && w.next - sim.time < 5) soon += w.left; for (const a of sim.away) if (a.t - sim.time < 4) soon++;
-    const n = sim.light ? 0 : min(24, soon), M = this.mat, v = this.v; this.eyes.count = n; this.eyes.visible = n > 0; if (!n) return;
-    for (let i = 0; i < n; i++) { const blink = sin(t * 1.3 + i * 2.7) > 0.96 ? 0.1 : 1; this.eyes.setMatrixAt(i, M.compose(v.set((i % 5 - 2) * 1.05 + sin(i * 5.1) * 0.3, 0.85 + sin(t * 2 + i) * 0.05, -21 - Math.floor(i / 5) * 1.5 - (i % 2) * 0.5), this.camera.quaternion, (this.es ||= new T.Vector3()).set(1, blink, 1))); }
+    let soon = sim.queue.length; for (const w of sim.waves) if (w.left > 0 && w.next - sim.time < 8.5) soon += w.left; for (const a of sim.away) if (a.t - sim.time < 5) soon++;
+    // Even when nobody is due, three pairs watch from the dark. They bob on the beat, all together.
+    const n = sim.light ? 0 : min(24, max(3, soon)), M = this.mat, v = this.v; this.eyes.count = n; this.eyes.visible = n > 0; if (!n) return;
+    const bob = exp(-(this.beat - this.beatN) * 5) * 0.07;
+    for (let i = 0; i < n; i++) {
+      // Rows of five, each centred on the road, no two pairs quite the same height or size.
+      const row = floor(i / 5), wide = min(5, n - row * 5), blink = sin(t * 1.3 + i * 2.7) > 0.96 ? 0.1 : 1, k = 1.2 + 0.18 * sin(i * 3.7);
+      this.eyes.setMatrixAt(i, M.compose(v.set((i % 5 - (wide - 1) / 2) * 1.15 + sin(i * 5.1) * 0.25, 0.92 + 0.13 * sin(i * 2.3) - bob, -21 - row * 1.5 - (i % 2) * 0.5), this.camera.quaternion, (this.es ||= new T.Vector3()).set(k, k * blink, 1)));
+    }
     this.eyes.instanceMatrix.needsUpdate = true;
   }
   drawPlan(plan, t) {
     const W = this.world, R = this.troupes;
-    this.halo.visible = this.mark.visible = this.stars.visible = this.eyes.visible = false; this.shotMesh.count = 0; this.helmets.length = 0;
+    this.stars.visible = this.eyes.visible = false; this.shotMesh.count = 0; this.fx.keep('bella', false); this.fx.keep('target', false); if (this.mode !== 'window') this.helmets.length = 0; else for (const far of [false, true]) this.drawHelmets(0, null, far);
     if (!plan) return;
-    const goal = plan.court === 'main' ? 0 : -PI / 2; W.court.rotation.y += (goal - W.court.rotation.y) * 0.12; W.court.position.y = 0;
+    const goal = plan.court === 'main' ? 0 : -PI / 2, turn = W.courtAngle + (goal - W.courtAngle) * 0.12; W.turnCourt(abs(goal - turn) < 0.002 ? goal : turn); W.court.position.y = 0;
     const slot = this.slot ||= new T.Vector3(), M = this.mat ||= new T.Matrix4(); let n = 0;
     for (; n < min(60, plan.wheels); n++) { W.storeSlot(n, slot); W.wheels.setMatrixAt(n, M.makeTranslation(slot.x, slot.y, slot.z)); }
     W.wheels.count = n; W.wheels.instanceMatrix.needsUpdate = true;
     W.great.position.set(HOME[0], 1.5, HOME[1]); W.great.rotation.y = 0.6; this.gx = undefined; this.gz = undefined;
     for (const s of SPOTS) { const it = plan.items[s.id], ch = !it && plan.showChalk && plan.showChalk[s.id]; W.setItem(s.id, s, it ? { type: it.type, age: it.age } : ch ? { type: ch, age: 0, chalk: true } : null); }
-    const p = plan.postAt; const big = this.mode === 'plan' ? 1.5 : 1;
-    R.bella.push({ x: 0, z: 9.5 + (this.mode === 'plan' ? 2.6 : 0), yaw: this.mode === 'title' ? 0 : PI * 0, scale: SIZE.bella * (this.mode === 'plan' ? 1.25 : 0.8) }, poseOf('idle', t));
+    if (this.mode === 'title') { this.v ||= new T.Vector3(); this.drawEyes(NOBODY, t); return; }        // the painted portraits stand where Bella would, and the eyes are already out there
+    const p = plan.postAt; const big = this.mode === 'plan' ? 1.5 : 1, lick = this.mode === 'window' && this.mood === 'dawn';
+    R.bella.push({ x: 0, z: 9.5 + (this.mode === 'plan' ? 2.6 : 0), yaw: 0, scale: SIZE.bella * (this.mode === 'plan' ? 1.25 : 0.8) }, poseOf('idle', t));
     R.indy.push({ x: 1.8, z: 10.6 + (this.mode === 'plan' ? 1.6 : 0), yaw: -0.3, scale: SIZE.indy * big }, poseOf('idle', t + 1));
-    for (let i = 0; i < 4; i++) R.pom.push({ x: p.x + (i % 2 ? 1 : -1) * 0.9, z: p.z + (i > 1 ? 0.8 : -0.8) + (p.id === 'bella' ? 3.4 : 0), yaw: p.id === 'bella' ? 0 : PI * (this.mode === 'plan' ? 0 : 1), scale: SIZE.pom * big }, poseOf('idle', t + i));
-  }
-  drawBits(dt) {
-    const M = this.mat ||= new T.Matrix4(), v = this.v ||= new T.Vector3(), q = this.q ||= new T.Quaternion(), e = this.e ||= new T.Euler(), s = this.bs ||= new T.Vector3(), c = this.bc ||= new T.Color();
-    let n = 0; this.particles = this.particles.filter(p => (p.t -= dt) > 0);
-    for (const p of this.particles) { p.vy -= 14 * dt; p.x += p.vx * dt; p.z += p.vz * dt; p.y = max(0.1, p.y + p.vy * dt); this.bits.setMatrixAt(n, M.compose(v.set(p.x, p.y, p.z), q.setFromEuler(e.set(p.t * 9, p.t * 7, 0)), s.setScalar(p.k * min(1, p.t * 4)))); this.bits.setColorAt(n++, c.set(p.c)); }
-    this.bits.count = n; this.bits.visible = n > 0; this.bits.instanceMatrix.needsUpdate = true; this.bits.instanceColor.needsUpdate = true;
-    for (const w of this.warns) { w.t -= dt; const on = w.t > 0; w.ring.visible = w.disc.visible = on; if (on) { w.ring.scale.setScalar(w.r); w.disc.scale.setScalar(w.r * (1 - w.t / w.d)); } }
-    for (const p of this.pulses) { p.t -= dt; p.m.visible = p.t > 0; if (p.t > 0) { const f = 1 - p.t / p.d; p.m.scale.setScalar(p.r * (0.3 + f * 0.7)); p.m.material.opacity = 0.85 * (1 - f); } }
-    for (const d of this.domes) { d.t -= dt; d.m.visible = d.t > 0; if (d.t > 0) d.m.scale.setScalar(1.9 * min(1, (2.7 - d.t) * 7) * min(1, d.t * 4)); }
-    this.coneT -= dt; this.cone.visible = this.coneT > 0; if (this.coneT > 0) { this.cone.scale.setScalar(1 - this.coneT * 1.6); this.cone.material.opacity = this.coneT * 1.7; }
-    this.arcT -= dt; this.arcs.visible = this.arcT > 0 && this.halo.visible; if (this.arcs.visible) { this.arcs.position.set(this.halo.position.x, 0.75, this.halo.position.z); this.arcs.scale.setScalar(1.2); this.arcs.rotation.y = this.arcYaw || 0; this.arcs.material.opacity = this.arcT * 4; }
+    for (let i = 0; i < 4; i++) R.pom.push({ x: p.x + (i % 2 ? 1 : -1) * 0.9, z: p.z + (i > 1 ? 0.8 : -0.8) + (p.id === 'bella' ? 3.4 : 0), yaw: p.id === 'bella' ? 0 : PI * (this.mode === 'plan' ? 0 : 1), scale: SIZE.pom * big }, poseOf(lick ? 'lick' : 'idle', t + i));
   }
   // Rough GPU texture memory in MB, counted the way the build plan asks.
   memory() {
-    let m = 0; for (const t of this.world.textures) m += t.image.width * t.image.height * 4 * 1.33;
+    let m = MAP_W * MAP_H * 2; for (const t of this.world.textures) m += t.image.width * t.image.height * 4 * 1.33;
     m += 1024 * 1024 * 4; const d = this.renderer.getDrawingBufferSize(new T.Vector2()); m += d.x * d.y * 4 * 2 * 4;   // shadow map, 4x MSAA color + depth
     return m / 1048576;
   }

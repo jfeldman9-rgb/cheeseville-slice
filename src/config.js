@@ -2,10 +2,13 @@
 // Axes: +x east, +z south (toward the camera). 1 unit = 1 m.
 
 export const COURT_R = 6.3;
-export const ARC_R = 5.95;          // radius of the court's curved wall
-export const ARC_HALF = 0.62;       // half-angle of that wall, in radians
-export const RUMBLE_TIME = 1;
-export const TURN_TIME = 1.4;
+export const ARC_R = 5.95;          // radius of the court's curved gate
+export const ARC_HALF = 0.62;       // half-angle of that gate, in radians
+// The town keeps time at 120 beats a minute, and the simulation steps 60 times a second, so beats land on whole steps.
+export const BEAT_STEPS = 30, EIGHTH_STEPS = 15;
+export const RUMBLE_TIME = 1;       // two beats: Indy's two knocks
+export const TURN_TIME = 1.5;       // three beats: three clunks of 30 degrees
+export const SNAP_TIME = 1;         // two more beats, then the traps go off
 
 // Walkable ground is the union of these rectangles and the round court.
 export const AREAS = [
@@ -31,6 +34,22 @@ export const EDGES = [
   ['court', 'courtS', 'main'], ['courtS', 'streetS'], ['streetS', 'sq'],
   ['court', 'courtE', 'cellar'], ['courtE', 'cellar'],
 ];
+
+// Houses: x0, x1, z0, z1, height. They stop lantern light as well as cats.
+export const HOUSES = [
+  [-10.2, -6.7, -4.2, 1.2, 2.8], [-10.2, -6.7, 1.6, 6.8, 3.1], [7.3, 12, -8, -3.2, 2.9], [12.4, 17.6, -8, -3.2, 3.2],
+  [7, 12, 7, 11.2, 2.6], [12.4, 17.6, 6.6, 11.2, 2.9], [8.7, 13, -16.6, -8.8, 3.2], [13.3, 18, -16.6, -8.8, 3.6],
+];
+// Lanterns: x, z, and which way a wall lantern hangs out (none for a post). Cats snuff them; Bella lights them again.
+export const LAMPS = [
+  [-3, -16.6], [3, -16.6], [-3.8, -10], [3.7, -10.6], [-10, -9.2],
+  [-10.5, -1.4, -1], [-15.3, 4.4], [-10, 11.7], [-3.6, 11.9], [3.5, 11.9], [11.6, 12.2], [-3.65, 7], [3.65, 7],
+  [6.9, 2.95], [6.9, -2.95], [14.4, -2.95], [-6.55, 1.4, 1], [-9.5, 16.4], [9.5, 16.4],
+];
+export const LAMP_Y = 2.62;          // height of the flame
+export const SNUFF_R = 3.1;          // a cat this close puts a lantern out, unless Bella is near it
+export const RELIGHT_R = 3;          // Bella lights one from this far as she runs past
+export const LAMP_HOLD = 4;          // seconds a fresh flame cannot be snuffed
 
 export const HOME = [0, 17.5];      // where the Great Wheel sits
 export const STORES = [[-6.5, 17.2], [6.5, 17.2]];
@@ -88,7 +107,7 @@ export const RETURN_AFTER = 9;       // seconds a cat without its helmet stays a
 export const DAZE_TIME = 5;          // seconds a dizzy cat sits before it gets up
 export const WHEEL_EVERY = 2;        // every second cat to reach the square goes straight for the Great Wheel
 export const STREET_CAP = 28;        // cats on the streets at once; the rest queue outside the gate
-export const HAUL_EACH = 0.14;       // metres a second each cat adds to a stolen Great Wheel, so every cat left on the streets counts
+export const HAUL_EACH = 0.17;       // metres a second each cat adds to a stolen Great Wheel, so every cat left on the streets counts
 export const HAUL_MOST = 1.7;
 export const LAST_LIGHT = 20;        // the sky starts to glow this many seconds before dawn
 export const SUNRISE = 2.6;          // how long the cats take to bolt once the sun is up

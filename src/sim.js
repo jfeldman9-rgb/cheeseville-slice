@@ -3,6 +3,7 @@
 import {
   AREAS, NODES, EDGES, COURT_R, ARC_HALF, RUMBLE_TIME, TURN_TIME, HOME, STORES, HAUL_PATH,
   SPOT, postAt, CATS, NET_HOLD, NET_REARM, RETURN_AFTER, DAZE_TIME, WHEEL_EVERY, STREET_CAP, LAST_LIGHT, SUNRISE, HAUL_EACH, HAUL_MOST,
+  BEAT_STEPS, EIGHTH_STEPS, SNAP_TIME, LAMPS, SNUFF_R, RELIGHT_R, LAMP_HOLD,
 } from './config.js';
 
 export const STEP = 1 / 60;
@@ -10,6 +11,11 @@ const { hypot, atan2, sin, cos, min, max, abs, PI } = Math;
 const clamp = (v, a, b) => min(b, max(a, v));
 const angDiff = (a, b) => atan2(sin(a - b), cos(a - b));
 const dist = (a, b) => hypot(a.x - b.x, a.z - b.z);
+const steps = t => Math.round(t / STEP);
+// Bella's Crown Combo, in steps. The blow lands WINDUP steps after she starts, so a held button can land it on the beat.
+const WINDUP = 5, SWING = [EIGHTH_STEPS, EIGHTH_STEPS, 25];
+// Hit-stop, in seconds: a light hit, the third hit, and anything that lands on Big Chonk. Only she and the cats she hit freeze.
+export const STOP = { light: 0.035, third: 0.09, chonk: 0.14 };
 const GUARD_R = 5.5;            // Bella this close to the Great Wheel keeps the cats from starting to haul it
 const ACTIVE = new Set(['walk', 'chew', 'sniff', 'vault', 'grab', 'flee', 'haul', 'hole']);
 
@@ -27,6 +33,7 @@ export class Sim {
   constructor({ items, court = 'main', post = 'bella', wheels = 10, waves, memory = null, seed = 7, dawn = Infinity }) {
     this.rand = rng(seed);
     this.time = 0;
+    this.tick = 0; this.tick0 = 0;   // steps so far, and the step the music counts its beats from
     this.events = [];
     this.waves = waves.map(w => ({ ...w, left: w.n, next: w.t }));
     this.totalCats = waves.reduce((n, w) => n + w.n, 0);
@@ -43,7 +50,7 @@ export class Sim {
     this.arrivals = 0;               // how many times a cat has reached the square
     this.fooled = 0;                 // cats that walked into an empty cellar and out again
     // netted: caught for good. chased: helmets knocked off. haul: how far out the Great Wheel ever got, 0 to 1.
-    this.stats = { netted: 0, chased: 0, stolen: 0, recovered: 0, curls: 0, haul: 0 };
+    this.stats = { netted: 0, chased: 0, stolen: 0, recovered: 0, curls: 0, haul: 0, relit: 0 };
     this.wave = 1; this.waveCount = waves.reduce((n, w) => max(n, w.wave || 1), 1);
     this.used = { net: 0, wall: 0, swiss: 0, gouda: 0 };
     this.outcome = null;
@@ -53,9 +60,10 @@ export class Sim {
 
     this.items = Object.entries(items).map(([spot, it]) => ({
       ...it, spot, x: SPOT[spot].x, z: SPOT[spot].z, w: SPOT[spot].w, side: !!SPOT[spot].side,
-      spent: false, cool: 0, maxHp: it.hp, aim: 0, crewed: false,
+      spent: false, cool: 0, maxHp: it.hp, aim: 0, crewed: false, fuse: 0,
     }));
-    this.court = { pos: court, phase: 'idle', t: 0, angle: court === 'main' ? 0 : PI / 2, charges: 1, rewound: false, rewind: 0, snap: 0, shout: false, moved: false };
+    this.lamps = LAMPS.map(([x, z]) => ({ x, z, lit: true, hold: 0, near: 0 }));
+    this.court = { pos: court, phase: 'idle', t: 0, angle: court === 'main' ? 0 : PI / 2, charges: 1, rewound: false, rewind: 0, n: 0, snap: 0, volley: null, shout: false, moved: false };
     this.great = { x: HOME[0], z: HOME[1], s: 0, pull: 0 };
     this.haulLen = [0];
     for (let i = 1; i < HAUL_PATH.length; i++)
@@ -63,7 +71,7 @@ export class Sim {
 
     this.bella = {
       x: 0, z: 9.5, face: PI, r: 0.45, pluck: 6, maxPluck: 6, hurt: 0, curl: 0, safe: 0,
-      combo: 0, comboT: 0, strike: 0, struck: true, queued: false, lunge: null,
+      combo: 0, comboT: 0, strike: 0, struck: true, queued: false, lunge: null, stop: 0,
       barkCool: 0, roll: 0, rollCool: 0, rollX: 0, rollZ: 0, rollHit: new Set(), moving: false,
     };
     this.indy = { x: -1.4, z: 8.2, face: PI, cool: 0, slash: 0, moving: false };
@@ -78,6 +86,14 @@ export class Sim {
     this.blocks = [];                // rolling chunks from a broken Vintage wall
     this.calls = {};
   }
+
+  // ---------- the beat ----------
+  // Everything musical counts from tick0. The Great Move starts the count again, so its first knock is always a downbeat.
+  onEighth() { return (this.tick - this.tick0) % EIGHTH_STEPS === 0; }
+  onBeat() { return (this.tick - this.tick0) % BEAT_STEPS === 0; }
+  eighth() { return Math.floor((this.tick - this.tick0) / EIGHTH_STEPS); }
+  // The eighth note nearest to `wait` seconds from now, as a step number. Never in the past.
+  nearEighth(wait) { const n = this.tick - this.tick0, at = Math.round((n + wait / STEP) / EIGHTH_STEPS) * EIGHTH_STEPS; return this.tick0 + (at > n ? at : at + EIGHTH_STEPS); }
 
   emit(type, data = {}) { this.events.push({ type, ...data }); }
   drain() { const e = this.events; this.events = []; return e; }
@@ -181,7 +197,7 @@ export class Sim {
     if (this.outcome) return;
     const dt = STEP;
     for (const e of [this.bella, this.indy, ...this.poms, ...this.cats, this.great, ...this.shots, ...this.blocks]) { e.px = e.x; e.pz = e.z; }
-    this.time += dt;
+    this.time += dt; this.tick++;
     this.spawnWaves();
     this.stepCourt(dt);
     this.stepBella(dt, input);
@@ -193,6 +209,7 @@ export class Sim {
     this.stepItems(dt);
     this.stepShots(dt);
     this.stepDropped(dt);
+    this.stepLamps(dt);
     this.stepCalls();
     this.cats = this.cats.filter(c => c.state !== 'gone');
     this.checkEnd(dt);
@@ -218,7 +235,7 @@ export class Sim {
       id: this.nextId++, type, route, x: (this.rand() - 0.5) * 3, z: -27 - this.rand() * 1.5, face: 0,
       hp: def.hp, r: def.r, state: 'walk', t: 0, stun: 0, tug: 0, air: 0, airT: 1, vx: 0, vz: 0, kx: 0, kz: 0,
       carry: false, knows: false, seen: 0, attack: 0, cool: 1 + this.rand(), zig: this.rand() * 6, lane: (this.rand() - 0.5) * 2.4,
-      sit: 0, wary: false, launched: 0, bonk: 0, bare: !!back, daze: 0, home: false,
+      sit: 0, wary: false, launched: 0, bonk: 0, bare: !!back, daze: 0, home: false, stop: 0, bag: null, out: null,
     };
     // Every third cat has been warned about the trap you used most last night.
     c.wary = back ? back.wary : !!(this.memory && this.memory.trap && this.spawned % 3 === 2);
@@ -226,7 +243,7 @@ export class Sim {
     if (!back) this.spawned++;
     this.cats.push(c);
     this.route(c);
-    this.emit('spawn', { cat: type, x: c.x, z: c.z, bare: c.bare });
+    this.emit('spawn', { id: c.id, cat: type, x: c.x, z: c.z, bare: c.bare });
     return c;
   }
 
@@ -234,22 +251,30 @@ export class Sim {
   nowBella() {
     const k = this.court;
     if (this.outcome || k.phase !== 'idle' || k.charges < 1 || this.bella.curl > 0) return false;
-    k.charges--; k.phase = 'rumble'; k.t = 0; k.shout = true; this.nextCall = this.time + 3.4;
-    this.emit('now');
+    k.charges--; k.phase = 'rumble'; k.n = 0; k.shout = true; this.nextCall = this.time + 3.4;
+    this.tick0 = this.tick;          // Indy's first knock is beat one, so nothing waits for the music
+    this.emit('now', { x: 0, z: 0 }); this.emit('knock', { n: 0, x: this.indy.x, z: this.indy.z });
+    // A net that was just about to close does so on that knock. After this, only the court makes a sound.
+    for (const it of this.items) if (it.fuse) this.fireNet(it, 2.3);
     return true;
   }
+  // Two knocks, three clunks of 30 degrees, two beats of falling, then the traps: one on every eighth note.
   stepCourt(dt) {
     const k = this.court;
-    if (k.snap > 0 && (k.snap -= dt) <= 0) this.springAll();
+    if (k.volley && this.onEighth()) this.volley();
+    if (k.snap > 0 && --k.snap === 0) this.springAll();
     if (k.phase === 'idle') return;
-    k.t += dt;
+    k.n++;
     if (k.phase === 'rumble') {
-      if (k.t >= RUMBLE_TIME) { k.phase = 'turn'; k.t = 0; this.emit('turn'); }
+      if (k.n === BEAT_STEPS) this.emit('knock', { n: 1, x: this.indy.x, z: this.indy.z });
+      if (k.n >= steps(RUMBLE_TIME)) { k.phase = 'turn'; k.n = 0; this.emit('turn', { x: 0, z: 0, shout: k.shout }); }
       return;
     }
     const from = k.pos === 'main' ? 0 : PI / 2, to = PI / 2 - from;
-    const f = min(1, k.t / TURN_TIME), e = f * f * (3 - 2 * f), before = k.angle;
-    k.angle = from + (to - from) * e;
+    // Each clunk swings hard, overshoots a hair and locks before the next beat.
+    const all = steps(TURN_TIME), part = min(2, Math.floor(k.n / BEAT_STEPS)), g = min(1, (k.n - part * BEAT_STEPS) / (BEAT_STEPS * 0.8)), before = k.angle, f = min(1, k.n / all);
+    k.angle = f < 1 ? from + (to - from) * (part + g * g * (3 - 2 * g) + sin(g * PI) * g * 0.05) / 3 : to;
+    if (k.n % BEAT_STEPS === 0) this.emit('clunk', { n: k.n / BEAT_STEPS, x: 0, z: 0, shout: k.shout });
     const da = k.angle - before, c = cos(da), s = sin(da);
     const ride = o => {
       const d = hypot(o.x, o.z);
@@ -277,25 +302,34 @@ export class Sim {
         const tx = it.x + (this.rand() - 0.5) * (down ? 3.4 : 4), tz = it.z + (this.rand() - 0.5) * 3.2;
         this.dropWheel(o);
         this.launch(o, tx, tz, 0.85);
-        o.stun = 3.2;
+        o.stun = 3.4;
       } else { this.settle(o, min(o.r, 0.5)); this.route(o); }
     }
     this.settle(this.bella, 0.45, true); this.settle(this.indy, 0.4, true);
-    if (k.shout) k.snap = 0.95;
+    if (k.shout) k.snap = steps(SNAP_TIME);
     k.shout = false;
   }
   // Traps ready to take the cats the court tips down a street, and the far end of where they will land.
   catchers(down) { return this.items.filter(i => !i.spent && i.type !== 'gouda' && !(i.type === 'net' && i.cool > 0) && (down ? i.side : i.spot === 'street')); }
   landing(down) { return this.catchers(down).reduce((a, i) => a && a.x >= i.x ? a : { x: i.x, z: i.z }, null) || (down ? { x: 11.5, z: 0 } : { x: 0, z: 9 }); }
   primed(it) { return !it.spent && it.cool <= 0; }
-  // Every primed trap with a cat near it fires at once.
+  // Every primed trap with a cat near it goes off, one on each eighth note, nearest the court first.
   springAll() {
-    let n = 0;
-    for (const it of this.items) if (it.type === 'net' && this.primed(it)) n += this.fireNet(it, 3.3);
-    for (const it of this.items) if (it.type === 'swiss') for (const c of this.cats)
-      if (this.canTrap(c) && dist(c, it) < 2.6) this.fall(c, it);
+    this.tick0 = this.tick;          // the music comes back in on the first trap, as beat one
+    const near = it => this.cats.some(c => this.canTrap(c) && dist(c, it) < (it.type === 'net' ? 3.3 + c.r : 2.6));
+    this.court.volley = { n: 0, list: this.items.filter(it => (it.type === 'net' && this.primed(it) || it.type === 'swiss') && near(it)).sort((a, b) => hypot(a.x, a.z) - hypot(b.x, b.z)) };
     for (const it of this.items) if (it.type === 'gouda') it.cool = 0;
-    this.emit('snap', { n });
+    this.emit('snap', { x: 0, z: 0, n: this.court.volley.list.length });
+    this.volley();
+  }
+  volley() {
+    const v = this.court.volley, it = v.list.shift();
+    if (it) {
+      if (it.type === 'net') this.fireNet(it, 3.3, v.n);
+      else for (const c of this.cats) if (this.canTrap(c) && dist(c, it) < 2.6) this.fall(c, it);
+      v.n++;
+    }
+    if (!v.list.length) this.court.volley = null;
   }
 
   // ---------- Bella ----------
@@ -320,14 +354,15 @@ export class Sim {
     b.safe += dt;
     if (b.safe > 5 && b.pluck < b.maxPluck) { b.pluck = min(b.maxPluck, b.pluck + dt * 0.35); }
     let mx = input.x || 0, mz = input.z || 0;
-    if (mx || mz || input.attack || input.bark || input.roll) this.bellaAct = this.time;
+    if (mx || mz || input.attack || input.hold || input.bark || input.roll) this.bellaAct = this.time;
+    b.stop = max(0, b.stop - dt);
     const m = hypot(mx, mz);
     if (m > 1) { mx /= m; mz /= m; }
 
     if (input.roll && b.rollCool <= 0 && b.roll <= 0) {
       const a = m > 0.2 ? atan2(mx, mz) : b.face;
-      b.roll = 0.75; b.rollCool = 3; b.rollX = sin(a) * 12.5; b.rollZ = cos(a) * 12.5; b.face = a; b.rollHit.clear(); b.strike = 0;
-      this.emit('roll', { x: b.x, z: b.z });
+      b.roll = 0.75; b.rollCool = 3; b.rollX = sin(a) * 12.5; b.rollZ = cos(a) * 12.5; b.face = a; b.rollHit.clear(); b.strike = b.stop = 0;
+      this.emit('roll', { x: b.x, z: b.z, dx: sin(a), dz: cos(a) });
     }
     if (input.bark && b.barkCool <= 0 && b.roll <= 0) this.bark();
     if (input.attack) b.queued = true;
@@ -339,34 +374,36 @@ export class Sim {
         if (hit !== 'z') b.rollX *= -1;
         if (hit !== 'x') b.rollZ *= -1;
         b.face = atan2(b.rollX, b.rollZ);
-        this.emit('bounce', { x: b.x, z: b.z });
+        this.emit('bounce', { x: b.x, z: b.z, dx: b.rollX / 12.5, dz: b.rollZ / 12.5, by: 'roll' });
       }
       for (const c of this.cats) if (this.hittable(c) && !b.rollHit.has(c.id) && dist(c, b) < 1.05 + c.r) {
         b.rollHit.add(c.id);
         const side = (c.x - b.x) * b.rollZ - (c.z - b.z) * b.rollX > 0 ? 1 : -1, v = hypot(b.rollX, b.rollZ);
-        this.hit(c, c.type === 'chonk' ? 3 : 1.5, (b.rollX + side * b.rollZ) / v, (b.rollZ - side * b.rollX) / v, 7);
+        this.hit(c, c.type === 'chonk' ? 3 : 1.5, (b.rollX + side * b.rollZ) / v, (b.rollZ - side * b.rollX) / v, 7, 'roll');
         c.stun = max(c.stun, 0.8); this.toss(c);
+        c.stop = c.type === 'chonk' ? STOP.chonk : STOP.light;      // they stop; a rolling wheel does not
       }
       return;
     }
     if (b.strike > 0) {
-      b.strike -= dt;
-      if (b.lunge) this.moveBy(b, b.lunge[0] * dt, b.lunge[1] * dt, 0.45, true);
-      if (!b.struck && b.strike < 0.2) { b.struck = true; b.lunge = null; this.crown(); }
+      b.strike--;                    // the freeze comes out of her follow-through, so hit-stop never puts her off the beat
+      if (b.lunge && !b.stop) this.moveBy(b, b.lunge[0] * dt, b.lunge[1] * dt, 0.45, true);
+      if (!b.struck && b.swingLen - b.strike >= WINDUP) { b.struck = true; b.lunge = null; this.crown(); }
       if (b.strike > 0) return;
     }
-    if (b.queued) {
+    // A tap swings at once. Held down, the combo keeps going by itself and every blow lands on an eighth note: one, two, three, rest.
+    if (b.queued || input.hold && (this.tick + WINDUP - this.tick0) % EIGHTH_STEPS === 0) {
       b.queued = false;
       b.combo = b.comboT > 0 ? b.combo % 3 + 1 : 1;
-      b.comboT = 0.75; b.strike = b.combo === 3 ? 0.4 : 0.28; b.struck = false;
+      b.comboT = 0.75; b.strike = b.swingLen = SWING[b.combo - 1]; b.struck = false;
       const want = m > 0.2 ? atan2(mx, mz) : null;
       const t = this.nearest(b, 3.4, want === null ? null : c => abs(angDiff(atan2(c.x - b.x, c.z - b.z), want)) < 1.3) || this.nearest(b, 2);
       if (t) {
         b.face = atan2(t.x - b.x, t.z - b.z);
-        const gap = max(0, dist(t, b) - t.r - 0.8), v = gap / 0.12;
+        const gap = max(0, dist(t, b) - t.r - 0.8), v = gap / (WINDUP * dt);
         b.lunge = [sin(b.face) * v, cos(b.face) * v];
-      } else { if (want !== null) b.face = want; b.lunge = [sin(b.face) * 4, cos(b.face) * 4]; }
-      this.emit('swing', { combo: b.combo });
+      } else { if (want !== null) b.face = want; b.lunge = [sin(b.face) * 6, cos(b.face) * 6]; }
+      this.emit('swing', { combo: b.combo, x: b.x, z: b.z, dx: sin(b.face), dz: cos(b.face) });
       return;
     }
     if (m > 0.12) {
@@ -394,21 +431,23 @@ export class Sim {
   }
   crown() {
     const b = this.bella, third = b.combo === 3, reach = third ? 2.3 : 1.9;
-    let n = 0;
+    let n = 0, big = false;
     for (const c of this.cats) {
       if (!this.hittable(c) || dist(c, b) - c.r > reach) continue;
       const a = atan2(c.x - b.x, c.z - b.z);
       if (abs(angDiff(a, b.face)) > 1.35 && dist(c, b) > 0.7) continue;
-      n++;
-      this.hit(c, third ? 2 : 1, sin(a), cos(a), third ? 0 : 2.5);
+      n++; if (c.type === 'chonk') big = true;
+      this.hit(c, third ? 2 : 1, sin(a), cos(a), third ? 0 : 2.5, 'bella');
       if (this.active(c) && c.type !== 'chonk' && !this.toss(c, b.face) && third) {
         // Launches lean toward a primed trap when there is one ahead.
         const it = this.trapNear(c, 8, b.face) || { x: c.x + sin(b.face) * 4, z: c.z + cos(b.face) * 4 };
         this.launch(c, it.x, it.z, 0.55);
         c.stun = max(c.stun, 1.6);
       }
+      c.stop = c.type === 'chonk' ? STOP.chonk : third ? STOP.third : STOP.light;
     }
-    this.emit('strike', { x: b.x + sin(b.face), z: b.z + cos(b.face), n, third });
+    if (n) b.stop = big ? STOP.chonk : third ? STOP.third : STOP.light;
+    this.emit('strike', { x: b.x + sin(b.face), z: b.z + cos(b.face), dx: sin(b.face), dz: cos(b.face), n, third, combo: b.combo, big });
   }
   bark() {
     const b = this.bella;
@@ -426,22 +465,22 @@ export class Sim {
       if (c.type === 'chonk') { c.kx += sin(a) * 2; c.kz += cos(a) * 2; } else { c.kx += sin(a) * 9; c.kz += cos(a) * 9; c.stun = max(c.stun, 0.6); }
       c.attack = 0;
     }
-    this.emit('bark', { x: b.x, z: b.z, face: b.face, target: t && t.id });
+    this.emit('bark', { x: b.x, z: b.z, dx: sin(b.face), dz: cos(b.face), face: b.face, target: t && t.id });
   }
   burst(at, r, dmg) {
     for (const c of this.cats) if (this.hittable(c) && dist(c, at) < r) {
       const d = dist(c, at) || 1;
-      if (dmg) this.hit(c, dmg, 0, 0, 0);
+      if (dmg) this.hit(c, dmg, 0, 0, 0, 'bella');
       c.kx += (c.x - at.x) / d * 8; c.kz += (c.z - at.z) / d * 8; c.stun = max(c.stun, 1);
     }
   }
   hurtBella(from) {
     const b = this.bella;
     if (b.hurt > 0 || b.roll > 0 || b.curl > 0) return;
-    b.pluck -= 1; b.hurt = 1.1; b.safe = 0; b.strike = 0;
+    b.pluck -= 1; b.hurt = 1.1; b.safe = 0; b.strike = b.stop = 0;
     const d = dist(b, from) || 1;
     this.moveBy(b, (b.x - from.x) / d * 0.7, (b.z - from.z) / d * 0.7, 0.45, true);
-    this.emit('ouch', { x: b.x, z: b.z });
+    this.emit('ouch', { x: b.x, z: b.z, dx: (b.x - from.x) / d, dz: (b.z - from.z) / d });
     if (b.pluck < 0.5) { b.pluck = 0; b.curl = 2.2; this.stats.curls++; this.emit('curl', { x: b.x, z: b.z }); }
   }
 
@@ -474,8 +513,8 @@ export class Sim {
           i.cool = 1.15; i.slash = 0.3;
           const d = dist(t, i) || 1;
           // A dizzy cat gets flicked into the nearest net with the flat of Extra Sharp.
-          if (!this.toss(t)) this.hit(t, t.stun > 0 ? 1.5 : 0.75, (t.x - i.x) / d, (t.z - i.z) / d, 2);
-          this.emit('slash', { x: t.x, z: t.z });
+          if (!this.toss(t)) this.hit(t, t.stun > 0 ? 1.5 : 0.75, (t.x - i.x) / d, (t.z - i.z) / d, 2, 'indy');
+          this.emit('slash', { x: t.x, z: t.z, dx: (t.x - i.x) / d, dz: (t.z - i.z) / d });
         }
       }
     } else if (dist(i, b) > 2) this.toward(i, b.x - 1.1, b.z - 1.1, 6.6, dt);      // a step ahead, clear of the camera
@@ -484,7 +523,7 @@ export class Sim {
   toggleSquad() {
     const s = this.squad;
     if (s.mode === 'follow') { s.mode = 'hold'; s.x = this.bella.x; s.z = this.bella.z; } else s.mode = 'follow';
-    this.emit('squad', { mode: s.mode });
+    this.emit('squad', { mode: s.mode, x: this.bella.x, z: this.bella.z });
   }
   stepSquad(dt) {
     const s = this.squad, b = this.bella, k = this.court;
@@ -499,7 +538,7 @@ export class Sim {
       if (canRewind) {
         s.job = 'rewinding';
         if (settled) k.rewind += dt * up / 4;
-        if (k.rewind >= 6) { k.rewound = true; k.charges = 1; k.phase = 'rumble'; k.t = 0; k.shout = false; this.emit('rewind'); }
+        if (k.rewind >= 6 && this.onBeat()) { k.rewound = true; k.charges = 1; k.phase = 'rumble'; k.n = 0; k.shout = false; this.emit('rewind', { x: 0, z: 0 }); }
       } else if (gun) { s.job = 'crewing'; gun.crewed = settled; s.at = gun; } else if (wall) {
         s.job = 'repairing';
         if (settled) wall.hp = min(wall.maxHp, wall.hp + dt * 1.6 * up);
@@ -532,19 +571,19 @@ export class Sim {
           const d = dist(net, t) || 1, vx = (net.x - t.x) / d * dt * 1.3, vz = (net.z - t.z) / d * dt * 1.3;
           this.moveBy(t, vx, vz, min(t.r, 0.5)); this.moveBy(p, vx, vz, 0.35, true); p.drag = true; p.moving = true;
           this.trapUnder(t);
-        } else if (p.cool <= 0) { p.cool = 1.5; this.hit(t, 0.4, 0, 0, 0); }
+        } else if (p.cool <= 0) { p.cool = 1.5; this.hit(t, 0.4, 0, 0, 0, 'pom'); }
       } else this.toward(p, ax, az, dist(p, { x: ax, z: az }) > 6 ? 8 : 5.4, dt, 0.3);
     }
   }
 
   // ---------- cats ----------
-  hit(c, dmg, dx, dz, push) {
+  hit(c, dmg, dx, dz, push, by = 'trap') {
     if (c.sit > 0) dmg *= 2;
-    c.hp -= dmg; c.bonk = 0.25;
+    c.hp -= dmg; c.bonk = 0.25; c.bonkX = dx; c.bonkZ = dz;
     if (c.type !== 'chonk') { c.kx += dx * push; c.kz += dz * push; if (dmg >= 1) { c.stun = max(c.stun, 0.35); c.attack = 0; } }
     if (dmg >= 1) this.dropWheel(c);
     if ((c.state === 'haul' || c.state === 'vault') && dmg >= 1 && c.type !== 'chonk') { c.state = 'walk'; c.t = 0; this.route(c); }
-    this.emit('hit', { x: c.x, z: c.z, dmg, cat: c.type });
+    this.emit('hit', { id: c.id, x: c.x, z: c.z, dx, dz, dmg, by, cat: c.type });
     // With Bella idle, Indy's and the Poms' chip hits alone cannot chase off a cat hauling the Great Wheel.
     if (c.hp <= 0 && c.state === 'haul' && this.time - (this.bellaAct || 0) >= 4) { c.hp = 1; return; }
     if (c.hp <= 0) this.beat(c);
@@ -554,39 +593,41 @@ export class Sim {
   beat(c) {
     if (!c.bare) {
       c.bare = true; this.stats.chased++;
-      this.emit('helmet', { x: c.x, z: c.z, vx: c.kx, vz: c.kz, cat: c.type });
+      this.emit('helmet', { id: c.id, x: c.x, z: c.z, vx: c.kx, vz: c.kz, cat: c.type });
       this.scram(c); return;
     }
     this.dropWheel(c);
     c.hp = CATS[c.type].hp; c.daze = DAZE_TIME; c.stun = max(c.stun, DAZE_TIME); c.attack = c.sit = 0;
     if (c.state !== 'walk') { c.state = 'walk'; c.t = 0; }
-    this.emit('dazed', { x: c.x, z: c.z, cat: c.type });
+    this.emit('dazed', { id: c.id, x: c.x, z: c.z, cat: c.type });
   }
   scram(c) {
     this.dropWheel(c);
     c.state = 'scram'; c.t = 0; c.air = c.stun = c.daze = 0;
     this.route(c);
-    this.emit('scram', { x: c.x, z: c.z, cat: c.type });
+    this.emit('scram', { id: c.id, x: c.x, z: c.z, cat: c.type });
   }
   dropWheel(c) {
     if (!c.carry) return;
     c.carry = false;
     this.dropped.push({ x: c.x, z: c.z, t: 0 });
     if (c.state === 'flee') { c.state = 'walk'; this.route(c); }
-    this.emit('drop', { x: c.x, z: c.z });
+    this.emit('drop', { id: c.id, x: c.x, z: c.z });
   }
-  launch(c, x, z, time) {
-    c.air = time; c.airT = time; c.vx = (x - c.x) / time; c.vz = (z - c.z) / time; c.kx = c.kz = 0; c.launched = time + 1; c.attack = 0;
+  launch(c, x, z, time, soft = false) {
+    c.soft = soft; c.air = time; c.airT = time; c.vx = (x - c.x) / time; c.vz = (z - c.z) / time; c.kx = c.kz = 0; c.launched = time + 1; c.attack = 0;
     if (c.state !== 'walk') { c.state = 'walk'; c.t = 0; }
-    this.emit('launch', { x: c.x, z: c.z });
+    this.emit('launch', { id: c.id, x: c.x, z: c.z, dx: c.vx / (hypot(c.vx, c.vz) || 1), dz: c.vz / (hypot(c.vx, c.vz) || 1), soft, cat: c.type });
   }
   stepCat(c, dt) {
+    if (c.stop > 0) { c.stop = max(0, c.stop - dt); return; }      // hit-stop: everything about this cat waits
     c.t += dt; c.bonk = max(0, c.bonk - dt); c.launched = max(0, c.launched - dt); c.sit = max(0, c.sit - dt);
-    if (c.state === 'netted') { if (c.t > 2.6) { c.state = 'gone'; this.emit('puff', { x: c.x, z: c.z }); } return; }
+    if (c.state === 'netted') { if (c.t > 2.6) { c.state = 'gone'; this.emit('puff', { id: c.id, x: c.x, z: c.z }); } return; }
     if (c.state === 'hole') {
-      if (c.t > 1.4) {
-        c.state = 'walk'; c.t = 0; c.stun = c.trapAge ? 4 : 3;
-        c.z -= 0; this.settle(c, min(c.r, 0.5)); this.route(c); this.emit('pop', { x: c.x, z: c.z });
+      if (c.t >= -1e-6 && c.t - dt < -1e-6) this.emit('fall', { id: c.id, x: c.x, z: c.z, cat: c.type });
+      if (c.t > 1.4 && this.onEighth()) {
+        c.state = 'walk'; c.t = 0; c.stun = c.trapAge ? 4 : 3; if (c.out) { [c.x, c.z] = c.out; c.px = c.x; c.pz = c.z; c.out = null; }
+        this.settle(c, min(c.r, 0.5)); this.route(c); this.emit('pop', { id: c.id, x: c.x, z: c.z, cat: c.type });
       }
       return;
     }
@@ -599,7 +640,7 @@ export class Sim {
     }
     if (c.air > 0) {
       c.air -= dt; c.x += c.vx * dt; c.z += c.vz * dt;
-      if (c.air <= 0) { c.air = 0; this.settle(c, min(c.r, 0.5)); this.route(c); this.emit('land', { x: c.x, z: c.z }); this.trapUnder(c); }
+      if (c.air <= 0) { c.air = 0; this.settle(c, min(c.r, 0.5)); this.route(c); this.emit('land', { id: c.id, x: c.x, z: c.z, dx: c.vx / (hypot(c.vx, c.vz) || 1), dz: c.vz / (hypot(c.vx, c.vz) || 1), soft: c.soft, cat: c.type }); this.trapUnder(c); }
       return;
     }
     if (abs(c.kx) + abs(c.kz) > 0.05) {
@@ -612,7 +653,7 @@ export class Sim {
     c.tug = max(0, c.tug - dt);
     if (c.stun > 0) {
       c.stun -= dt; c.attack = 0;
-      if (c.daze > 0 && (c.daze = max(0, c.daze - dt)) === 0) this.emit('getup', { x: c.x, z: c.z, cat: c.type });
+      if (c.daze > 0 && (c.daze = max(0, c.daze - dt)) === 0) this.emit('getup', { id: c.id, x: c.x, z: c.z, cat: c.type });
       if (c.stun <= 0) { c.daze = 0; this.route(c); }
       return;
     }
@@ -632,20 +673,20 @@ export class Sim {
       if (done || c.z > 13.2) this.chooseCheese(c);
     } else if (c.state === 'sniff') {
       if (c.t > 5) {
-        c.knows = true; c.state = 'walk'; this.route(c); this.emit('deadend', { x: c.x, z: c.z });
+        c.knows = true; c.state = 'walk'; this.route(c); this.emit('deadend', { id: c.id, x: c.x, z: c.z, cat: c.type });
         // An empty cellar only fools the first few. After that, word gets round and they climb over the court wall instead.
-        if (!this.items.some(i => i.side && !i.spent) && ++this.fooled === 3) this.emit('call', this.vaulting() ? { text: 'They know the cellar is empty! They are climbing the wall!', x: 0, z: 5 } : { text: 'They know the cellar is empty, Bella!', x: c.x, z: c.z });
+        if (!this.items.some(i => i.side && !i.spent) && ++this.fooled === 3) this.emit('call', this.vaulting() ? { text: 'They know the cellar is empty! They are climbing the gate!', x: 0, z: 5 } : { text: 'They know the cellar is empty, Bella!', x: c.x, z: c.z });
       }
     } else if (c.state === 'vault') {  // a wiggle, then up and over
       c.face = 0;
-      if (this.court.pos === 'main') { c.state = 'walk'; this.route(c); } else if (c.t > 1.5) { this.launch(c, c.x * 0.6, 8.2, 0.8); c.stun = max(c.stun, 0.5); }
+      if (this.court.pos === 'main') { c.state = 'walk'; this.route(c); } else if (c.t > 1.5) { this.launch(c, c.x * 0.6, 8.2, 0.8, true); c.stun = max(c.stun, 0.5); }
     } else if (c.state === 'chew') this.chew(c, dt);
     else if (c.state === 'grab') this.grab(c, dt, def.speed * slow);
     else if (c.state === 'flee') {
       const w = this.wallAhead(c);
       if (w) { c.wall = w; this.chewWall(c, w, dt); return; }
       this.follow(c, def.speed * 0.8 * slow, dt);
-      if (c.z < -21) { this.stats.stolen++; c.carry = false; c.state = 'gone'; this.emit('stolen', { x: c.x, z: c.z }); }
+      if (c.z < -21) { this.stats.stolen++; c.carry = false; c.state = 'gone'; this.emit('stolen', { id: c.id, x: c.x, z: c.z, cat: c.type }); }
     } else if (c.state === 'haul') {
       const g = this.great, a = c.id * 2.4;
       const x = g.x + sin(a) * 1.7, z = g.z + cos(a) * 1.7, d = hypot(x - c.x, z - c.z);
@@ -687,7 +728,7 @@ export class Sim {
       // A swipe only counts if the player could see it coming, so both of them have to be in the picture.
       if (dist(c, b) - c.r < reach - 0.3 && this.isVisible(c.x, c.z) && this.isVisible(b.x, b.z)) this.hurtBella(c);
       if (chonk) for (const p of this.poms) if (dist(p, c) < reach + 0.6 && p.dizzy <= 0) { p.dizzy = 6; this.emit('dizzy', { x: p.x, z: p.z }); }
-      this.emit(chonk ? 'smash' : 'swipe', { x: c.x, z: c.z });
+      this.emit(chonk ? 'smash' : 'swipe', { id: c.id, x: c.x, z: c.z, dx: sin(c.face), dz: cos(c.face), cat: c.type });
       c.cool = chonk ? 3.4 : 2.2;
       return true;
     }
@@ -715,20 +756,22 @@ export class Sim {
     if (w.spent) return true;
     if (c.type === 'chonk') {
       if (!c.smash) { c.smash = 1.2; this.emit('warn', { x: w.x, z: w.z, r: 1.6, t: 1.2, id: c.id }); }
-      c.smash -= dt;
-      if (c.smash <= 0) { c.smash = 0; w.hp = 0; this.breakWall(w, c); c.sit = 4; this.emit('sit', { x: c.x, z: c.z }); return true; }
+      c.smash = max(0.001, c.smash - dt);
+      if (c.smash <= 0.001 && this.onEighth()) { c.smash = 0; w.hp = 0; this.breakWall(w, c); c.sit = 4; this.emit('sit', { id: c.id, x: c.x, z: c.z, cat: c.type }); return true; }
     } else {
       w.hp -= dt * 3; this.used.wall += dt * 0.1;
+      // Every bite knocks a note out of the cheddar, on alternate eighths, so a crowd at a wall plays a tune.
+      if (this.onEighth() && (this.eighth() + c.id) % 2 === 0) this.emit('chew', { id: c.id, x: c.x, z: c.z, spot: w.spot, left: max(0, w.hp / w.maxHp), cat: c.type });
       if (w.hp <= 0) { this.breakWall(w, c); return true; }
     }
     return false;
   }
   chew(c, dt) {
-    if (this.chewWall(c, c.wall, dt)) { c.state = 'walk'; c.t = 0; if (!c.path) this.route(c); } else if (c.t % 0.6 < dt) this.emit('chew', { x: c.x, z: c.z });
+    if (this.chewWall(c, c.wall, dt)) { c.state = 'walk'; c.t = 0; if (!c.path) this.route(c); }
   }
   breakWall(w, by) {
     w.spent = true;
-    this.emit('wallbreak', { x: w.x, z: w.z, spot: w.spot, age: w.age });
+    this.emit('wallbreak', { x: w.x, z: w.z, spot: w.spot, age: w.age, side: w.side });
     if (w.age < 2) return;
     // A Vintage wall goes down fighting: its blocks roll back at whoever broke it.
     for (let i = -1; i <= 1; i++) {
@@ -759,7 +802,7 @@ export class Sim {
     if (this.wheels <= 0) { c.state = 'haul'; return; }
     if (hypot(x - c.x, z - c.z) > 1.6) { this.go(c, x, z, speed, dt); return; }
     c.hold += dt;
-    if (c.hold > 1.3) { this.wheels--; c.carry = true; c.state = 'flee'; c.t = 0; this.route(c); this.emit('grab', { x: c.x, z: c.z }); }
+    if (c.hold > 1.3) { this.wheels--; c.carry = true; c.state = 'flee'; c.t = 0; this.route(c); this.emit('grab', { id: c.id, x: c.x, z: c.z }); }
   }
   separate() {
     const l = this.cats;
@@ -781,21 +824,22 @@ export class Sim {
     for (const it of this.items) {
       if (it.spent || it.cool > 0 || (it.type !== 'net' && it.type !== 'swiss') || dist(it, c) > 1.55 + c.r * 0.3) continue;
       if (c.wary && c.launched <= 0 && c.stun <= 0 && this.memory.trap === it.type) {
-        c.wary = false; c.dodge = it.spot; this.emit('dodge', { x: c.x, z: c.z });
+        c.wary = false; c.dodge = it.spot; this.emit('dodge', { id: c.id, x: c.x, z: c.z, cat: c.type });
       }
       if (c.dodge === it.spot && c.launched <= 0 && c.stun <= 0) continue;
-      if (it.type === 'net') {       // a short fuse lets the rest of the group step in
-        if (!it.fuse && !this.moving()) { it.fuse = c.launched > 0 ? 0.12 : 0.4; this.emit('creak', { x: it.x, z: it.z }); }
+      if (it.type === 'net') {       // a short fuse lets the rest of the group step in; it always goes off on an eighth note
+        if (!it.fuse && !this.moving()) { it.fuse = this.nearEighth(c.launched > 0 ? 0.12 : 0.4); this.emit('creak', { x: it.x, z: it.z }); }
         continue;
       }
       this.fall(c, it); return true;
     }
     return false;
   }
-  moving() { return this.court.phase !== 'idle' || this.court.snap > 0; }
-  fireNet(it, radius) {
+  moving() { return this.court.phase !== 'idle' || this.court.snap > 0 || !!this.court.volley; }
+  // `nth` counts the traps of one Great Move, so each can sound a note higher.
+  fireNet(it, radius, nth = 0) {
     it.fuse = 0;
-    let room = NET_HOLD[it.age], n = 0;
+    let room = NET_HOLD[it.age], n = 0; const bag = [];
     const near = this.cats.filter(c => this.canTrap(c) && dist(c, it) < radius + c.r).sort((a, b) => dist(a, it) - dist(b, it));
     for (const c of near) {
       const w = CATS[c.type].weight;
@@ -803,13 +847,15 @@ export class Sim {
       room -= w; n++;
       this.dropWheel(c);
       c.state = 'netted'; c.t = 0; c.stun = 0; c.attack = 0; c.kx = c.kz = 0;
+      c.bag = { x: it.x, z: it.z, i: n - 1, n: 0, fx: c.x, fz: c.z }; bag.push(c.bag); c.stop = c.air = 0;
       c.x += (it.x - c.x) * 0.5; c.z += (it.z - c.z) * 0.5;
       this.stats.netted++;
     }
+    for (const b of bag) b.n = n;
     if (!n) return 0;
     this.used.net++;
     it.cool = NET_REARM[it.age];
-    this.emit('net', { x: it.x, z: it.z, n, spot: it.spot });
+    this.emit('net', { x: it.x, z: it.z, n, spot: it.spot, nth, ids: near.filter(c => c.state === 'netted').map(c => c.id) });
     return n;
   }
   fall(c, it) {
@@ -817,14 +863,14 @@ export class Sim {
     this.dropWheel(c);
     if (c.type === 'chonk') {         // too big for the holes: he gets stuck
       if (c.dodge === it.spot) return;
-      c.dodge = it.spot; c.stun = 5; c.sit = 5; this.emit('stuck', { x: c.x, z: c.z }); return;
+      c.dodge = it.spot; c.stun = 5; c.sit = 5; this.emit('stuck', { id: c.id, x: c.x, z: c.z, cat: c.type }); return;
     }
-    c.state = 'hole'; c.t = 0; c.trapAge = it.age; c.attack = 0;
-    // They pop out on the side they came from.
-    if (it.side) c.x = it.x - 3; else c.z = it.z - 2.6;
-    c.x = it.side ? c.x : it.x + (this.rand() - 0.5) * 2;
-    if (it.side) c.z = it.z + (this.rand() - 0.5) * 2;
-    this.emit('fall', { x: it.x, z: it.z });
+    // For a moment he treads air over the hole. He drops on the nearest eighth note, and later pops out on the side he came from.
+    const wait = this.onEighth() ? 0 : (this.nearEighth(0) - this.tick) * STEP;
+    c.state = 'hole'; c.t = -wait; c.trapAge = it.age; c.attack = 0; c.kx = c.kz = 0;
+    c.out = it.side ? [it.x - 3, it.z + (this.rand() - 0.5) * 2] : [it.x + (this.rand() - 0.5) * 2, it.z - 2.6];
+    c.x += (it.x - c.x) * 0.35; c.z += (it.z - c.z) * 0.35;
+    if (!wait) this.emit('fall', { id: c.id, x: c.x, z: c.z, cat: c.type });
   }
   stepItems(dt) {
     for (const it of this.items) {
@@ -834,7 +880,7 @@ export class Sim {
         this.emit('rearm', { x: it.x, z: it.z });
         for (const c of this.cats) if (this.canTrap(c)) this.trapUnder(c);     // whoever is sitting on it goes straight in
       }
-      if (it.fuse > 0 && (it.fuse -= dt) <= 0) { it.fuse = 0; this.fireNet(it, 2.3); }
+      if (it.fuse && this.tick >= it.fuse) this.fireNet(it, 2.3);
       if (it.type !== 'gouda') continue;
       let t = this.barkTarget;
       const can = c => c && this.hittable(c) && c.z > -21 && dist(c, it) < 13 && this.clearLine(it.x, it.z, c.x, c.z, 1.5);
@@ -842,10 +888,10 @@ export class Sim {
       if (!t || this.moving()) continue;
       const a = atan2(t.x - it.x, t.z - it.z);
       it.aim += angDiff(a, it.aim) * min(1, dt * 8);
-      if (it.cool > 0 || abs(angDiff(a, it.aim)) > 0.15) continue;
-      it.cool = [3.2, 2.7, 2.2][it.age]; this.used.gouda++;
+      if (it.cool > 1e-6 || abs(angDiff(a, it.aim)) > 0.15 || !this.onEighth()) continue;      // she only ever speaks on the beat
+      it.cool = [3, 2.5, 2][it.age]; this.used.gouda++;
       this.shots.push({ x: it.x + sin(a), z: it.z + cos(a), px: it.x, pz: it.z, vx: sin(a) * 13, vz: cos(a) * 13, t: 1.5, age: 0, hit: new Set() });
-      this.emit('shot', { x: it.x, z: it.z });
+      this.emit('shot', { x: it.x + sin(a) * 1.3, z: it.z + cos(a) * 1.3, dx: sin(a), dz: cos(a), spot: it.spot });
     }
   }
   stepShots(dt) {
@@ -854,18 +900,31 @@ export class Sim {
       const nx = s.x + s.vx * dt, nz = s.z + s.vz * dt;
       if (s.age > 0.15 && !this.walkable(nx, nz, 0.3, false)) {
         if (this.walkable(s.x, nz, 0.3, false)) s.vx *= -1; else if (this.walkable(nx, s.z, 0.3, false)) s.vz *= -1; else s.t = 0;
-        this.emit('bounce', { x: s.x, z: s.z });
+        this.emit('bounce', { x: s.x, z: s.z, dx: s.vx / 13, dz: s.vz / 13, by: 'gun' });
       } else { s.x = nx; s.z = nz; }
       for (const c of this.cats) if (this.hittable(c) && c.air <= 0 && !s.hit.has(c.id) && dist(c, s) < r + c.r) {
         s.hit.add(c.id);
         const v = hypot(s.vx, s.vz);
-        this.hit(c, dmg, s.vx / v, s.vz / v, 5);
+        this.hit(c, dmg, s.vx / v, s.vz / v, 5, 'gun');
       }
       return s.t > 0;
     };
     this.shots = this.shots.filter(s => roll(s, 1.5, 0.6));
     this.blocks = this.blocks.filter(s => roll(s, 3, 0.8));
   }
+
+  // ---------- lanterns ----------
+  // A cat that lingers by a lantern pats it out. Bella lights it again by running or rolling past. It changes nothing but the light.
+  stepLamps(dt) {
+    const b = this.bella, going = b.moving || b.roll > 0;
+    this.lamps.forEach((l, i) => {
+      l.hold = max(0, l.hold - dt); const d = dist(l, b);
+      if (!l.lit) { if (going && d < RELIGHT_R) { l.lit = true; l.hold = LAMP_HOLD; l.near = 0; this.stats.relit++; this.emit('relight', { x: l.x, z: l.z, i }); } return; }
+      if (l.hold > 0 || d < 4 || this.light || !this.cats.some(c => (c.state === 'walk' || c.state === 'grab' || c.state === 'flee') && c.stun <= 0 && c.air <= 0 && dist(c, l) < SNUFF_R)) { l.near = 0; return; }
+      if ((l.near += dt) > 0.3 && this.onEighth()) { l.lit = false; l.near = 0; this.emit('snuff', { x: l.x, z: l.z, i }); }
+    });
+  }
+  lampsLit() { return this.lamps.filter(l => l.lit).length; }
 
   // ---------- cheese ----------
   stepDropped() {
@@ -874,7 +933,7 @@ export class Sim {
       w.t += STEP;
       if (w.t > 0.4 && friends.some(f => !(f.dizzy > 0) && dist(f, w) < 1.3)) { this.wheels++; this.stats.recovered++; this.emit('saved', { x: w.x, z: w.z }); return false; }
       if (w.t > 1.5) for (const c of this.cats) if (c.state === 'walk' && !c.carry && c.stun <= 0 && c.air <= 0 && c.type !== 'chonk' && dist(c, w) < 1) {
-        c.carry = true; c.state = 'flee'; c.t = 0; this.route(c); this.emit('grab', { x: c.x, z: c.z }); return false;
+        c.carry = true; c.state = 'flee'; c.t = 0; this.route(c); this.emit('grab', { id: c.id, x: c.x, z: c.z }); return false;
       }
       return true;
     });
@@ -894,7 +953,7 @@ export class Sim {
     g.x = HAUL_PATH[i - 1][0] + (HAUL_PATH[i][0] - HAUL_PATH[i - 1][0]) * f;
     g.z = HAUL_PATH[i - 1][1] + (HAUL_PATH[i][1] - HAUL_PATH[i - 1][1]) * f;
     g.frac = g.s / end; this.stats.haul = max(this.stats.haul, g.frac);
-    if (g.s >= end) { this.outcome = 'lost'; this.emit('lost'); }
+    if (g.s >= end) { this.outcome = 'lost'; this.emit('lost', { x: g.x, z: g.z }); }
   }
 
   // ---------- Sir Tommy ----------
@@ -933,18 +992,18 @@ export class Sim {
       this.endTimer = swept ? this.endTimer + dt : 0;
       if (this.time < this.dawnAt && this.endTimer < 2) return;
       this.light = dt; this.queue = []; this.away = [];
-      this.emit('sunrise', { swept });
+      this.emit('sunrise', { x: 0, z: 0, swept });
       for (const c of this.cats) if (this.active(c) || c.state === 'scram') { c.home = true; this.scram(c); }
       return;
     }
     this.light += dt;
     if (this.light < SUNRISE) return;
     this.wheels += this.dropped.length; this.dropped = [];   // Bama tidies up at dawn
-    this.outcome = 'won'; this.emit('won');
+    this.outcome = 'won'; this.emit('won', { x: HOME[0], z: HOME[1] });
   }
   result() {
     const items = {};
     for (const it of this.items) items[it.spot] = { type: it.type, age: it.age, spent: it.spent };
-    return { outcome: this.outcome, wheels: this.wheels, start: this.startWheels, ...this.stats, used: { ...this.used }, items, time: this.time };
+    return { outcome: this.outcome, wheels: this.wheels, start: this.startWheels, lamps: this.lampsLit(), lampCount: this.lamps.length, ...this.stats, used: { ...this.used }, items, time: this.time };
   }
 }

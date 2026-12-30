@@ -3,7 +3,7 @@ export class Perf {
   constructor(max = 36000) { this.max = max; this.stutter = 0; this.all = []; this.busy = []; this.turn = []; this.peak = 0; this.draws = 0; this.tris = 0; }
   scene(r) { if (r.calls > this.draws) this.draws = r.calls; if (r.triangles > this.tris) this.tris = r.triangles; }
   add(ms, cats, turning) {
-    if (ms > 1000) return;
+    if (!(ms > 0) || ms > 1000) return;
     if (ms > 33.4) this.stutter++;
     this.all.push(ms); if (this.all.length > this.max) this.all.shift();
     if (cats > this.peak) this.peak = cats;
