@@ -271,6 +271,7 @@ const PLAY = {
     if (e.dmg < 1) { s.sparks(x, .85, z, dx, dz, TEAM[color], 2, .5); return; }
     const first = s.hitAt !== s.time, crown = e.by === 'bella' && e.dmg >= 2;
     s.hitAt = s.time;
+    if (first && !crown) s.view.fx?.pulse(x, .86, z, TEAM[color], 2.9, 1.28 * k, .21);
     s.blow(x, .86, z, dx, dz, TEAM[color], k * (first ? 1 : .7), {
       sparks: e.by === 'pom' || !first ? 3 : 7, embers: first ? 3 : 1,
       flare: e.by !== 'pom' && first && !crown, burst: !crown,
@@ -285,6 +286,7 @@ const PLAY = {
   strike(s, e) {
     if (!e.n) return; const x = e.x + e.dx * 0.35, z = e.z + e.dz * 0.35; if (!e.third) { s.shock(x, z, 1.35, TEAM.gold, 0.28, 0.9); s.skip(x, z, e.dx, e.dz, 5, TEAM.gold, 0.8); return; }
     // The crown: the biggest blow she has.
+    s.view.fx?.pulse(x, 1.16, z, TEAM.gold, 4.15, 2.14, .32);
     s.blow(x, 1.05, z, e.dx, e.dz, TEAM.gold, 1.6, { sparks: 16, embers: 12 }); s.sparks(x, 0.9, z, 0, 0, 0xffe08a, 8, 1.1, { v: 7, up: 5 }); s.add('crown', x, 2.1, z, 0, 2.6, 0, 0.7, 0xffb020, 0.52, { angle: 0, wait: 0.06 }); s.shock(x, z, 2.7, TEAM.gold, 0.42); s.crack(x + e.dx * 0.3, z + e.dz * 0.3, 2.3, TEAM.fire); s.splash(x + e.dx * 0.5, 0.9, z + e.dz * 0.5, 1.45, TEAM.cheese, 0.5); s.smoke(x, 0.25, z, 8, 0xdcc6b4, 0.46, { v: 3.4, r: 0.6, life: 0.8 });
     // And it rings: a second front races out behind the first, gold skips off the stones on every side, and pebbles jump.
     s.shock(x, z, 4.1, 0xffd27a, 0.5, 0.85, 0.06); s.skip(x, z, 0, 0, 16, TEAM.gold, 1.25); s.chips(x, z, 0.9, 7, { v: 3.4, up: 5.2 }); s.roll(x, z, 1.5, 9, { v: 4.6, up: 0.4, size: 0.55, life: 0.8, k: 0.7, color: 0xe0c8ae, wide: 0.4 });
@@ -303,10 +305,10 @@ const PLAY = {
   land(s, e) { if (e.soft) return; const k = e.cat === 'chonk' ? 1.7 : 1; s.splash(e.x, 0.5, e.z, 1.15 * k, TEAM.cheese, 0.46); s.shock(e.x, e.z, 1.5 * k, 0xffd98a, 0.32, 0.7); s.smoke(e.x, 0.2, e.z, 3, TEAM.dust, 0.34 * k, { v: 2, r: 0.4 }); if (k > 1) s.crack(e.x, e.z, 2.2, TEAM.fire); },
   helmet(s, e) { s.blow(e.x, 1.35, e.z, 0, 0, TEAM.steel, 0.95, { sparks: 9, embers: 2 }); },
   ouch(s, e) { s.blow(e.x, 0.95, e.z, e.dx, e.dz, TEAM.foe, 1.05, { sparks: 9, embers: 4 }); s.shock(e.x, e.z, 1.5, TEAM.foe, 0.3); },
-  smash(s, e) { s.crack(e.x, e.z, 3.1, TEAM.foe, 1.3); s.add('burst', e.x, 0.6, e.z, 0, 0, 0, 0.36, 0xc4004a, 2.1, { k: 1.25 }); s.add('burst', e.x, 0.7, e.z, 0, 0, 0, 0.2, TEAM.foe, 1, { k: 1.3 }); s.shock(e.x, e.z, 3.5, TEAM.foe, 0.5); s.shock(e.x, e.z, 2.1, 0xffc6da, 0.34, 0.8, 0.06); s.sparks(e.x, 0.3, e.z, 0, 0, TEAM.foe, 14, 1.2, { v: 9, up: 6 }); s.smoke(e.x, 0.3, e.z, 7, TEAM.dust, 0.6, { v: 1.2, up: 1.8, r: 0.7, life: 1.1 }); s.embers(e.x, 0.4, e.z, TEAM.foe, 8, 1.4); },
+  smash(s, e) { s.view.fx?.pulse(e.x, .58, e.z, TEAM.foe, 3.8, 1.82, .32); s.crack(e.x, e.z, 3.1, TEAM.foe, 1.3); s.add('burst', e.x, 0.6, e.z, 0, 0, 0, 0.36, 0xc4004a, 2.1, { k: 1.25 }); s.add('burst', e.x, 0.7, e.z, 0, 0, 0, 0.2, TEAM.foe, 1, { k: 1.3 }); s.shock(e.x, e.z, 3.5, TEAM.foe, 0.5); s.shock(e.x, e.z, 2.1, 0xffc6da, 0.34, 0.8, 0.06); s.sparks(e.x, 0.3, e.z, 0, 0, TEAM.foe, 14, 1.2, { v: 9, up: 6 }); s.smoke(e.x, 0.3, e.z, 7, TEAM.dust, 0.6, { v: 1.2, up: 1.8, r: 0.7, life: 1.1 }); s.embers(e.x, 0.4, e.z, TEAM.foe, 8, 1.4); },
   swipe(s, e) { s.sparks(e.x + e.dx * 0.8, 0.85, e.z + e.dz * 0.8, e.dx, e.dz, TEAM.foe, 5, 0.7, { v: 8 }); },
   shot(s, e) { s.blow(e.x, 1.15, e.z, e.dx, e.dz, TEAM.fire, 1.5, { sparks: 12, embers: 8 }); s.smoke(e.x + e.dx * 0.4, 1.1, e.z + e.dz * 0.4, 5, 0xe4d2c8, 0.42, { dx: e.dx * 3.4, dz: e.dz * 3.4, life: 0.9 }); s.shock(e.x - e.dx, e.z - e.dz, 1.7, TEAM.fire, 0.34, 0.8); },
-  net(s, e) { s.splash(e.x, 0.7, e.z, 1.5, TEAM.cream, 0.36); for (let i = 0, n = s.many(12); i < n; i++) { const a = random() * 6.28, y = between(0.3, 2.3), r = 1.05 * sin(min(3, 0.5 + y)); s.add('gleam', e.x + sin(a) * r, y, e.z + cos(a) * r, 0, 0.3, 0, between(0.25, 0.5), 0xfff6e0, between(0.16, 0.34), { wait: between(0.1, 1.5), angle: between(-0.2, 0.2) }); } s.shock(e.x, e.z, 3.1, TEAM.teal, 0.42); s.add('halo', e.x, 0.9, e.z, 0, 0, 0, 0.24, TEAM.cream, 2.2); s.embers(e.x, 0.8, e.z, TEAM.gold, 10, 1.6); s.sparks(e.x, 0.5, e.z, 0, 0, TEAM.cream, 10, 1, { v: 8, up: 6 }); },
+  net(s, e) { s.view.fx?.pulse(e.x, .74, e.z, TEAM.teal, 3.3, 1.3, .38); s.splash(e.x, 0.7, e.z, 1.5, TEAM.cream, 0.36); for (let i = 0, n = s.many(12); i < n; i++) { const a = random() * 6.28, y = between(0.3, 2.3), r = 1.05 * sin(min(3, 0.5 + y)); s.add('gleam', e.x + sin(a) * r, y, e.z + cos(a) * r, 0, 0.3, 0, between(0.25, 0.5), 0xfff6e0, between(0.16, 0.34), { wait: between(0.1, 1.5), angle: between(-0.2, 0.2) }); } s.shock(e.x, e.z, 3.1, TEAM.teal, 0.42); s.add('halo', e.x, 0.9, e.z, 0, 0, 0, 0.24, TEAM.cream, 2.2); s.embers(e.x, 0.8, e.z, TEAM.gold, 10, 1.6); s.sparks(e.x, 0.5, e.z, 0, 0, TEAM.cream, 10, 1, { v: 8, up: 6 }); },
   rearm(s, e) { s.shock(e.x, e.z, 2.2, TEAM.teal, 0.45, 0.8); s.embers(e.x, 0.3, e.z, TEAM.teal, 6, 1.2); },
   fall(s, e) { s.splash(e.x, 0.5, e.z, 0.95); }, pop(s, e) { s.splash(e.x, 0.6, e.z, 1.05); s.shock(e.x, e.z, 1.3, TEAM.gold, 0.3, 0.7); }, stuck(s, e) { s.splash(e.x, 0.5, e.z, 1.7); s.shock(e.x, e.z, 2.4, TEAM.gold, 0.4); },
   wallbreak(s, e) { for (let i = -1; i <= 1; i++) s.splash(e.x + (e.side ? 0 : i * 1.5), 0.9, e.z + (e.side ? i * 1.5 : 0), 1.7, TEAM.cheese, 0.55, abs(i) * 0.05); s.shock(e.x, e.z, 3, TEAM.fire, 0.45); s.embers(e.x, 0.9, e.z, TEAM.fire, 14, 2); s.sparks(e.x, 0.8, e.z, 0, 0, TEAM.gold, 14, 1.2, { up: 6 }); },

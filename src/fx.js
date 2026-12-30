@@ -142,6 +142,7 @@ export class Effects {
     const sm = new T.Mesh(this.stamps.geo, new T.ShaderMaterial({ vertexShader: STAMP_V, fragmentShader: STAMP_F, uniforms, depthTest: false, depthWrite: false, transparent: true, blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.OneFactor })); sm.frustumCulled = false; this.stampScene.add(sm);
     this.courtAngle = 0; this.splats = 0; this.fused = {}; this.dripped = new Set(); this.wipe();
     // The turning court: how hot its gap is and should be, a flare on top of that, how fast it goes round. rim: eight lights that stand in the gap, so that everyone near it is lit from there.
+    this.impact = { k: 0, age: 0, life: 0 };
     this.hot = { heat: 0, want: 0, until: 0, kick: 0, spin: 0, grind: 0 }; this.gold = { r: 0, k: 0, v: 0 }; this.front = { r: 0, k: 0, t: 9, x: 0, z: 0 };
     this.rim = Array.from({ length: 8 }, (_, i) => ({ x: sin((i + 0.5) * PI / 4) * 6.7, z: cos((i + 0.5) * PI / 4) * 6.7, r: 3.3, k: 0 }));
   }
@@ -224,13 +225,52 @@ export class Effects {
 
   // ---------- light ----------
   // A flash that really lights the street, the walls and everyone near it.
-  flash(x, z, r = 4, k = 1, life = 0.25) { if (this.flashes.length > 7) this.flashes.shift(); this.flashes.push({ x, z, r, k0: k * (this.calm < 1 ? 0.5 : 1), k: k, t: 0, life }); }
+  flash(x, z, r = 4, k = 1, life = .25) {
+    if (this.flashes.length >= 8) this.flashes.shift();
+    if (this.calm < 1) k *= .5;
+    this.flashes.push({ x, z, r, k0: k, k, t: 0, life });
+    // The town reads these before update(). Include the frame of contact.
+    this.collectLights();
+  }
+  collectLights() {
+    this.lights.length = 0;
+    this.lights.push(...this.flashes);
+    if (this.heat > .02) this.lights.push(...this.rim);
+  }
+  // The dominant coloured reflection is sharper than the pool on the street.
+  // A later, smaller hit can take over as soon as the first fades below it.
+  pulse(x, y, z, color, radius, k, life) {
+    if (this.calm < 1) k *= .4;
+    const p = this.impact;
+    if (p.k > k) return;
+    Object.assign(p, { x, y, z, color, radius, k, k0: k, age: 0, life });
+  }
+  reflectImpact(dt) {
+    const p = this.impact, pos = LIGHT.uImpact.value;
+    if (p.k > 0) {
+      p.age += dt;
+      p.k = p.k0 * max(0, 1 - p.age / p.life) ** 1.5;
+    }
+    if (p.k > 0) {
+      pos.set(p.x, p.y, p.z, 1 / (p.radius * p.radius));
+      LIGHT.uImpactColor.value.setHex(p.color).multiplyScalar(p.k);
+    } else pos.w = 0;
+  }
 
   update(dt, courtAngle) {
     this.time += dt; this.u.value = this.time; this.courtAngle = courtAngle;
-    for (const l of this.flashes) { l.t += dt; l.k = l.k0 * max(0, 1 - l.t / l.life) ** 1.5; } this.flashes = this.flashes.filter(l => l.t < l.life);
-    this.glowing(dt); this.lights.length = 0; this.lights.push(...this.flashes); if (this.heat > 0.02) this.lights.push(...this.rim);
+    let n = 0;
+    for (const l of this.flashes) {
+      l.t += dt;
+      if (l.t >= l.life) continue;
+      l.k = l.k0 * (1 - l.t / l.life) ** 1.5;
+      this.flashes[n++] = l;
+    }
+    this.flashes.length = n;
+    this.glowing(dt);
+    this.collectLights();
+    this.reflectImpact(dt);
     let on = this.markUntil > this.time; for (const k in this.kept) on ||= this.kept[k]; this.markMesh.visible = on; this.stampAll();
   }
-  clear() { this.dripped.clear(); this.marks.clear(); this.markUntil = 0; this.lights.length = this.flashes.length = 0; this.kept = {}; this.places.clear(); this.fused = {}; Object.assign(this.hot, { heat: 0, want: 0, until: 0, kick: 0, spin: 0, grind: 0 }); this.gold.k = 0; this.front.t = 9; this.angleWas = undefined; this.glowing(0); }
+  clear() { this.dripped.clear(); this.marks.clear(); this.markUntil = 0; this.lights.length = this.flashes.length = 0; this.impact.k = 0; this.reflectImpact(0); this.kept = {}; this.places.clear(); this.fused = {}; Object.assign(this.hot, { heat: 0, want: 0, until: 0, kick: 0, spin: 0, grind: 0 }); this.gold.k = 0; this.front.t = 9; this.angleWas = undefined; this.glowing(0); }
 }

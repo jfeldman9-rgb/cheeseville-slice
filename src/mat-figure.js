@@ -249,6 +249,7 @@ const BODY = `
   c += (alb * .8 + .05) * pale * soft_ * smoothstep(.4, .78, away) * (sky * .75 + moon * .55) * mix(.45, 1., ao) * side;
   c += mix(uRim, vec3(.7, .86, 1.), .62) * rim_ * uRimK * mix(.72, 1.28, uHero) * mix(.7, 1., both) * (1. - .6 * k);
   c += lampc * edge * flame * mix(.45, .75, uHero);
+  c += impactLight(vWP, n, v, alb, sm) * shut;
   // Down into the shade at everybody's feet.
   c *= mix(vec3(.55, .56, .62), vec3(1.), smoothstep(.02, .53, vWP.y));
   // Fur, cloth and bright edges stay under the glow, or they lay a haze over whoever wears them. Gold and steel may still glint.
