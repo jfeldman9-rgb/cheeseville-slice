@@ -87,7 +87,7 @@ test('wherever the wide view can open, it shows Bella and most of the court toge
 const lib = new URL('../vendor/three.module.js', import.meta.url).href;
 registerHooks({ resolve: (name, from, next) => name === 'three' ? { url: lib, shortCircuit: true } : next(name, from) });
 const pen = new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => { t[k] = v; return true; } }); globalThis.document = { createElement: () => ({ getContext: () => pen }) };
-const T = await import('three'), { World } = await import('../src/world.js'), { Foliage } = await import('../src/foliage.js'), { View } = await import('../src/view.js'), { heading } = await import('../src/radar.js'), { Troupe, poseOf } = await import('../src/actors.js'), { Stage } = await import('../src/batch.js');
+const T = await import('three'), { World } = await import('../src/world.js'), { Foliage } = await import('../src/foliage.js'), { View } = await import('../src/view.js'), { heading } = await import('../src/radar.js'), { Troupe, poseOf } = await import('../src/actors.js'), { Stage } = await import('../src/batch.js'), { Mirror } = await import('../src/mirror.js'), { createCharacter } = await import('../src/characters.js');
 const scene = new T.Scene(), world = new World(scene), foliage = new Foliage({ scene, world, tier: { name: 'phone' }, step: {} }); scene.fog ||= new T.Fog(0, 1, 100); scene.updateMatrixWorld(true);
 const at0 = { moon: world.moonDisc.position.toArray(), glow: world.backdrop.u.uMoonAt.value.toArray() }, V3 = T.Vector3, still = { phase: 'open', n: 0, pos: 'main' };
 // The view as the game makes it, without the parts that draw.
@@ -195,25 +195,25 @@ test('the bigger moon hangs beside the clock on the Gate, with its glow right be
   for (const v of LOWS) { stand(v, 0, 9.5, { yaw: 0, wide: 0 }); const p = v.project(...m.toArray()), q = v.project(g.x * 330, g.y * 330, g.z * 330), r = v.project(0, 12.7, -17.5); assert.ok(Math.hypot(p.x - q.x, p.y - q.y) < 16, `${v.name}: the glow is ${Math.hypot(p.x - q.x, p.y - q.y).toFixed(0)} px off`); assert.ok(Math.abs(p.x - r.x) > 24, `${v.name}: the clock covers the moon`); }
 });
 
-// How far off the nearest thing is at every pixel. lists: [corners, three to a triangle, how many of those].
+// How far off the nearest thing is at every pixel. lists: [corners, three to a triangle, how many of those, whether it shows from the front alone].
 function depths(cam, w, h, lists) {
   const out = new Float32Array(w * h).fill(1e9), e = cam.matrixWorld.clone().invert().elements, ty = Math.tan(cam.fov * Math.PI / 360), tx = ty * cam.aspect, c = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  for (const [p, ix, n = ix.length] of lists) for (let q = 0; q < n; q += 3) {
+  for (const [p, ix, n = ix.length, one] of lists) for (let q = 0; q < n; q += 3) {
     let shut = false; for (let k = 0; k < 3; k++) { const i = ix[q + k] * 3, d = -(e[2] * p[i] + e[6] * p[i + 1] + e[10] * p[i + 2] + e[14]); if (d < cam.near) { shut = true; break; } c[k][0] = ((e[0] * p[i] + e[4] * p[i + 1] + e[8] * p[i + 2] + e[12]) / (d * tx) + 1) * w / 2; c[k][1] = (1 - (e[1] * p[i] + e[5] * p[i + 1] + e[9] * p[i + 2] + e[13]) / (d * ty)) * h / 2; c[k][2] = d; }
-    if (shut) continue; const [a, b, g] = c, area = (b[0] - a[0]) * (g[1] - a[1]) - (b[1] - a[1]) * (g[0] - a[0]); if (!area) continue; const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0], g[0]))), x1 = Math.min(w - 1, Math.max(a[0], b[0], g[0])), y0 = Math.max(0, Math.floor(Math.min(a[1], b[1], g[1]))), y1 = Math.min(h - 1, Math.max(a[1], b[1], g[1]));
+    if (shut) continue; const [a, b, g] = c, area = (b[0] - a[0]) * (g[1] - a[1]) - (b[1] - a[1]) * (g[0] - a[0]); if (!area || one && area > 0) continue; const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0], g[0]))), x1 = Math.min(w - 1, Math.max(a[0], b[0], g[0])), y0 = Math.max(0, Math.floor(Math.min(a[1], b[1], g[1]))), y1 = Math.min(h - 1, Math.max(a[1], b[1], g[1]));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const X = x + 0.5, Y = y + 0.5, A = ((b[0] - X) * (g[1] - Y) - (b[1] - Y) * (g[0] - X)) / area, B = ((g[0] - X) * (a[1] - Y) - (g[1] - Y) * (a[0] - X)) / area; if (A < 0 || B < 0 || A + B > 1) continue; const d = 1 / (A / a[2] + B / b[2] + (1 - A - B) / g[2]); if (d < out[y * w + x]) out[y * w + x] = d; }
   }
   return out;
 }
-test('what the low camera leaves out of the town changes no pixel, and saves a fifth of it on an upright phone', () => {
+test('what the low camera leaves out of the town changes no pixel, and saves two fifths of it on an upright phone', () => {
   const v = LOWS[0], fixed = [world.town.still, foliage.still], corners = f => f.mesh.geometry.attributes.position.array; v.shadows = { near: { target: { position: new V3() } } }; v.thinOut(); let cost = 0, was = 0;
   for (const l of LOWS) { v.size = l.size; v.camera.aspect = l.size.w / l.size.h; for (const [x, z] of [[0, 9.5], [0, 0], [-12.8, 4], [10, 0], [-6, 16], [0, 20], [-8, -10]]) {
-    stand(v, x, z, { yaw: x > 6 ? LOW_TURN : 0, wide: 0, lean: 0 }); v.camera.updateProjectionMatrix(); scene.onBeforeRender(null, scene, v.camera, null); const w = Math.round(l.size.w / 3), h = Math.round(l.size.h / 3), thin = v.lots.slice(0, 2).map(o => [o.mesh.geometry.attributes.position.array, o.index.array, o.mesh.geometry.drawRange.count]);
-    const a = depths(v.camera, w, h, fixed.map(f => [corners(f), f.full])), b = depths(v.camera, w, h, thin); let off = 0; a.forEach((d, i) => { if (Math.abs(d - b[i]) > d * 1e-3) off++; }); assert.ok(off <= w * h * 0.0005, `${l.name}, Bella at ${x}, ${z}: ${off} pixels of ${w * h} are not the same`);
+    stand(v, x, z, { yaw: x > 6 ? LOW_TURN : 0, wide: 0, lean: 0 }); v.camera.updateProjectionMatrix(); scene.onBeforeRender(null, scene, v.camera, null); const w = Math.round(l.size.w / 3), h = Math.round(l.size.h / 3), thin = v.lots.slice(0, 2).map(o => [o.mesh.geometry.attributes.position.array, o.index.array, o.mesh.geometry.drawRange.count, o.mesh.material.side === T.FrontSide]);
+    const a = depths(v.camera, w, h, fixed.map(f => [corners(f), f.full, f.full.length, f.mesh.material.side === T.FrontSide])), b = depths(v.camera, w, h, thin); let off = 0; a.forEach((d, i) => { if (Math.abs(d - b[i]) > d * 1e-3) off++; }); assert.ok(off <= w * h * 0.0005, `${l.name}, Bella at ${x}, ${z}: ${off} pixels of ${w * h} are not the same`);
     if (w < h) { cost += thin.reduce((n, t) => n + t[2], 0); for (const f of fixed) for (const m of f.parts) { m.onBeforeRender(null, scene, v.camera); was += m.geometry.drawRange.count; } }
     for (const f of fixed) for (const m of f.parts) assert.equal(m.layers.mask, 0, 'the town is not drawn twice');
   } }
-  assert.ok(cost < was * 0.8, `${Math.round(cost / 21)} triangles on average, was ${Math.round(was / 21)}`);
+  assert.ok(cost < was * 0.6, `${Math.round(cost / 21)} triangles on average, was ${Math.round(was / 21)}`);
   const hills = v.lots.at(-1); assert.equal(hills.mesh.name, 'mountains, square by square'); assert.ok(hills.mesh.geometry.drawRange.count > 0 && hills.mesh.geometry.drawRange.count < hills.index.count * 0.6, 'the mountains behind her are left out');
   // For every other view, and for any other camera, the town is the one it always was.
   v.mode = 'window'; scene.onBeforeRender(null, scene, v.camera, null); assert.ok(v.lots.every(o => o.mesh.layers.mask === 0) && fixed.every(f => f.parts.some(m => m.layers.mask === 1))); v.mode = 'night'; v.size = { w: 390, h: 844 }; v.camera.aspect = 390 / 844;
@@ -224,4 +224,21 @@ test('the low camera leaves out only the cats, and the shadows, that could not s
   const cost = (low, spots) => { v.low = low; for (const t of Object.values(v.troupes)) t.begin(); for (const [x, z] of spots) cats.push({ x, z, yaw: 0, scale: 1, bare: true }, poseOf('march', 1)); scene.onBeforeRender(null, scene, v.camera, null); return [fill.n, stage.shadows.moving.n]; }, none = cost(true, []);
   const near = [[0, 5], [1, 0]], far = [[0, -10], [-1, -14]], gone = [[12, 5], [0, 25]]; assert.deepEqual(cost(true, near), cost(false, near), 'near ones are left as they are');
   const [a, b] = cost(true, far), [c, d] = cost(false, far); assert.equal(a, c, 'far ones keep every whisker, or they have no faces'); assert.ok(b < d, `${b} of ${d}`); assert.deepEqual(cost(true, gone), none, 'as if they were not there'); v.low = true;
+});
+
+test('the puddles of the desktop show all of the town that stands over them; only what is finest on far cats is left out of them', () => {
+  const v = LOWS[2], m = Object.assign(Object.create(Mirror.prototype), { cam: new T.PerspectiveCamera(), plane: new T.Plane(), clip: new T.Vector4(), q: new T.Vector4() }), { full, mesh } = world.town.still, p = mesh.geometry.attributes.position.array, cats = LOWS[0].troupes.grunt, { fill } = cats, first = fill.used, stage = Stage.of(scene);
+  m.cam.matrixAutoUpdate = m.cam.matrixWorldAutoUpdate = false; LOWS[0].low = false; Object.assign(v, { desktop: { mirror: m }, troupes: LOWS[0].troupes, shadows: LOWS[0].shadows }); v.thinOut(); const lot = v.lots[0];
+  for (const [x, z] of [[0, 9.5], [0, 0], [-6, 16], [0, 20], [10, 0]]) {
+    stand(v, x, z, { yaw: x > 6 ? LOW_TURN : 0, wide: 0, lean: 0 }); v.camera.updateProjectionMatrix(); m.aim(v.camera); scene.onBeforeRender(null, scene, m.cam, null); assert.equal(lot.mesh.layers.mask, 1);
+    const a = depths(m.cam, 320, 180, [[p, full, full.length, true]]), b = depths(m.cam, 320, 180, [[p, lot.index.array, lot.n, true]]); let off = 0, on = 0;
+    // A spot of the street looks itself up in the water's picture with left and right swapped. Only spots that no house stands in front of are ever asked for.
+    const eye = v.camera.position, e = v.camera.matrixWorld.elements, ty = Math.tan(v.camera.fov * Math.PI / 360), front = depths(v.camera, 320, 180, [[p, full, full.length, true]]);
+    a.forEach((d, i) => { const X = 319 - i % 320, Y = Math.floor(i / 320), fall = e[9] - e[1] * (X * 2 + 1 - 320) / 320 * ty * v.camera.aspect - e[5] * (180 - Y * 2 - 1) / 180 * ty, street = eye.y / fall; if (fall <= 0 || front[Y * 320 + X] < street - 0.05) return; if (d < 1e8) on++; if (Math.abs(d - b[i]) > d * 1e-3) off++; });
+    assert.ok(on > 2000 && off <= 29, `Bella at ${x}, ${z}: ${off} of ${on} pixels in the water are not the same`);
+  }
+  // The cat in the water is the first part of each limb of the whole one, corner for corner, joints and all.
+  const parts = createCharacter('grunt'), at = (from, c, a) => fill.data[((from + Math.floor(c / 144)) * fill.step + 1) * 4 + c % 144 * 12 + a]; let from = 0, to = 0, off = 0; for (const k of cats.keys) { const all = parts[k].attributes.position.count, few = parts[k].userData.shell || all; for (let i = 0; i < few; i++) for (let a = 0; a < 12; a++) if (at(first, to + i, a) !== at(cats.body.first, from + i, a)) off++; from += all; to += few; } assert.equal(off, 0);
+  stand(v, 0, 9.5, { yaw: 0 }); v.camera.updateProjectionMatrix(); m.aim(v.camera); const cost = (cam, z) => { for (const t of Object.values(v.troupes)) t.begin(); cats.push({ x: 0, z, yaw: 0, scale: 1, bare: true }, poseOf('march', 1)); scene.onBeforeRender(null, scene, cam, null); return fill.n; };
+  assert.equal(cost(v.camera, -4), cats.body.n); assert.ok(cost(m.cam, -4) < cats.body.n * 0.7); assert.equal(cost(m.cam, 8), cats.body.n, 'close by he has his face in the water too'); LOWS[0].low = true;
 });

@@ -27,7 +27,7 @@ import { Stage, PIECE } from './batch.js';
 import { createCharacter } from './characters.js';
 import { highUp } from './kit.js';
 
-const { sin, cos, min, max, abs, PI, hypot, atan2, floor, exp } = Math;
+const { sin, cos, min, max, abs, PI, hypot, atan2, floor, round, exp } = Math;
 const PLAN_FOV = 14;               // a long lens keeps rooftops from leaning over the map
 const lerp = (a, b, k) => a + (b - a) * k, ease = t => t * t * (3 - 2 * t), clamp01 = v => min(1, max(0, v));
 // Everyone is drawn a little larger than life, and Bella most of all, so faces still read with the camera back.
@@ -67,24 +67,35 @@ class Recoil {
 // of the town, though a good part of that is off to the sides or behind a house. So only the squares in sight are drawn, the nearest first, from one list of
 // corners. The list is written anew when another square comes into sight, with a little to spare, or when a good part of it has left. While she runs that is a few times a second.
 const SQUARE = 2, SPARE = 0.3, WET_AT = 10, EYE = new T.Frustum(), LENS_OF = new T.Matrix4(), WIDER = new T.Box3();
+// Within a square the triangles are kept by which way they face, because those that turn their backs would only be thrown out by the chip once it had worked out
+// where they are: the far sides of all the houses. Do all of these turn away from the eye, and from every spot up to STEP_OFF metres from it? deep: from its mirror
+// image under the street as well.
+const STEP_OFF = 1, turned = ({ box: { min: a, max: b }, lo, hi }, e, deep) => {
+  const x = e.x - b.x - STEP_OFF, X = e.x - a.x + STEP_OFF, y = (deep ? -e.y : e.y) - b.y - STEP_OFF, Y = e.y - a.y + STEP_OFF, z = e.z - b.z - STEP_OFF, Z = e.z - a.z + STEP_OFF;
+  return max(lo.x * x, lo.x * X, hi.x * x, hi.x * X) + max(lo.y * y, lo.y * Y, hi.y * y, hi.y * Y) + max(lo.z * z, lo.z * Z, hi.z * z, hi.z * Z) < -0.001;
+};
 class Squares {
   // fixed: from batch.js. houses: those of its pieces that can turn see-through. They are drawn on their own while they are. size: metres to a side.
   constructor(scene, fixed, houses = [], size = SQUARE) {
-    const { full, mesh, ranges } = fixed, p = mesh.geometry.attributes.position.array, Index = full.constructor, g = new T.BufferGeometry(), all = new Map(), at = new T.Vector3(), house = new Array(full.length / 3); this.old = fixed.parts; this.from = mesh; this.n = 0;
+    const { full, mesh, ranges } = fixed, p = mesh.geometry.attributes.position.array, Index = full.constructor, g = new T.BufferGeometry(), all = new Map(), at = new T.Vector3(), house = new Array(full.length / 3), one = this.one = mesh.material.side === T.FrontSide, U = new T.Vector3(), V = new T.Vector3(); this.old = fixed.parts; this.from = mesh; this.n = 0; this.at = new T.Vector3(1e9, 0, 0);
     for (const f of houses) { const { start, count } = ranges[f.piece]; house.fill(f, start / 3, (start + count) / 3); }
     for (let q = 0; q < full.length; q += 3) {
       const x = floor((p[full[q] * 3] + p[full[q + 1] * 3] + p[full[q + 2] * 3]) / 3 / size), z = floor((p[full[q] * 3 + 2] + p[full[q + 1] * 3 + 2] + p[full[q + 2] * 3 + 2]) / 3 / size), of = house[q / 3], X = [0, 1, 2].map(i => p[full[q + i] * 3]), Z = [0, 1, 2].map(i => p[full[q + i] * 3 + 2]), long = max(...X) - min(...X) > size || max(...Z) - min(...Z) > size, key = `${x},${z},${of ? of.piece : ''},${long}`;          // one long wall would put its whole square in sight
-      let c = all.get(key); if (!c) all.set(key, c = { l: [], box: new T.Box3(), of, z, on: false }); for (let i = 0; i < 3; i++) { const n = full[q + i]; c.l.push(n); c.box.expandByPoint(at.fromArray(p, n * 3)); }
+      let c = all.get(key); if (!c) all.set(key, c = { box: new T.Box3(), of, z, n: 0, on: false, sides: new Map() });
+      at.fromArray(p, full[q] * 3); U.fromArray(p, full[q + 1] * 3).sub(at); V.fromArray(p, full[q + 2] * 3).sub(at); U.cross(V).normalize(); const way = one ? `${round(U.x * 2)},${round(U.y * 2)},${round(U.z * 2)}` : '';
+      let f = c.sides.get(way); if (!f) c.sides.set(way, f = { l: [], box: new T.Box3(), lo: new T.Vector3().setScalar(one ? 1 : -1), hi: new T.Vector3().setScalar(one ? -1 : 1) }); f.lo.min(U); f.hi.max(U); for (let i = 0; i < 3; i++) { const n = full[q + i]; f.l.push(n); f.box.expandByPoint(at.fromArray(p, n * 3)); }
     }
-    this.list = [...all.values()].sort((a, b) => b.z - a.z); for (const c of this.list) { c.l = Index.from(c.l); c.box.expandByScalar(0.1); c.box.getSize(at); c.big = max(at.x, at.z) > SQUARE * 2; }
+    this.list = [...all.values()].sort((a, b) => b.z - a.z); for (const c of this.list) { c.sides = [...c.sides.values()]; for (const f of c.sides) { f.l = Index.from(f.l); c.box.union(f.box); } c.box.expandByScalar(0.1); c.box.getSize(at); c.big = max(at.x, at.z) > SQUARE * 2; }
     for (const k in mesh.geometry.attributes) g.setAttribute(k, mesh.geometry.attributes[k]); g.setIndex(this.index = new T.BufferAttribute(new Index(full.length), 1).setUsage(T.DynamicDrawUsage)); g.setDrawRange(0, 0);
     const m = this.mesh = new T.Mesh(g, mesh.material); m.name = `${mesh.name}, square by square`; m.matrixAutoUpdate = m.frustumCulled = false; m.receiveShadow = mesh.receiveShadow; m.renderOrder = mesh.renderOrder; m.layers.mask = 0; scene.add(m);
   }
-  // EYE is ready. hidden: whether a box is behind a house.
-  draw(on, hidden) {
+  // EYE is ready. hidden: whether a box is behind a house. e, deep: see turned.
+  draw(on, hidden, e, deep) {
     on &&= this.from.visible; this.mesh.layers.mask = on ? 1 : 0; if (!on) return; for (const m of this.old) m.layers.mask = 0;
-    let fresh = false, seen = 0; for (const c of this.list) { const away = c.of?.ghost.visible, see = !away && EYE.intersectsBox(c.box) && (c.big || !hidden(c.box)); if (see) seen += c.l.length; if (see && !c.on || c.on && away) { fresh = true; break; } } if (!fresh && seen >= this.n * 0.8) return;
-    let n = 0; const to = this.index; for (const c of this.list) { c.on = !c.of?.ghost.visible && EYE.intersectsBox(WIDER.copy(c.box).expandByScalar(SPARE)) && (c.big || !hidden(c.box)); if (c.on) { to.array.set(c.l, n); n += c.l.length; } }
+    let fresh = this.one && !(max(abs(e.x - this.at.x), abs(e.y - this.at.y), abs(e.z - this.at.z)) < STEP_OFF), seen = 0;
+    if (!fresh) for (const c of this.list) { const away = c.of?.ghost.visible, see = !away && EYE.intersectsBox(c.box) && (c.big || !hidden(c.box)); if (see) seen += c.n; if (see && !c.on || c.on && away) { fresh = true; break; } } if (!fresh && seen >= this.n * 0.8) return;
+    let n = 0; const to = this.index; this.at.copy(e);
+    for (const c of this.list) { const was = n; c.on = !c.of?.ghost.visible && EYE.intersectsBox(WIDER.copy(c.box).expandByScalar(SPARE)) && (c.big || !hidden(WIDER)); if (c.on) for (const f of c.sides) if (!turned(f, e, deep)) { to.array.set(f.l, n); n += f.l.length; } c.n = n - was; }
     to.clearUpdateRanges(); to.addUpdateRange(0, n); to.needsUpdate = true; this.mesh.geometry.setDrawRange(0, this.n = n);
   }
 }
@@ -149,7 +160,7 @@ export class View {
     scene.onBeforeRender = (r, s, c, to) => {
       wet = this.shoulder && c === mirror; before.call(scene, r, s, c, to); const on = this.shoulder && (c === camera || c === mirror) && !highUp(camera); for (const l of lots.slice(1)) for (const m of l.old) m.layers.mask = 1;
       // The puddles see the same squares upside down, so there what is above and below the picture counts too.
-      if (on) { EYE.setFromProjectionMatrix(LENS_OF.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth); if (mirror) EYE.planes[2].copy(EYE.planes[3].copy(EYE.planes[4])); } for (const l of lots) l.draw(on, hidden); if (on && wet && garden) garden.mesh.layers.mask = 0;
+      if (on) { EYE.setFromProjectionMatrix(LENS_OF.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth); if (mirror) EYE.planes[2].copy(EYE.planes[3].copy(EYE.planes[4])); } for (const l of lots) l.draw(on, hidden, eye, !!mirror); if (on && wet && garden) garden.mesh.layers.mask = 0;
     };
   }
   // Is the low camera the one behind her now? The title, the maps and the dawn have views of their own.
