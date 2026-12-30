@@ -1,28 +1,33 @@
 // The things about town that move or burn: the lanterns' light, the cheese in the two stores, and the Great Wheel.
 import * as T from 'three';
-import { Builder, G, GOLD, ROOF2 } from './geom.js';
+import { Builder, GOLD } from './geom.js';
+import { Kit } from './kit.js';
 import { town, refreshGlow, LIGHT } from './paint.js';
 import { STORES, HOME, LAMPS, LAMP_Y } from './config.js';
 
 const { PI, sin, cos, min, max } = Math, WHITE = new T.Color(0xffffff), OUT = new T.Color(0x241a48), near = new T.Sphere();
 
-// Whether shadows fall on the cheese wheels, the great one too. They never have, so this is false. Foundation A's light lets them, and there it looks right:
-// set it to true once that is in.
+// Whether shadows fall on the cheese wheels, the great one too.
 export const SHADED_WHEELS = true;
 
 // The paint for everything in town that moves, in one draw: cogs, traps, wheels.
 export const things = stage => stage.paint('things', town, { receive: true });
 
+// A wheel of cheese lying down, its middle at (x, y, z): rounded shoulders, a waxed band and a few holes with a lip.
 export function cheeseWheel(b, x, y, z, r, h, rot = 0, color = GOLD) {
-  b.add(G.cyl, color, x, y, z, r, h, r, rot);
-  b.add(G.cyl, 0xe0801a, x, y, z, r * 1.03, h * 0.5, r * 1.03, rot);
+  new Kit(b).at(x, y - h / 2, z, rot, k => {
+    const c = min(h * 0.24, r * 0.2); k.of('cheese', color).turn(0, 0, 0, [[r - c, 0], [r, c], [r, h - c], [r - c, h], [0, h + 0.003]], 14, { hard: 0.55, low: 0.78, high: 1.1 }); k.of('cheese', 0xd8501a).turn(0, 0, 0, [[r + 0.004, h * 0.34], [r + 0.014, h * 0.38], [r + 0.014, h * 0.62], [r + 0.004, h * 0.66]], 14, { hard: 0.2 });
+    for (let i = 0; i < 4; i++) { const a = i * 1.7, q = r * (0.17 - i * 0.022), X = sin(a) * r * 0.52, Z = cos(a) * r * 0.52; k.of('cheese', color).turn(X, h, Z, [[q * 1.35, 0], [q, 0.016]], 7, { low: 1, high: 1.3 }); k.of('plain', 0x9a4c10).turn(X, h, Z, [[q, 0.016], [0, 0.006]], 7, { low: 1, high: 0.4 }); }
+  });
 }
 
 export class Lanterns {
   constructor(scene) {
     // The glass of every lantern, in one draw. Each has its own flame: 0 is out, 1 is burning, more is flaring up.
     this.flames = LAMPS.map(([x, z, out], i) => ({ x: x + (out || 0) * 0.35, y: LAMP_Y, z, lit: true, level: 1, seed: i * 2.4, flare: 0 }));
-    this.glass = new T.InstancedMesh(new T.CylinderGeometry(0.2, 0.145, 0.42, 6), new T.MeshBasicMaterial(), LAMPS.length); this.glass.name = 'lantern glass'; this.glass.frustumCulled = false;
+    // It is brightest round the flame, and dims toward the foot and the lid.
+    const pane = new T.CylinderGeometry(0.2, 0.145, 0.42, 6, 4), heat = new Float32Array(pane.attributes.position.count * 3); for (let i = 0; i < heat.length; i += 3) { const y = pane.attributes.position.getY(i / 3) / 0.21, k = 0.42 + 0.95 * Math.exp(-((y + 0.12) ** 2) * 3.4); heat[i] = k; heat[i + 1] = k * (0.86 + 0.14 * k); heat[i + 2] = k * (0.66 + 0.3 * k); } pane.setAttribute('color', new T.BufferAttribute(heat, 3));
+    this.glass = new T.InstancedMesh(pane, new T.MeshBasicMaterial({ vertexColors: true }), LAMPS.length); this.glass.name = 'lantern glass'; this.glass.frustumCulled = false;
     const M = new T.Matrix4(); this.flames.forEach((f, i) => { this.glass.setMatrixAt(i, M.makeTranslation(f.x, f.y, f.z)); this.glass.setColorAt(i, WHITE); }); scene.add(this.glass);
     // The glow in the air round each flame: soft discs that face the camera, one draw for all of them.
     const quad = new T.PlaneGeometry(1, 1), hm = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uLamp: LIGHT.uLamp }, vertexShader: `
@@ -51,7 +56,7 @@ export class Lanterns {
 // Wheels of cheese in the stores, in cats' paws and in the street. Whoever places them uses it like an InstancedMesh: setMatrixAt(), then count.
 export class Wheels {
   constructor(stage, cap = 90) {
-    const w = new Builder().of('cheese'); cheeseWheel(w, 0, 0, 0, 0.42, 0.34); for (let i = 0; i < 4; i++) w.add(G.cyl, 0xd9780f, sin(i * 1.7) * 0.22, 0.165, cos(i * 1.7) * 0.22, 0.07, 0.03, 0.07);
+    const w = new Builder(); cheeseWheel(w, 0, 0, 0, 0.42, 0.34);
     const geo = this.geo = w.build(); geo.computeBoundingSphere(); this.paint = things(stage); this.shape = this.paint.shape([{ geo }]); this.dark = stage.shadows.moving.shape([{ geo }]);
     this.stage = stage; this.first = stage.room(cap); this.balls = new Float32Array(cap * 4); this.count = 0; this.instanceMatrix = { needsUpdate: false }; stage.players.push(this);
   }
@@ -69,8 +74,22 @@ export function storeSlot(i, out) {
 const SIZE = new T.Vector3(2.1, 2.6, 2.1);
 export class GreatWheel {
   constructor(scene, stage) {
-    const g = new Builder().of('cheese'); g.add(G.cyl, GOLD, 0, 0, 0, 1.25, 0.75, 1.25, 0, 0, PI / 2); g.of('wax').add(G.cyl, 0xe3173d, 0, 0, 0, 1.28, 0.42, 1.28, 0, 0, PI / 2); g.of('cheese');
-    for (let i = 0; i < 7; i++) for (const s of [-1, 1]) g.add(G.cyl, ROOF2, s * 0.37, sin(i * 0.9) * 0.8, cos(i * 0.9) * 0.8, 0.14 + (i % 3) * 0.05, 0.05, 0.14 + (i % 3) * 0.05, 0, 0, PI / 2);
+    // The pride of the town: a wheel taller than anyone in it, its rim waxed red between two gold hoops, the town's cat stamped on both faces.
+    const g = new Builder(), k = new Kit(g, 5), wide = 0.375;
+    k.at(0, 0, 0, 0, () => {
+      k.of('cheese', GOLD).turn(0, 0, 0, [[0, -wide], [1.02, -wide], [1.16, -0.35], [1.24, -0.25], [1.25, 0.25], [1.16, 0.35], [1.02, wide], [0, wide]], 26, { hard: 0.6, low: 0.96, high: 1 });
+      k.of('wax', 0xd0152f).turn(0, 0, 0, [[1.24, -0.19], [1.272, -0.17], [1.272, 0.17], [1.24, 0.19]], 26, { hard: 0.2, low: 1, high: 1 }); k.of('gold', 0xf8a220); for (const s of [-1, 1]) k.turn(0, s * 0.2, 0, [[1.24, -0.035], [1.28, -0.02], [1.28, 0.02], [1.24, 0.035]], 26, { hard: 0.2, low: 1, high: 1 });
+      for (let i = 0; i < 10; i++) { const a = i * PI / 5; k.at(sin(a) * 1.268, 0, cos(a) * 1.268, a, () => k.of('gold', 0xf8a220).cut([[-0.075, 0], [0, -0.1], [0.075, 0], [0, 0.1]], 0, 0.012, { c: 0.01 })); }
+    }, 0, PI / 2);
+    for (const s of [-1, 1]) k.fine(() => k.at(s * wide, 0, 0, s * PI / 2, () => {
+      const ring = (R, w, h, name, color) => k.at(0, 0, 0, 0, () => k.of(name, color).turn(0, 0, 0, [[R + w, 0], [R + w * 0.6, h], [R - w * 0.6, h], [R - w, 0]], 24, { hard: 0.3, low: 0.9, high: 1.1 }), PI / 2); ring(1.03, 0.035, 0.03, 'cheese', 0xe08a1c);
+      // The seal: a disc of red wax with a scalloped rim, and on it the town's cat in gold, with eyes, a nose and whiskers.
+      k.of('cheese', 0xb01228).cut(Array.from({ length: 24 }, (_, i) => { const q = i * PI / 12, r = i % 2 ? 0.62 : 0.68; return [cos(q) * r, sin(q) * r]; }), 0, 0.03, { c: 0.02, soft: true, low: 0.95, high: 1.05 }); k.at(0, 0, 0.03, 0, () => ring(0.55, 0.022, 0.018, 'cheese', 0xffb52e));
+      const gold = () => k.of('cheese', 0xffb52e); gold().cut(Array.from({ length: 14 }, (_, i) => [cos(i * PI / 7) * 0.33, sin(i * PI / 7) * 0.27 - 0.08]), 0.03, 0.04, { c: 0.02, soft: true, low: 0.95, high: 1.1 });
+      for (const e of [-1, 1]) { gold().cut([[e * 0.33, -0.02], [e * 0.33, 0.35], [e * 0.05, 0.16]], 0.03, 0.036, { c: 0.02 }); k.of('plain', 0x4a0a18).cut([[e * 0.13 - 0.06, -0.05], [e * 0.13, -0.1], [e * 0.13 + 0.06, -0.05], [e * 0.13, 0.03]], 0.066, 0.01, { c: 0 }); for (const q of [-0.17, -0.11]) k.block(e * 0.25, q, 0.072, 0.17, 0.02, 0.01, { c: 0, faces: 'f', rz: e * (q + 0.13) * -2 }); } k.of('plain', 0x4a0a18).cut([[-0.045, -0.13], [0, -0.18], [0.045, -0.13]], 0.066, 0.01, { c: 0 });
+      // Holes round it, each with a lip.
+      for (const [a, R, q] of [[0.5, 0.85, 0.12], [1.55, 0.84, 0.08], [2.5, 0.86, 0.11], [3.6, 0.84, 0.13], [4.55, 0.86, 0.08], [5.5, 0.84, 0.12]]) k.at(cos(a) * R, sin(a) * R, 0, 0, () => { k.of('cheese', GOLD).turn(0, 0, 0, [[q * 1.3, 0], [q * 1.05, 0.03], [q, 0.024]], 10, { hard: 0.2, low: 1, high: 1.25 }); k.of('plain', 0xa04a0c).turn(0, 0, 0, [[q, 0.024], [0, 0.006]], 10, { low: 1.1, high: 0.35 }); }, PI / 2);
+    }));
     // The group rolls about; what hangs in it turns on its axle. That mesh is only drawn while the wheel is see-through, and otherwise just says where it is.
     const geo = g.build(), mat = town(), ghost = this.ghost = new T.Mesh(geo, mat); ghost.visible = false; ghost.name = 'Great Wheel, see-through'; geo.computeBoundingSphere();
     this.group = new T.Group(); this.group.name = 'Great Wheel'; this.group.add(ghost); this.group.position.set(HOME[0], 1.5, HOME[1]); scene.add(this.group);
