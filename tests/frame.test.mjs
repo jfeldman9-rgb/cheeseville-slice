@@ -87,7 +87,7 @@ test('wherever the wide view can open, it shows Bella and most of the court toge
 const lib = new URL('../vendor/three.module.js', import.meta.url).href;
 registerHooks({ resolve: (name, from, next) => name === 'three' ? { url: lib, shortCircuit: true } : next(name, from) });
 const pen = new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => { t[k] = v; return true; } }); globalThis.document = { createElement: () => ({ getContext: () => pen }) };
-const T = await import('three'), { World } = await import('../src/world.js'), { Foliage } = await import('../src/foliage.js'), { View } = await import('../src/view.js'), { heading } = await import('../src/radar.js');
+const T = await import('three'), { World } = await import('../src/world.js'), { Foliage } = await import('../src/foliage.js'), { View } = await import('../src/view.js'), { heading } = await import('../src/radar.js'), { Troupe, poseOf } = await import('../src/actors.js'), { Stage } = await import('../src/batch.js'), { createCharacter } = await import('../src/characters.js');
 const scene = new T.Scene(), world = new World(scene), foliage = new Foliage({ scene, world, tier: { name: 'phone' }, step: {} }); scene.fog ||= new T.Fog(0, 1, 100); scene.updateMatrixWorld(true);
 const at0 = { moon: world.moonDisc.position.toArray(), glow: world.backdrop.u.uMoonAt.value.toArray() }, V3 = T.Vector3, still = { phase: 'open', n: 0, pos: 'main' };
 // The view as the game makes it, without the parts that draw.
@@ -217,4 +217,14 @@ test('what the low camera leaves out of the town changes no pixel, and saves a f
   const hills = v.lots.at(-1); assert.equal(hills.mesh.name, 'mountains, square by square'); assert.ok(hills.mesh.geometry.drawRange.count > 0 && hills.mesh.geometry.drawRange.count < hills.index.count * 0.6, 'the mountains behind her are left out');
   // For every other view, and for any other camera, the town is the one it always was.
   v.mode = 'window'; scene.onBeforeRender(null, scene, v.camera, null); assert.ok(v.lots.every(o => o.mesh.layers.mask === 0) && fixed.every(f => f.parts.some(m => m.layers.mask === 1))); v.mode = 'night'; v.size = { w: 390, h: 844 }; v.camera.aspect = 390 / 844;
+});
+
+test('on a phone a cat far down the street is the same cat without his trim, and only those who can show throw a shadow', () => {
+  const v = LOWS[0], stage = Stage.of(scene), cats = (v.troupes = Object.fromEntries(['grunt', 'zoomie', 'chonk'].map(n => [n, new Troupe(scene, n)]))).grunt; v.desktop = null; v.shadows = { near: { target: { position: new V3(0, 0, 3) } } }; const { fill } = cats, first = fill.used; v.thinOut();
+  // Corner for corner, joints and all: the plain cat is the first part of each limb of the whole one.
+  const parts = createCharacter('grunt'), at = (from, c, a) => fill.data[((from + Math.floor(c / 144)) * fill.step + 1) * 4 + c % 144 * 12 + a]; let from = 0, to = 0, off = 0; for (const k of cats.keys) { const all = parts[k].attributes.position.count, few = parts[k].userData.shell || all; for (let i = 0; i < few; i++) for (let a = 0; a < 12; a++) if (at(first, to + i, a) !== at(cats.body.first, from + i, a)) off++; from += all; to += few; }
+  assert.equal(off, 0); assert.ok(to < from * 0.62, `${to / 3} of ${from / 3} triangles`);
+  const cost = (low, spots) => { v.low = low; for (const t of Object.values(v.troupes)) t.begin(); for (const [x, z] of spots) cats.push({ x, z, yaw: 0, scale: 1, bare: true }, poseOf('march', 1)); scene.onBeforeRender(null, scene, v.camera, null); return [fill.n, stage.shadows.moving.n]; }; stand(v, 0, 9.5, { yaw: 0, wide: 0 }); v.camera.updateProjectionMatrix();
+  const near = [[0, 5], [1, 0]], far = [[0, -10], [-1, -14]], gone = [[12, 5], [0, 25]]; assert.deepEqual(cost(true, near), cost(false, near), 'near ones are left as they are');
+  const [a, b] = cost(true, far), [c, d] = cost(false, far); assert.ok(a < c * 0.7 && b < d, `${a} of ${c}, ${b} of ${d}`); assert.deepEqual(cost(true, gone), cost(true, []), 'as if they were not there'); v.low = true;
 });
