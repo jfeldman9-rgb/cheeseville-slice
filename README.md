@@ -15,18 +15,21 @@ Then open http://localhost:8000/. All paths are relative, so it also works from 
 | Action | Desktop | Phone |
 |---|---|---|
 | Move | WASD or arrows | Drag on the left |
-| Crown Combo | J or left click | Crown |
-| Mayor's Bark | K | Bark |
-| Wheel Roll | Space | Roll |
+| Paw Swipe: paw, paw, then a crown headbutt | J or left click | Paw Swipe |
+| Bark | K | Bark |
+| Roll: ride a cheese wheel | Space | Roll |
 | Squad: with me / hold here | L | Squad button |
 | "Now, Bella!" | E twice | Tap Indy twice |
 | Town map (half speed) | Tab | Minimap |
 | Pause | Esc or P | Pause button |
 | Sound on or off | Speaker button | Speaker button |
 | Skip the camera drop | Any key or click | Tap |
+| Skip the Night One lesson | Skip button | Skip button |
 
 ## Rules worth knowing
 
+- Night One teaches Paw Swipe, Bark and Roll with one prompt each, starting 4.5 seconds in. A prompt goes when the player uses the move, or after 6 seconds. The night carries on meanwhile.
+- The first time each move hits a cat after the page loads, a comic burst names it: "PAW SWIPE!", "CROWN HEADBUTT!", "BARK!" and "CHEESE ROLL!".
 - Hold the Great Wheel until dawn: 150 s on Night One, 165 s on Night Two. The strip of sky across the top shows the moon crossing, cat eyes where each wave comes, and the time left. The night is lost only if the Great Wheel leaves by the gate.
 - Only a net keeps a cat. Beaten once, a cat loses its helmet, runs, and is back bareheaded 9 seconds later. Beaten again, it sits dizzy for 5 seconds (three stars, then two, then one) and gets up. No cat is ever harmed.
 - A dizzy cat weighs nothing: one knock, Bark, Roll or a flick from Indy sends it into a net within 8 m, and the Poms drag it to one.
@@ -55,6 +58,8 @@ Then open http://localhost:8000/. All paths are relative, so it also works from 
 | `src/geom.js`, `src/actors.js`, `src/world.js` | Geometry helpers, instanced drawing and poses, the district |
 | `src/frame.js` | Where the night camera stands for each screen shape |
 | `src/view.js` | Camera, animation, effects |
+| `src/moves.js` | The names, keys and descriptions of Bella's moves, and the Night One lesson |
+| `src/movefx.js` | How her moves look: the slash, the gold flash, the shockwave and the wheel she rides |
 | `src/quality.js` | Lowers sharpness, then shadows, when frames are rough, and brings them back when they are smooth |
 | `src/ui.js`, `src/input.js`, `src/audio.js`, `src/perf.js`, `src/main.js` | Screens, controls, synthesized sound, frame timing, game flow |
 | `tests/` | Rule tests and scripted players |

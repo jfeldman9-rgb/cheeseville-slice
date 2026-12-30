@@ -4,7 +4,7 @@ import * as T from 'three';
 import { toon, outline, shellOf } from './geom.js';
 import { FACTORIES, PIVOT, createCharacter } from './characters.js';
 
-const root = new T.Matrix4(), part = new T.Matrix4(), tmp = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), s = new T.Vector3(1, 1, 1), one = new T.Vector3(1, 1, 1), tone = new T.Color();
+const root = new T.Matrix4(), part = new T.Matrix4(), tmp = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), s = new T.Vector3(1, 1, 1), one = new T.Vector3(1, 1, 1), big = new T.Vector3(), tone = new T.Color();
 const ZERO = [0, 0, 0];
 export const LOOSE = { grunt: 24, zoomie: 8, chonk: 3 };       // helmets that can lie about in the street
 
@@ -48,7 +48,7 @@ export class Troupe {
   begin() { this.n = 0; this.cut = false; for (const p of this.parts) p.n = p.near = 0; }
   // Everyone pushed after this is far away and goes without an outline.
   split() { this.cut = true; for (const p of this.parts) p.near = p.n; }
-  // r: x y z yaw scale, optional pitch/roll/sq (squash)/bare (no helmet). pose: part -> [rx, ry, rz]
+  // r: x y z yaw scale, optional pitch/roll/sq (squash)/bare (no helmet). pose: part -> [rx, ry, rz], with an optional fourth number for its size
   push(r, pose, tint = 0xffffff) {
     if (this.n >= this.cap) return;
     const sq = r.sq || 1, k = r.scale || 1;
@@ -58,7 +58,7 @@ export class Troupe {
       if (r.bare && p === this.hat) continue;
       for (const k of p.keys) {
         const a = pose[p === this.hat ? 'head' : k] || ZERO, o = PIVOT[k];
-        part.compose(v.set(o[0], o[1], o[2]), q.setFromEuler(e.set(a[0], a[1], a[2], 'YXZ')), one);
+        part.compose(v.set(o[0], o[1], o[2]), q.setFromEuler(e.set(a[0], a[1], a[2], 'YXZ')), a[3] ? big.setScalar(a[3]) : one);
         p.mesh.setMatrixAt(p.n, tmp.multiplyMatrices(root, part));
         p.mesh.setColorAt(p.n++, tone);
       }
@@ -87,7 +87,14 @@ export function pose(kind, t, x = 0) {
   const s = Math.sin, a = s(t * 14) * 0.9;
   switch (kind) {
     case 'run': return { legL: [a], legR: [-a], armL: [-a * 0.8, 0, 0.2], armR: [a * 0.8, 0, -0.2], tail: [0, s(t * 9) * 0.4, 0], cape: [0.45 + s(t * 14) * 0.12, 0, 0], head: [s(t * 14) * 0.05, 0, s(t * 7) * 0.05] };
-    case 'swing': return { armL: [-1.7 + x * 2, 0, 0.5], armR: [-1.7 + x * 2, 0, -0.5], cape: [0.9, x * 1.5, 0], head: [-0.15, 0, 0], tail: [0, 0.5, 0] };
+    // Bella's combo: right paw, left paw, then the crown. x runs from 0 to 1 through the hit. The paw swells as it flies, and so does the crown.
+    case 'swipeR': case 'swipeL': {
+      const m = kind === 'swipeR' ? 1 : -1, go = 1 - (1 - Math.min(1, x / 0.6)) ** 3, [hit, rest] = m > 0 ? ['armR', 'armL'] : ['armL', 'armR'];
+      return { [hit]: [-1.5, m * (-1.4 + go * 2.6), 0, 1.25 + 1.25 * s(Math.PI * Math.min(1, x * 1.15))], [rest]: [0.7, 0, m * 0.5], head: [0, m * (go - 0.5) * 0.7, 0], cape: [0.7, m * (0.5 - go) * 1.2, 0], tail: [0, m * (0.5 - go) * 1.6, 0] };
+    }
+    case 'butt': { const go = Math.min(1, Math.max(0, (x - 0.38) / 0.16)); return { head: [-0.55 + go * 1.05, 0, 0, 1 + go * (1 - x) * 0.75], armL: [0.5 + go * 0.8, 0, 0.6], armR: [0.5 + go * 0.8, 0, -0.6], legL: [go * 0.7], legR: [-go * 0.5], cape: [0.2 + go * 1.1, 0, 0], tail: [-go * 0.5, 0, 0] }; }
+    // Trotting on top of the wheel with her arms out for balance.
+    case 'ride': return { legL: [s(t * 24) * 1.1], legR: [-s(t * 24) * 1.1], armL: [-0.2, 0, 1.75 + s(t * 15) * 0.3], armR: [-0.2, 0, -1.75 + s(t * 15) * 0.3], head: [-0.1, 0, s(t * 15) * 0.08], cape: [0.95 + s(t * 20) * 0.12, 0, 0], tail: [0, s(t * 20) * 0.6, 0] };
     case 'slash': return { armR: [-2.2 + x * 2.6, 0, -0.3], armL: [0.4, 0, 0.3], cape: [0.7, 0, 0] };
     case 'bark': return { head: [-0.35, 0, 0], armL: [0.6, 0, 0.6], armR: [0.6, 0, -0.6], cape: [0.8, 0, 0] };
     case 'reach': return { armL: [-1.5, 0, 0.1], armR: [-1.5, 0, -0.1], legL: [a * 0.8], legR: [-a * 0.8], tail: [0, s(t * 8) * 0.3, 0], cape: [0.2, 0, 0] };

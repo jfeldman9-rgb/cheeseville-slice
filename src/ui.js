@@ -1,6 +1,7 @@
 // DOM screens and HUD.
 import { CARDS, SPOTS, SPOT, POSTS, AGES, NIGHTS, LAST_LIGHT, WHEEL_MEDAL } from './config.js';
 import * as P from './plan.js';
+import { MOVES, LESSONS } from './moves.js';
 
 export const $ = s => document.querySelector(s);
 const ICON = {
@@ -14,6 +15,17 @@ const MARK = {
   paw: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="16" rx="5.5" ry="4.5"/><circle cx="5" cy="10" r="2.4"/><circle cx="9.5" cy="6" r="2.4"/><circle cx="14.5" cy="6" r="2.4"/><circle cx="19" cy="10" r="2.4"/></svg>',
   wheel: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ffc53d"/><circle cx="9" cy="9" r="2.2" fill="#8a4a00"/><circle cx="15" cy="13" r="2.6" fill="#8a4a00"/><circle cx="9" cy="16" r="1.6" fill="#8a4a00"/></svg>',
 };
+const BUTTON = { swipe: '#bAttack', bark: '#bBark', roll: '#bRoll' };
+// A comic burst round a box w by h: walk round its edge and pull every other point outward, by a little and a lot in turn.
+const SPIKE = 15;
+function burst(w, h) {
+  const n = Math.round((w + h) / 26) * 4, at = [];
+  for (let i = 0; i < n; i++) {
+    let d = (i + 0.5) * 2 * (w + h) / n, x = 0, y; if (d < w) { x = d; y = 0; } else if ((d -= w) < h) { x = w; y = d; } else if ((d -= h) < w) { x = w - d; y = h; } else y = h - (d - w);
+    const k = i % 2 ? 0 : i % 4 ? SPIKE * 0.6 : SPIKE; at.push(`${(x + (x / w * 2 - 1) * k).toFixed(1)} ${(y + (y / h * 2 - 1) * k).toFixed(1)}`);
+  }
+  return `M${at.join('L')}z`;
+}
 const medal = (on, t) => `<li class="${on ? 'on' : ''}"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14"/><path d="M9 16.5l5 5L23.5 11"/></svg><span>${t}${on ? '' : ' <i>(not yet)</i>'}</span></li>`;
 const pct = f => Math.round((f || 0) * 100) + '%';
 const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
@@ -34,6 +46,7 @@ export class UI {
     this.edges = [0, 1, 2].map(() => { const d = document.createElement('div'); d.hidden = true; d.innerHTML = '<i></i><span></span>'; $('#edges').append(d); return d; });
     $('#winded').innerHTML = '<i></i>'.repeat(6);
     this.pops = [0, 1, 2, 3].map(() => { const d = document.createElement('b'); d.hidden = true; $('#pops').append(d); return { d, until: 0 }; });
+    this.names = [0, 1].map(() => { const el = document.createElement('b'); el.hidden = true; el.innerHTML = '<svg><path/></svg><span></span>'; $('#names').append(el); return { el, until: 0, box: null }; });
     // Daisy's memory, pinned to the route the player defended most.
     this.memo = document.createElement('div'); this.memo.className = 'memo'; $('#spots').append(this.memo);
   }
@@ -111,6 +124,7 @@ export class UI {
       while (put.some(o => Math.abs(o.x - x) < 130 && Math.abs(o.y - y) < 28)) y += 30;       // two nets at once stack up instead of overlapping
       put.push({ x, y }); p.d.style.left = x + 'px'; p.d.style.top = y + 'px';
     }
+    for (const n of this.names) show(n.el, n.until > now);
     show($('#call'), this.callUntil > now); show($('#shout'), this.shoutUntil > now); show($('#hint'), this.hintUntil > now);
   }
   // The strip of sky: the moon crosses it, cat eyes show when each wave comes, and the right end is dawn.
@@ -125,6 +139,30 @@ export class UI {
     el.classList.toggle('light', left <= LAST_LIGHT); if (left % 10 === 0 || !left) el.setAttribute('aria-label', left ? `Dawn in ${m} minutes ${s} seconds` : 'Dawn');
   }
   pop(text, x, z, now) { const p = this.pops.find(q => q.until <= now) || this.pops[0]; Object.assign(p, { x, z, until: now + 1.3 }); p.d.textContent = text; p.d.style.animation = 'none'; void p.d.offsetWidth; p.d.style.animation = ''; }
+  // A move's name in a comic burst. It stays put once shown: beside Bella on the side she is not hitting, or else in the nearest
+  // place that is clear of the buttons and everything else on screen and hides as little of her as possible.
+  name(k, sim, now) {
+    const v = this.view, b = sim.bella, n = this.names.find(q => q.until <= now) || this.names[0], el = n.el, { sin, cos, min, max, abs } = Math; n.until = 0;
+    el.className = k; el.lastElementChild.textContent = MOVES[k].shout; show(el, true);
+    const bw = el.offsetWidth, bh = el.offsetHeight, w = bw / 2 + SPIKE + 2, h = bh / 2 + bw * 0.044 + SPIKE + 2; el.querySelector('path').setAttribute('d', burst(bw, bh));
+    const feet = v.project(b.x, 0, b.z), head = v.project(b.x, 3.2, b.z), hit = v.project(b.x + sin(b.face) * 2, 0, b.z + cos(b.face) * 2), s = v.safe || { l: 0, r: 0, t: 0, b: 0 }, left = s.l + w, right = v.size.w - s.r - w, foot = v.size.h - s.b - h;
+    const boxes = [...(v.hudBoxes || []), ...['#call', '#hint', '#haul', '#lesson', '#shout'].map(q => this.boxOf(q)), ...this.names.map(q => q.until > now && q.box)].filter(Boolean);
+    const wantX = max(left, min(right, feet.x)), wantY = hit.y < feet.y - 12 ? feet.y + h + 4 : head.y - h; let best = { x: wantX, y: max(s.t + h, min(foot, wantY)), cost: 1e9 };
+    for (const x of [wantX, ...boxes.flatMap(r => [r.l - w, r.r + w])]) if (x >= left && x <= right) for (let y = s.t + h; y <= foot; y += 4) {
+      const hides = abs(x - feet.x) < w + 30 ? max(0, min(y + h, feet.y) - max(y - h, head.y)) : 0, cost = abs(x - wantX) + abs(y - wantY) + hides * 4;
+      if (cost < best.cost && !boxes.some(r => x + w > r.l && x - w < r.r && y + h > r.t && y - h < r.b)) best = { x, y, cost };
+    }
+    n.box = { l: best.x - w, r: best.x + w, t: best.y - h, b: best.y + h }; n.until = now + 1.4; el.style.left = best.x + 'px'; el.style.top = best.y + 'px'; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  }
+  // Night One's lesson: the button to try lights up, and a card beside the buttons shows its picture, its name and what it does.
+  lesson(l, touch, hide) {
+    const k = hide ? null : l.move, shown = k && `${k}${l.learned}`; if (this.taught === shown) return;
+    this.taught = shown; this.boxes = null; for (const m of LESSONS) $(BUTTON[m]).classList.toggle('teach', m === k && !l.learned);
+    const el = $('#lesson'), m = MOVES[k]; show(el, !!k); if (!k) return;
+    el.classList.toggle('done', l.learned); el.querySelector('b').innerHTML = l.learned ? 'Nice!' : touch ? `Tap ${m.name}` : `Press <kbd>${m.key}</kbd> to ${m.name}`; if (el.dataset.move === k && l.learned) return;
+    el.dataset.move = k; el.querySelector('i').innerHTML = $(`${BUTTON[k]} svg`).outerHTML; el.querySelector('p').textContent = m.does; el.querySelector('small').textContent = `${l.step + 1} of ${LESSONS.length}`;
+    for (const a of [el, el.querySelector('i')]) { a.style.animation = 'none'; void a.offsetWidth; a.style.animation = ''; }
+  }
   pullers(sim) { const n = sim.cats.filter(c => c.state === 'haul').length; return n < 2 ? 'A cat has the Great Wheel!' : `${n} cats have the Great Wheel!`; }
   shout(text, now, s = 1.2) { $('#shout p').textContent = text; this.shoutUntil = now + s; }
   call(e, now) { $('#call p').textContent = e.text; $('#callDir').hidden = e.x === null; this.callAt = e; this.boxes = null; this.callUntil = now + 2.8; }
@@ -137,7 +175,7 @@ export class UI {
     if (v.mode === 'now') { for (const el of this.edges) show(el, false); return; }         // nothing but the shout on screen
     if (g.moving && !v.visible(g.x, g.z)) list.push({ x: g.x, z: g.z, k: 'wheel', p: -100 });
     for (const c of sim.cats) { if (!sim.active(c) || c.state === 'hole' || c.z < -19 || v.visible(c.x, c.z)) continue; const d = Math.hypot(c.x - sim.bella.x, c.z - sim.bella.z); list.push({ x: c.x, z: c.z, k: c.carry || c.state === 'haul' ? 'wheel' : 'paw', p: d - (c.carry ? 50 : 0) }); }
-    list.sort((a, b) => a.p - b.p); const up = `${$('#call').hidden}${$('#hint').hidden}${$('#haul').hidden}`; if (!this.boxes || this.up !== up) { this.up = up; this.boxes = [this.boxOf('#call'), this.boxOf('#hint'), this.boxOf('#haul')].filter(Boolean); }
+    list.sort((a, b) => a.p - b.p); const up = `${$('#call').hidden}${$('#hint').hidden}${$('#haul').hidden}`; if (!this.boxes || this.up !== up) { this.up = up; this.boxes = ['#call', '#hint', '#haul', '#lesson'].map(q => this.boxOf(q)).filter(Boolean); }
     const boxes = [...(v.hudBoxes || []), ...this.boxes], { w, h } = v.size, out = [], s = v.safe || { l: 0, r: 0, t: 0, b: 0 }, cx = (w + s.l - s.r) / 2, cy = (h + s.t - s.b) / 2, hx = (w - s.l - s.r) / 2 - 38, hy = (h - s.t - s.b) / 2 - 38;
     for (const m of list) {
       if (out.length === 3) break;

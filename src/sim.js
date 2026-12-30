@@ -10,6 +10,7 @@ const { hypot, atan2, sin, cos, min, max, abs, PI } = Math;
 const clamp = (v, a, b) => min(b, max(a, v));
 const angDiff = (a, b) => atan2(sin(a - b), cos(a - b));
 const dist = (a, b) => hypot(a.x - b.x, a.z - b.z);
+export const BARK_REACH = 6.5, BARK_HALF = 0.8;      // metres, and half the cone in radians; the shockwave is drawn to match
 const GUARD_R = 5.5;            // Bella this close to the Great Wheel keeps the cats from starting to haul it
 const ACTIVE = new Set(['walk', 'chew', 'sniff', 'vault', 'grab', 'flee', 'haul', 'hole']);
 
@@ -63,7 +64,7 @@ export class Sim {
 
     this.bella = {
       x: 0, z: 9.5, face: PI, r: 0.45, pluck: 6, maxPluck: 6, hurt: 0, curl: 0, safe: 0,
-      combo: 0, comboT: 0, strike: 0, struck: true, queued: false, lunge: null,
+      combo: 0, comboT: 0, strike: 0, strikeT: 1, struck: true, queued: false, lunge: null,
       barkCool: 0, roll: 0, rollCool: 0, rollX: 0, rollZ: 0, rollHit: new Set(), moving: false,
     };
     this.indy = { x: -1.4, z: 8.2, face: PI, cool: 0, slash: 0, moving: false };
@@ -346,6 +347,7 @@ export class Sim {
         const side = (c.x - b.x) * b.rollZ - (c.z - b.z) * b.rollX > 0 ? 1 : -1, v = hypot(b.rollX, b.rollZ);
         this.hit(c, c.type === 'chonk' ? 3 : 1.5, (b.rollX + side * b.rollZ) / v, (b.rollZ - side * b.rollX) / v, 7);
         c.stun = max(c.stun, 0.8); this.toss(c);
+        this.emit('bowl', { x: c.x, z: c.z });
       }
       return;
     }
@@ -358,7 +360,7 @@ export class Sim {
     if (b.queued) {
       b.queued = false;
       b.combo = b.comboT > 0 ? b.combo % 3 + 1 : 1;
-      b.comboT = 0.75; b.strike = b.combo === 3 ? 0.4 : 0.28; b.struck = false;
+      b.comboT = 0.75; b.strike = b.strikeT = b.combo === 3 ? 0.4 : 0.28; b.struck = false;
       const want = m > 0.2 ? atan2(mx, mz) : null;
       const t = this.nearest(b, 3.4, want === null ? null : c => abs(angDiff(atan2(c.x - b.x, c.z - b.z), want)) < 1.3) || this.nearest(b, 2);
       if (t) {
@@ -366,7 +368,7 @@ export class Sim {
         const gap = max(0, dist(t, b) - t.r - 0.8), v = gap / 0.12;
         b.lunge = [sin(b.face) * v, cos(b.face) * v];
       } else { if (want !== null) b.face = want; b.lunge = [sin(b.face) * 4, cos(b.face) * 4]; }
-      this.emit('swing', { combo: b.combo });
+      this.emit('swing', { combo: b.combo, face: b.face });
       return;
     }
     if (m > 0.12) {
@@ -408,7 +410,7 @@ export class Sim {
         c.stun = max(c.stun, 1.6);
       }
     }
-    this.emit('strike', { x: b.x + sin(b.face), z: b.z + cos(b.face), n, third });
+    this.emit('strike', { x: b.x + sin(b.face), z: b.z + cos(b.face), face: b.face, n, third });
   }
   bark() {
     const b = this.bella;
@@ -416,17 +418,19 @@ export class Sim {
     if (t) b.face = atan2(t.x - b.x, t.z - b.z);
     b.barkCool = 1.4;
     if (t) this.barkTarget = t;
+    let n = 0;
     for (const c of this.cats) {
       if (!this.hittable(c)) continue;
       const d = dist(c, b), a = atan2(c.x - b.x, c.z - b.z);
-      if (d > 6.5 + c.r || abs(angDiff(a, b.face)) > 0.8) continue;
+      if (d > BARK_REACH + c.r || abs(angDiff(a, b.face)) > BARK_HALF) continue;
+      n++;
       this.dropWheel(c);
       if (c.state === 'haul' || c.state === 'grab' || c.state === 'chew') { c.state = 'walk'; this.route(c); }
       if (this.toss(c, a)) continue;
       if (c.type === 'chonk') { c.kx += sin(a) * 2; c.kz += cos(a) * 2; } else { c.kx += sin(a) * 9; c.kz += cos(a) * 9; c.stun = max(c.stun, 0.6); }
       c.attack = 0;
     }
-    this.emit('bark', { x: b.x, z: b.z, face: b.face, target: t && t.id });
+    this.emit('bark', { x: b.x, z: b.z, face: b.face, target: t && t.id, n });
   }
   burst(at, r, dmg) {
     for (const c of this.cats) if (this.hittable(c) && dist(c, at) < r) {

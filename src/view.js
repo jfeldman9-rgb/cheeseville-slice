@@ -5,6 +5,7 @@ import { Troupe, poseOf, LOOSE } from './actors.js';
 import { Builder, G, toon, glow } from './geom.js';
 import { SPOT, SPOTS, CATS, HOME, DAZE_TIME, LAST_LIGHT } from './config.js';
 import { nightShot, nightView, LENS, CROWD, THIN, beside } from './frame.js';
+import { MoveFx, RIDE_R } from './movefx.js';
 
 const { sin, cos, min, max, PI, hypot, atan2 } = Math;
 const PLAN_FOV = 14;               // a long lens keeps rooftops from leaning over the map
@@ -53,9 +54,8 @@ export class View {
     const mk = (geo, color, opacity) => { const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })); m.visible = false; m.renderOrder = 2; s.add(m); return m; };
     this.warns = Array.from({ length: 6 }, () => ({ ring: mk(ringGeo, 0xff4a7a, 0.95), disc: mk(disc, 0xff2f6a, 0.35), t: 0, d: 1, r: 1 }));
     this.pulses = Array.from({ length: 8 }, () => ({ m: mk(ringGeo, 0xffe17a, 0.8), t: 0, d: 1, r: 1 }));
-    this.cone = mk(new T.RingGeometry(0.5, 6.5, 24, 1, -0.8, 1.6).rotateZ(-PI / 2).rotateX(-PI / 2), 0xffe9a0, 0.5); this.coneT = 0;
     this.halo = mk(ringGeo, 0xffd95a, 0.75); this.mark = mk(ringGeo, 0xffffff, 0.9);
-    this.arcs = mk(new T.RingGeometry(0.75, 1.9, 20, 1, -1.2, 2.4).rotateZ(-PI / 2).rotateX(-PI / 2), 0xfff2c0, 0.6); this.arcT = 0;
+    this.moves = new MoveFx(s);
     // cheese-string domes over netted cats
     const d = new Builder(); for (let i = 0; i < 6; i++) d.add(G.ring, 0xffdf70, 0, 0, 0, 1, 1, 0.35, 0, i * PI / 6); for (const y of [0.3, 0.7]) d.add(G.ring, 0xffdf70, 0, y, 0, Math.sqrt(1 - y * y), Math.sqrt(1 - y * y), 0.35, PI / 2);
     const dg = d.build(); this.domes = Array.from({ length: 6 }, () => { const m = new T.Mesh(dg, toon({ transparent: true, opacity: 0.5 })); m.visible = false; s.add(m); return { m, t: 0 }; });
@@ -177,9 +177,11 @@ export class View {
   react(e) {
     switch (e.type) {
       case 'hit': this.bitsAt(e.x, e.z, e.dmg >= 1 ? 6 : 2, 0xffe9a8, 4, 0.9); break;
-      case 'strike': this.arcT = 0.16; if (e.third && e.n) this.shake = 0.15; break;
-      case 'bark': this.coneT = 0.35; this.cone.position.set(e.x, 0.3, e.z); this.cone.rotation.y = e.face; break;
+      case 'swing': this.moves.swing(e); break;
+      case 'strike': if (!e.third) break; this.moves.crown(e); this.pulse(e.x, e.z, 2.3, 0xffc53d, 0.4); this.bitsAt(e.x, e.z, e.n ? 12 : 5, 0xffd95a, 5, 1.1); if (e.n) this.shake = 0.15; break;
+      case 'bark': this.moves.bark(e); break;
       case 'roll': case 'bounce': this.bitsAt(e.x, e.z, 5, 0xffc53d, 3, 0.3); break;
+      case 'bowl': this.bitsAt(e.x, e.z, 7, 0xffc53d, 5, 0.6); break;
       case 'warn': { const w = this.warns.find(q => q.t <= 0) || this.warns[0]; w.t = w.d = e.t; w.r = e.r; w.id = e.id; w.ring.position.set(e.x, 0.2, e.z); w.disc.position.set(e.x, 0.19, e.z); break; }
       case 'smash': this.shake = 0.35; this.bitsAt(e.x, e.z, 16, 0xcdb0dc, 6, 0.2); this.pulse(e.x, e.z, 3, 0xff7aa0); break;
       case 'wallbreak': this.shake = 0.3; this.bitsAt(e.x, e.z, 30, 0xffb03a, 6, 0.8); break;
@@ -244,15 +246,19 @@ export class View {
     this.renderer.render(this.scene, this.camera);
   }
   drawSim(dt, sim, at, t) {
+    this.moves.warm(this.renderer, this.camera, this.scene);
     const W = this.world, R = this.troupes, b = sim.bella, turnY = (e, k = 14) => { e.vy_ = e.vy_ === undefined ? e.face : e.vy_ + atan2(sin(e.face - e.vy_), cos(e.face - e.vy_)) * min(1, dt * k); return e.vy_; };
     W.court.rotation.y = -sim.court.angle;
     if (sim.court.phase === 'rumble') W.court.position.y = sin(t * 60) * 0.03; else W.court.position.y = 0;
     let p = at(b); b.vx = p.x; b.vz = p.z;
     const r = { x: p.x, z: p.z, yaw: turnY(b, 20), scale: SIZE.bella };
     this.halo.visible = true; this.halo.position.set(p.x, 0.17, p.z); this.halo.scale.setScalar(1.02);
-    this.roller = 0;
-    if (b.curl > 0) { r.sq = 0.6 + sin(t * 3) * 0.03; r.y = 0; R.bella.push(r, poseOf('dizzy', t * 0.4)); } else if (b.roll > 0) { r.y = 1.28; this.roller = 1; R.bella.push(r, poseOf('up', t)); } else if (b.strike > 0) { r.y = b.combo === 3 ? sin(min(1, b.strike / 0.4) * PI) * 0.4 : 0; r.yaw += b.combo === 2 ? -0.5 + b.strike * 3 : 0; R.bella.push(r, poseOf('swing', t, 1 - b.strike / 0.3)); } else if (b.barkCool > 1.1) R.bella.push(r, poseOf('bark', t)); else R.bella.push({ ...r, y: b.moving ? Math.abs(sin(t * 14)) * 0.09 : 0 }, poseOf(b.moving ? 'run' : 'idle', t), b.hurt > 0 && sin(t * 40) > 0 ? 0xff9aa8 : 0xffffff);
-    this.arcYaw = b.face;
+    // Rolling, she hops onto a wheel of cheese. It goes to crumbs when the roll ends, and she drops back down.
+    const rolling = b.roll > 0 && b.curl <= 0; this.up = (this.up || 0) + ((rolling ? 1 : 0) - (this.up || 0)) * (1 - Math.exp(-dt * 26)); if (this.up < 0.01) this.up = 0;
+    this.moves.follow(p.x, p.z, r.yaw, rolling ? this.up : 0, dt); r.y = this.up * (RIDE_R * 2 - 0.05);
+    if (this.rode && !rolling) this.bitsAt(p.x, p.z, 16, 0xffc53d, 4, 0.7); this.rode = rolling;
+    if (rolling && Math.random() < dt * 40) this.bitsAt(p.x - sin(r.yaw) * 0.8, p.z - cos(r.yaw) * 0.8, 1, 0xffd95a, 2, 0.2);
+    if (b.curl > 0) { r.sq = 0.6 + sin(t * 3) * 0.03; R.bella.push(r, poseOf('dizzy', t * 0.4)); } else if (rolling) { r.y += Math.abs(sin(t * 24)) * 0.06; r.roll = sin(t * 15) * 0.1; r.pitch = 0.12; R.bella.push(r, poseOf('ride', t)); } else if (b.strike > 0) this.strikePose(b, r, t); else if (b.barkCool > 1.1) { r.sq = 1.08; R.bella.push(r, poseOf('bark', t)); } else { r.y += b.moving ? Math.abs(sin(t * 14)) * 0.09 : 0; R.bella.push(r, poseOf(b.moving ? 'run' : 'idle', t), b.hurt > 0 && sin(t * 40) > 0 ? 0xff9aa8 : 0xffffff); }
     const i = sim.indy; p = at(i);
     R.indy.push({ x: p.x, z: p.z, yaw: turnY(i), scale: SIZE.indy, y: i.moving ? Math.abs(sin(t * 15)) * 0.08 : 0 }, i.slash > 0 ? poseOf('slash', t, 1 - i.slash / 0.3) : sim.court.phase === 'rumble' && sim.court.shout ? poseOf('up', t) : poseOf(i.moving ? 'run' : 'idle', t + 1));
     for (const m of sim.poms) { p = at(m); const k = m.dizzy > 0 ? 'dizzy' : m.tug ? 'reach' : m.moving ? 'run' : 'idle'; R.pom.push({ x: p.x, z: p.z, yaw: turnY(m), scale: SIZE.pom, sq: m.dizzy > 0 ? 0.7 : 1, y: m.moving ? Math.abs(sin(t * 15 + m.i)) * 0.08 : 0 }, poseOf(k, t + m.i * 0.7)); }
@@ -262,7 +268,6 @@ export class View {
     const wheel = (x, y, z, rx = 0, ry = 0, rz = 0, k = 1) => { if (nw < 90) W.wheels.setMatrixAt(nw++, M.compose(v.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz, 'YXZ')), one.setScalar(k))); };
     for (let k = 0; k < min(60, sim.wheels); k++) { W.storeSlot(k, slot); wheel(slot.x, slot.y, slot.z); }
     for (const w of sim.dropped) wheel(w.x, 0.5 + Math.abs(sin(t * 4)) * 0.2, w.z, PI / 2, t * 2);
-    if (this.roller) wheel(b.vx, 0.64, b.vz, t * 20, b.vy_, PI / 2, 1.52);
     // Near cats first, with outlines. Then the far ones without.
     const near = c => hypot(c.x - this.look.x, c.z - this.look.z) < OUTLINE_R, cats = [...sim.cats.filter(near), null, ...sim.cats.filter(c => !near(c))]; let stars = 0;
     this.drawHelmets(dt, sim, false);
@@ -298,6 +303,13 @@ export class View {
       if (m.ring && !it.spent && !(it.type === 'net' && it.cool > 0)) { m.ring.material.opacity = (it.type === 'wall' ? 0.22 : 0.6) + sin(t * 4) * 0.12; m.ring.material.color.set(it.fuse > 0 ? 0xffffff : 0xffd84a); }
     }
   }
+  // Two swipes turn her from side to side. For the headbutt she rears back, then throws herself forward behind the crown.
+  strikePose(b, r, t) {
+    const x = 1 - b.strike / b.strikeT;
+    if (b.combo < 3) { r.yaw += (b.combo === 1 ? 1 : -1) * (sin(min(1, x / 0.6) * PI / 2) * 1.1 - 0.6) * (1 - x * x); r.pitch = 0.16 * sin(x * PI); this.troupes.bella.push(r, poseOf(b.combo === 1 ? 'swipeR' : 'swipeL', t, x)); return; }
+    r.y += sin(x * PI) * 0.4; r.pitch = x < 0.38 ? -0.42 * sin(x / 0.38 * PI / 2) : x < 0.54 ? lerp(-0.42, 0.85, (x - 0.38) / 0.16) : 0.85 * (1 - ease((x - 0.54) / 0.46));
+    this.troupes.bella.push(r, poseOf('butt', t, x));
+  }
   drawEyes(sim, t) {
     let soon = sim.queue.length; for (const w of sim.waves) if (w.left > 0 && w.next - sim.time < 5) soon += w.left; for (const a of sim.away) if (a.t - sim.time < 4) soon++;
     const n = sim.light ? 0 : min(24, soon), M = this.mat, v = this.v; this.eyes.count = n; this.eyes.visible = n > 0; if (!n) return;
@@ -306,7 +318,7 @@ export class View {
   }
   drawPlan(plan, t) {
     const W = this.world, R = this.troupes;
-    this.halo.visible = this.mark.visible = this.stars.visible = this.eyes.visible = false; this.shotMesh.count = 0; this.helmets.length = 0;
+    this.halo.visible = this.mark.visible = this.stars.visible = this.eyes.visible = this.rode = false; this.up = 0; this.shotMesh.count = 0; this.helmets.length = 0; this.moves.hide();
     if (!plan) return;
     const goal = plan.court === 'main' ? 0 : -PI / 2; W.court.rotation.y += (goal - W.court.rotation.y) * 0.12; W.court.position.y = 0;
     const slot = this.slot ||= new T.Vector3(), M = this.mat ||= new T.Matrix4(); let n = 0;
@@ -327,8 +339,7 @@ export class View {
     for (const w of this.warns) { w.t -= dt; const on = w.t > 0; w.ring.visible = w.disc.visible = on; if (on) { w.ring.scale.setScalar(w.r); w.disc.scale.setScalar(w.r * (1 - w.t / w.d)); } }
     for (const p of this.pulses) { p.t -= dt; p.m.visible = p.t > 0; if (p.t > 0) { const f = 1 - p.t / p.d; p.m.scale.setScalar(p.r * (0.3 + f * 0.7)); p.m.material.opacity = 0.85 * (1 - f); } }
     for (const d of this.domes) { d.t -= dt; d.m.visible = d.t > 0; if (d.t > 0) d.m.scale.setScalar(1.9 * min(1, (2.7 - d.t) * 7) * min(1, d.t * 4)); }
-    this.coneT -= dt; this.cone.visible = this.coneT > 0; if (this.coneT > 0) { this.cone.scale.setScalar(1 - this.coneT * 1.6); this.cone.material.opacity = this.coneT * 1.7; }
-    this.arcT -= dt; this.arcs.visible = this.arcT > 0 && this.halo.visible; if (this.arcs.visible) { this.arcs.position.set(this.halo.position.x, 0.75, this.halo.position.z); this.arcs.scale.setScalar(1.2); this.arcs.rotation.y = this.arcYaw || 0; this.arcs.material.opacity = this.arcT * 4; }
+    this.moves.frame(dt, this.camera);
   }
   // Rough GPU texture memory in MB, counted the way the build plan asks.
   memory() {
