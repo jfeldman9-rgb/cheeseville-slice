@@ -926,7 +926,7 @@ function handLamp(b) {
   b.join(turned(8, [[0.059, y - 0.162], [0.08, y - 0.171], [0.071, y - 0.194], [0, y - 0.221]],
     brass, { made: 'gold', x, z }));
   b.fine = false;
-  done({ kind: 'held', side: 1, at: [[x, y, 0.08], [x, y - 0.2, z]] }, () => 0);
+  done({ kind: 'held', side: 1, wick: [x, y - 0.101, z], at: [[x, y, 0.08], [x, y - 0.2, z]] }, () => 0);
 }
 
 function pom() {

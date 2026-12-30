@@ -109,6 +109,48 @@ test('the three holes in the cheddar sword go through both flats', () => {
   }
 });
 
+test('a carried lantern lights the paving under its joint and goes out when put away', async () => {
+  const { Troupe, poseOf } = await import('../src/actors.js');
+  const { LIGHT, glowMap, refreshGlow } = await import('../src/light.js');
+  const prior = LIGHT.uStage.value.z, flashes = Object.freeze([{ x: 6, z: 0, k: 0.45, r: 1 }]);
+  const guards = new Troupe(new T.Scene(), 'pom');
+  const burn = kind => {
+    guards.begin();
+    guards.push({ x: 0, z: 0, yaw: 0 }, poseOf(kind, 0));
+    guards.end();
+    refreshGlow([], flashes);
+  };
+  try {
+    LIGHT.uStage.value.z = 0.5;
+    burn('idle');
+    const arm = guards.loose.armL;
+    const lamp = new T.Vector3(...arm.chains[0].wick);
+    const matrix = new T.Matrix4().fromArray(guards.stage.data, (guards.first + arm.first) * 16);
+    // batch.js packs three rows and the tint in each four-column block.
+    matrix.transpose();
+    matrix.elements[3] = matrix.elements[7] = matrix.elements[11] = 0;
+    matrix.elements[15] = 1;
+    lamp.applyMatrix4(matrix);
+    assert.ok(glowMap.at(lamp.x, lamp.z) > 0.34);
+    assert.equal(glowMap.at(2.2, 0), 0);
+    assert.ok(glowMap.at(6, 0) > 0.3);
+    LIGHT.uStage.value.z = 0;
+    burn('idle');
+    assert.equal(glowMap.at(lamp.x, lamp.z), 0, 'quiet planning map');
+    LIGHT.uStage.value.z = 0.5;
+    const hidden = new Troupe(new T.Scene(), 'pom');
+    hidden.begin();
+    hidden.push({ x: 0, z: 0, yaw: 0 }, poseOf('bagged', 0));
+    hidden.end();
+    refreshGlow([], flashes);
+    assert.equal(glowMap.at(lamp.x, lamp.z), 0);
+  } finally {
+    guards.begin();
+    LIGHT.uStage.value.z = prior;
+    refreshGlow([], []);
+  }
+});
+
 test('expressions follow the pose and the game clock, preserving tint and hit flashes', async () => {
   const { Troupe, poseOf } = await import('../src/actors.js'), { LIGHT } = await import('../src/light.js');
   const bella = new Troupe(new T.Scene(), 'bella'), was = LIGHT.uTime.value;

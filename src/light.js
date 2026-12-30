@@ -29,7 +29,27 @@ export const LIGHT = {
   uHaze: col(0), uMist: col(0), uThick: num(0),                                                 // the air: what far things fade into, what lies low by moonlight, and how much of it. backdrop.js sets them
 };
 for (const [a, k] of [['uShade2', 'shade'], ['uMoon2', 'moon'], ['uCheese2', 'cheese'], ['uFig2', 'fig'], ['uFigMoon2', 'figMoon']]) LIGHT[a].value.setRGB(...LIGHTS.dawn[k]);
-export function refreshGlow(levels, moving) { glowMap.fill(levels, moving); glowTex.needsUpdate = true; }
+// The guard troupe supplies its lamp positions as it poses the paws, before
+// props.js asks for the next light map. The little pools use the same cells
+// as the street lanterns and leave the caller's combat light list alone.
+const wicks = [], sources = [];
+let burning = 0;
+export function beginLanterns() { burning = 0; }
+export function carryLantern(p, size) {
+  if (size < 0.1 || p.y > 2.4) return;
+  const light = wicks[burning++] ||= {};
+  const high = Math.min(1, Math.max(0, p.y / 2.4));
+  light.x = p.x; light.z = p.z;
+  light.r = size * (1.23 + 0.44 * high);
+  light.k = Math.min(1, size) * 0.54 * (1 - high * high);
+}
+export function refreshGlow(levels, moving) {
+  sources.length = 0;
+  for (const flash of moving) sources.push(flash);
+  if (LIGHT.uStage.value.z > 0) for (let i = 0; i < burning; i++) sources.push(wicks[i]);
+  glowMap.fill(levels, sources);
+  glowTex.needsUpdate = true;
+}
 
 // ---------- shader core ----------
 const VERTEX = (pars, tint) => `

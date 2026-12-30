@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { Stage, PIECE } from './batch.js';
 import { figure, LIGHT } from './paint.js';
+import { beginLanterns, carryLantern } from './light.js';
 import { FACTORIES, PIVOT, createCharacter } from './characters.js';
 
 const root = new T.Matrix4(), outer = new T.Matrix4(), part = new T.Matrix4(), tmp = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), s = new T.Vector3(1, 1, 1), one = new T.Vector3(1, 1, 1), tone = new T.Color();
@@ -120,7 +121,14 @@ export class Troupe {
   // Made when it is first asked for: by then shadows.js has said how fine its map is.
   get shadow() { return this.thrown ||= this.cast(); }
   // view.js sets the clock in the middle of a frame, so the springs run one frame behind it. When the game stands still, so do they.
-  begin() { const now = LIGHT.uTime.value; this.dt = max(0, min(0.1, now - this.was)); this.was = now; this.frame++; this.n = this.hats = this.stood = this.walked = this.awake = 0; this.cut = this.hatCut = Infinity; this.actor?.begin(); }
+  begin() {
+    const now = LIGHT.uTime.value;
+    this.dt = max(0, min(0.1, now - this.was)); this.was = now; this.frame++;
+    this.n = this.hats = this.stood = this.walked = this.awake = 0;
+    this.cut = this.hatCut = Infinity;
+    if (this.name === 'pom') beginLanterns();
+    this.actor?.begin();
+  }
   // Everyone pushed after this is far away and goes without an outline.
   split() { this.cut = this.n; this.hatCut = this.hats; }
   // Springs have to know who was who a moment ago, and nobody says. So he is whoever stood nearest, and most often whoever came at this place in the row.
@@ -162,7 +170,16 @@ export class Troupe {
     for (const c of chains) {
       M.copy(m);
       // What is held goes where the paw goes, but keeps its own bearing: a spear stays upright however the arm swings. It may also be put away.
-      if (c.kind === 'held') { const a = pose.gear || ZERO, p = c.at[0]; FROM.copy(p).applyMatrix4(m); M.copy(root).setPosition(FROM); part.compose(v.set(0, 0, 0), q.setFromEuler(e.set(a[0], a[1] * c.side, -a[2] * c.side, 'YXZ')), one.setScalar(a[3] || 1)); M.multiply(part).multiply(part.makeTranslation(-p.x, -p.y, -p.z)); stage.move(joint++, M, tone); continue; }
+      if (c.kind === 'held') {
+        const a = pose.gear || ZERO, p = c.at[0], size = a[3] || 1;
+        FROM.copy(p).applyMatrix4(m);
+        M.copy(root).setPosition(FROM);
+        part.compose(v.set(0, 0, 0), q.setFromEuler(e.set(a[0], a[1] * c.side, -a[2] * c.side, 'YXZ')), one.setScalar(size));
+        M.multiply(part).multiply(part.makeTranslation(-p.x, -p.y, -p.z));
+        if (c.wick) carryLantern(v.fromArray(c.wick).applyMatrix4(M), size);
+        stage.move(joint++, M, tone);
+        continue;
+      }
       // Ears are laid back or pricked before the wind gets them.
       if (c.kind === 'ear') { const a = pose.ears || ZERO, p = c.at[0]; part.compose(p, q.setFromEuler(e.set(a[0], a[1] * c.side, -a[2] * c.side, 'YXZ')), one.setScalar(1)); M.multiply(part).multiply(part.makeTranslation(-p.x, -p.y, -p.z)); }
       for (let i = 0; i < c.at.length - 1; i++) {
