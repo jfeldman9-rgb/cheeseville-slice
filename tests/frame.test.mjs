@@ -94,7 +94,7 @@ const at0 = { moon: world.moonDisc.position.toArray(), glow: world.backdrop.u.uM
 function shooting(w, h, low) {
   const v = Object.create(View.prototype), zero = { wide: 0, wideFor: 0, lean: 0, leanFor: 0, show: 0, showFor: 0 };
   return Object.assign(v, zero, { low, rig: null, size: { w, h }, camera: new T.PerspectiveCamera(LENS, w / h, 1, 420), pos: new V3(0, 20, 20), look: new V3(), focus: new V3(0, 0, 9.5), tmp: new V3(), fromPos: new V3(), fromLook: new V3(), fromFov: LENS, mode: 'night', blend: 1, blendTime: 1, yaw: 0, clock: 0,
-    land: { x: 9, z: 0 }, scene, world, foliage, helmets: [], recoil: { p: [0, 0, 0, 0], jx: 0, jy: 0, step() {} }, moves: { all: null }, watchCourt() {} });
+    land: { x: 9, z: 0 }, scene, world, foliage, helmets: [], recoil: { p: [0, 0, 0, 0], jx: 0, jy: 0, step() {} }, moves: { all: null }, desktop: {}, watchCourt() {} });
 }
 const nobody = (x, z) => ({ bella: { x, z, vx: x, vz: z }, indy: { x: x + 1, z: z + 1 }, great: { x: 0, z: 17.5 }, poms: [], items: [], dropped: [], shots: [], cats: [], court: still });
 // Bella stands somewhere until the camera has come to rest.
