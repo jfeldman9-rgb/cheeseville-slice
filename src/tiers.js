@@ -18,10 +18,11 @@ desk.push({ ...phone[2], ratio: 1.15 }, { ...desk[2], half: true });
 
 export const TIERS = {
   // hdr: the scene's number format. r11 is 4 bytes a pixel and coarse in dark blue, half is 8 and smooth.
+  // depth: bits a sample. 16 is enough because view.js keeps the near limit as far out as the town allows.   stone: size of the paving picture.
   // maps: shadow map sizes for the fighters and the town.   most: scene pixels never go above this.
   // sprites, fog: how many the later sessions may have at full quality.
-  phone: { name: 'phone', hdr: 'r11', samples: 4, maps: { figures: 1024, town: 1024 }, most: 3.7e6, start: 1, steps: phone, sprites: 512, fog: 24 },
-  desktop: { name: 'desktop', hdr: 'half', samples: 4, maps: { figures: 2048, town: 2048 }, most: 3.7e6, start: 0, steps: desk, sprites: 2048, fog: 48 },
+  phone: { name: 'phone', hdr: 'r11', samples: 4, depth: 16, stone: 896, maps: { figures: 1024, town: 1024 }, most: 3.7e6, start: 1, steps: phone, sprites: 512, fog: 24 },
+  desktop: { name: 'desktop', hdr: 'half', samples: 4, depth: 24, stone: 2048, maps: { figures: 2048, town: 2048 }, most: 3.7e6, start: 0, steps: desk, sprites: 2048, fog: 48 },
 };
 // ?tier=phone or ?tier=desktop decides. Otherwise a touch screen means phone.
 export function tierFor(params, touch) { return TIERS[params.get('tier')] || (touch ? TIERS.phone : TIERS.desktop); }

@@ -35,20 +35,21 @@ function clock() {
   performance.now = () => t;
   window.__step = (n = 1, dt = 1000 / 60) => { for (let i = 0; i < n; i++) { t += dt; seed = ++frame * 7919 % 2147483646 + 1; for (const f of q.splice(0)) try { f(t); } catch (e) { console.error(String(e)); } } };      // a browser reports a broken frame and carries on, so this does too
 }
-export async function open(browser, url, [width, height], { query = 'debug&keep&stats=1', dpr = 1, touch = width < 1000 } = {}) {
+export async function open(browser, url, [width, height], { query = 'debug&keep&stats=1', dpr = 1, touch = width < 1000, before = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr, hasTouch: touch, isMobile: touch }), page = await ctx.newPage(), log = [];
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') log.push(`${m.type()}: ${m.text()}`); }); page.on('pageerror', e => log.push('pageerror: ' + e.message));
-  await page.addInitScript(clock); await page.goto(url + '?' + query, { waitUntil: 'load' }); await page.waitForFunction(() => !!window.__cv, null, { polling: 100, timeout: 90000 });
+  await page.addInitScript(clock); if (before) await page.addInitScript(before); await page.goto(url + '?' + query, { waitUntil: 'load' }); await page.waitForFunction(() => !!window.__cv, null, { polling: 100, timeout: 90000 });
   await page.evaluate(() => {
-    // Draw only when a picture is wanted, so a night runs in seconds. Older builds draw straight through the renderer.
+    // Draw only when a picture is wanted, so a night runs in seconds. Older builds draw straight through the renderer; cheese that
+    // lands on the street is still stamped into its map every time.
     const v = __cv.view, r = v.renderer; window.__draw = true;
-    if (v.draw) { const d = v.draw.bind(v); v.draw = () => { if (window.__draw) d(); }; window.__again = d; } else { const d = r.render.bind(r); r.render = (s, c) => { if (window.__draw) d(s, c); }; window.__again = () => d(v.scene, v.camera); }
+    if (v.draw) { const d = v.draw.bind(v); v.draw = () => { if (window.__draw) d(); }; window.__again = d; } else { const d = r.render.bind(r); r.render = (s, c) => { if (window.__draw || s !== v.scene) d(s, c); }; window.__again = () => d(v.scene, v.camera); }
     window.__run = n => { __draw = false; __step(n); __draw = true; };
     // Run until the dawn clock shows m:ss.
     window.__until = left => { for (let i = 0; i < 20000 && __cv.state === 'drop'; i++) __run(1); for (let i = 0; i < 20000 && __cv.sim && Math.ceil(__cv.sim.dawnAt - __cv.sim.time) > left; i++) __run(1); };
     window.__bot = async () => { const { BOTS } = await import(new URL('tests/bots.mjs', location.href)); const s = __cv.sim, step = s.step.bind(s); s.step = () => step(BOTS.good(s)); };
     // Look at Bella from any side, whatever the game's camera is doing. a: degrees round from her face, d: metres away, h: metres up.
-    window.__face = (a, d, h, fov = 34, up = 1.15) => { const v = __cv.view, b = __cv.sim.bella, old = v.moveCamera; v.moveCamera = function (...x) { old.apply(this, x); const k = b.face + a * Math.PI / 180; this.camera.fov = fov; this.camera.updateProjectionMatrix(); this.camera.position.set(b.vx + Math.sin(k) * d, h, b.vz + Math.cos(k) * d); this.camera.lookAt(b.vx, up, b.vz); this.camera.updateMatrixWorld(); }; };
+    window.__face = (a, d, h, fov = 34, up = 1.15) => { const v = __cv.view, b = __cv.sim.bella, old = v.moveCamera; v.moveCamera = function (...x) { old.apply(this, x); const k = b.face + a * Math.PI / 180; this.camera.fov = fov; this.camera.near = 1; this.camera.updateProjectionMatrix(); this.camera.position.set(b.vx + Math.sin(k) * d, h, b.vz + Math.cos(k) * d); this.camera.lookAt(b.vx, up, b.vz); this.camera.updateMatrixWorld(); }; };
     // The 3D picture alone, read back in the same breath as it is drawn.
     window.__clean = () => { const c = __cv.view.canvas, k = document.createElement('canvas'); k.width = c.width; k.height = c.height; k.getContext('2d').drawImage(c, 0, 0); return k.toDataURL('image/png'); };
   });

@@ -18,6 +18,7 @@ export function setHour(to, k, front, day) {
   let all = 0; for (const n of NAMES) { now[n] += ((to[n] || 0) - now[n]) * k; if (now[n] < 0.002) now[n] = 0; all += now[n]; } for (const n of NAMES) now[n] /= all || 1;
   lifted(LIGHT.uShade.value, 'shade'); lifted(LIGHT.uMoon.value, 'moon'); blend(LIGHT.uCheese.value, 'cheese'); blend(LIGHT.uFig.value, 'fig'); blend(LIGHT.uFigMoon.value, 'figMoon'); blend(LIGHT.uLamp.value, 'lamp');
   blend(LIGHT.uShine.value, 'shine', NIGHT); blend(LIGHT.uSkyUp.value, 'mirror', NIGHT);
+  LIGHT.uStage.value.z = NAMES.reduce((a, n) => a + NIGHT[n].stage * now[n], 0);
   LIGHT.uLampK.value = NAMES.reduce((a, n) => a + LIGHTS[n].lampK * now[n], 0); LIGHT.uRimK.value = NAMES.reduce((a, n) => a + LIGHTS[n].rim * now[n], 0); LIGHT.uFront.value = front; LIGHT.uDay.value = day;
 }
 const tmp = new T.Color();

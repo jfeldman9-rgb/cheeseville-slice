@@ -76,12 +76,12 @@ function canDraw(gl, format, samples) {
   gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, b); const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindRenderbuffer(gl.RENDERBUFFER, null); gl.deleteFramebuffer(f); gl.deleteRenderbuffer(b); return ok;
 }
-// Which way to draw, decided before the renderer exists because the canvas itself differs. Returns { path, hdr, samples }.
+// Which way to draw, decided before the renderer exists because the canvas itself differs. Returns { path, hdr, samples, depth }.
 export function choosePath(want, tier) {
   if (want === 'direct') return { path: 'direct' };
   const gl = document.createElement('canvas').getContext('webgl2'); if (!gl) return { path: 'direct' };
   const formats = tier.hdr === 'half' ? ['half', 'r11'] : ['r11', 'half'], code = { half: gl.RGBA16F, r11: gl.R11F_G11F_B10F }; let out = { path: 'direct' };
-  for (const samples of want === 'noaa' ? [0] : [tier.samples, 0]) { const hdr = formats.find(f => canDraw(gl, code[f], samples)); if (hdr) { out = { path: samples ? 'hdr' : 'noaa', hdr, samples }; break; } }
+  for (const samples of want === 'noaa' ? [0] : [tier.samples, 0]) { const hdr = formats.find(f => canDraw(gl, code[f], samples)); if (hdr) { out = { path: samples ? 'hdr' : 'noaa', hdr, samples, depth: tier.depth }; break; } }
   gl.getExtension('WEBGL_lose_context')?.loseContext(); return out;
 }
 // The direct path has no last pass, so every material finishes its own colours. Must run before the first shader is built.
@@ -94,7 +94,7 @@ const FORMAT = { r11: { format: T.RGBFormat, type: T.UnsignedInt101111Type }, ha
 export class Post {
   constructor(renderer, how) {
     this.renderer = renderer; Object.assign(this, how); this.levels = LEVELS; this.w = this.h = 0; this.glowK = 0.85; this.on = { glow: true, grade: true };
-    if (this.path === 'direct') return; if (this.samples) this.discard(renderer.getContext());
+    if (this.path === 'direct') return; if (this.depth === 16) this.slimDepth(renderer.getContext()); if (this.samples) this.discard(renderer.getContext());
     const slim = { ...FORMAT[this.hdr], depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter };
     this.picture = new T.WebGLRenderTarget(4, 4, { ...slim, depthBuffer: true, resolveDepthBuffer: false, samples: this.samples });
     this.glow = Array.from({ length: LEVELS }, () => new T.WebGLRenderTarget(4, 4, slim));
@@ -106,6 +106,8 @@ export class Post {
     const tri = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.scene = new T.Scene(); this.mesh = new T.Mesh(tri, this.last); this.mesh.frustumCulled = false; this.scene.add(this.mesh); this.scene.matrixWorldAutoUpdate = false; this.cam = new T.Camera(); this.setHour({ deep: 1 });
   }
+  // three.js always asks for 24 bits of depth, which the chip stores as 32. At 4x that is 8 MB more than a phone needs to spend.
+  slimDepth(gl) { for (const [k, at] of [['renderbufferStorage', 1], ['renderbufferStorageMultisample', 2]]) { const make = gl[k].bind(gl); gl[k] = (...a) => { if (a[at] === gl.DEPTH_COMPONENT24) a[at] = gl.DEPTH_COMPONENT16; make(...a); }; } }
   // Once the samples are combined nobody needs them again, nor the depth. Phones draw in tiles and would copy all of that out to
   // memory every frame unless told not to. three.js only says so on one headset, so say it here, right round its combining step.
   discard(gl) {
@@ -139,6 +141,6 @@ export class Post {
   // Bytes on the graphics chip: colour and depth for every sample, the combined picture and the glow. The canvas is counted by the view.
   bytes() {
     if (this.path === 'direct') return this.w * this.h * 32;       // the canvas's own 4x colour and depth
-    const b = BYTES[this.hdr], s = max(1, this.samples); return this.w * this.h * (s * 4 + (this.samples ? s * b : 0) + b) + this.glow.reduce((a, t) => a + t.width * t.height * b, 0) + LUT ** 3 * 4;
+    const b = BYTES[this.hdr], s = max(1, this.samples); return this.w * this.h * (s * (this.depth === 16 ? 2 : 4) + (this.samples ? s * b : 0) + b) + this.glow.reduce((a, t) => a + t.width * t.height * b, 0) + LUT ** 3 * 4;
   }
 }

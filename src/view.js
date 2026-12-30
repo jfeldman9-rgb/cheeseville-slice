@@ -7,7 +7,7 @@ import { LIGHT } from './paint.js';
 import { Effects, MAP_W, MAP_H } from './fx.js';
 import { REACT } from './react.js';
 import { nightMix } from './sky.js';
-import { SPOT, SPOTS, HOME, DAZE_TIME, BEAT_STEPS, NET_REARM } from './config.js';
+import { SPOT, SPOTS, HOME, HOUSES, DAZE_TIME, BEAT_STEPS, NET_REARM } from './config.js';
 import { nightShot, nightView, LENS, CROWD, THIN, beside } from './frame.js';
 import { MoveFx, RIDE_R } from './movefx.js';
 import { hour } from './paint.js';
@@ -29,6 +29,8 @@ const lerp = (a, b, k) => a + (b - a) * k, ease = t => t * t * (3 - 2 * t), clam
 const SIZE = { bella: 1.57, indy: 1.2, pom: 1, grunt: 1.06, zoomie: 1, chonk: 1.85 };
 const OUTLINE_R = 15;              // cats further than this from the middle of the view go without an outline
 const COURT_LOOK = lookOf([[0xf8a220, [0, 1, 0.74]], [0xd9780f, [0, 1, 0.5]]]);      // on the turntable gold paint is brass, not cheese
+// Nothing in town stands taller than LOW metres but the tower, the gate and the houses: x from, x to, top, z from, z to.
+const LOW = 4.6, TALL = [[12.5, 19.5, 13.6, 12.5, 19.5], [-7.5, 7.5, 9.4, -21, -14.8], ...HOUSES.map(([x0, x1, z0, z1]) => [x0 - 0.9, x1 + 0.9, 6.1, z0 - 0.9, z1 + 0.9])];
 const DROP_VIA = { pos: [0, 5.2, -5], look: [0, 1.1, -25] };       // on the way down from the map, look out through the gate
 const PATHS = {
   main: court => court === 'main' ? [[0, -20], [0, 13.5]] : [[0, -20], [0, 0], [14, 0]],
@@ -63,6 +65,7 @@ export class View {
     this.post = new Post(r, how);
     this.scene = new T.Scene(); this.camera = new T.PerspectiveCamera(40, 1, 1, 420);
     this.world = new World(this.scene); this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 1;
+    this.liftSnow(this.world.far.geometry);
     this.troupes = Object.fromEntries(NAMES.map(n => [n, new Troupe(this.scene, n)]));
     this.ratio = 1; this.inset = { l: 0, t: 0, r: 0, b: 0 };
     this.mode = 'title'; this.blend = 1; this.blendTime = 1; this.clock = 0; this.yaw = 0; this.focus = new T.Vector3(0, 0, 9); this.recoil = new Recoil(this.calm);
@@ -72,7 +75,7 @@ export class View {
     this.effects(); if (!ink) this.dropInk(); this.brighten(); this.dressUp(this.scene);
     const W = this.world, still = o => !o.isInstancedMesh && !o.geometry.isInstancedBufferGeometry && /^(town|street)/.test(o.material.userData.kind || '') && !this.moving(o);
     this.shadows = new Shadows(r, this.scene, W.moon, tier.maps); this.shadows.movers.push(W.court, W.great, this.moves.all, this.shotMesh, W.wheels); this.shadows.adopt();
-    this.bakes = new Bakes(r); this.bake = () => this.bakes.run(this.scene, still); this.bake();
+    this.bakes = new Bakes(r, tier.stone); this.bake = () => this.bakes.run(this.scene, still); this.bake();
     // Whatever later sessions add. Each looks after itself; the loops below keep them in step.
     this.parts = [this.fog = new Fog(this), this.sprites = new Sprites(this), this.trails = new Trails(this), this.foliage = new Foliage(this), this.hero = new Hero(this)];
     this.warmUp(); this.watchChip();
@@ -88,6 +91,8 @@ export class View {
     });
   }
   moving(o) { for (let p = o; p; p = p.parent) if (p === this.world.court || p === this.world.great || p === this.moves.all) return true; return false; }
+  // The snow on the far mountains dips into the rock along its lower edge, and 16 bits of depth turn that line into a saw. Lay it on top.
+  liftSnow(g) { const p = g.attributes.position, c = g.attributes.color; for (let i = 0; i < p.count; i++) if (c.getX(i) > 0.6) { const n = Math.round((p.getX(i) + 90) / 15), x = n * 15 - 90, z = -92 - n % 3 * 9; p.setX(i, x + (p.getX(i) - x) * 1.1); p.setZ(i, z + (p.getZ(i) - z) * 1.1); } p.needsUpdate = true; }
   // Shapes that arrive without a `look` get one from their paint. See light.js.
   dressUp(root) { root.traverse(o => { if (o.isMesh && o.material.userData?.kind) dress(o.geometry, o.parent === this.world.court ? COURT_LOOK : null); }); }
   // Comic-book outlines are off unless the page is opened with ?ink=1.
@@ -98,8 +103,8 @@ export class View {
   }
   // Lamps, the moon and the flashes of a fight are really bright, so that they glow. Everything else stays under 1.
   brighten() {
-    const W = this.world, M = this.moves; W.glass.material.color.setScalar(4.2); W.moonDisc.material.color.multiplyScalar(2.4); W.halos.material.uniforms.uLamp = this.halo = { value: new T.Color() };
-    this.eyes.material.color.setScalar(2); this.stars.material.color.multiplyScalar(1.7); M.flash.material.color.setScalar(2.2); M.wave.material.color.setScalar(1.5); for (const s of M.slashes) s.m.material.color.setScalar(1.35);
+    const W = this.world, M = this.moves; W.glass.material.color.setRGB(5.6, 3.7, 1.9); W.moonDisc.material.color.multiplyScalar(2.4); W.halos.material.uniforms.uLamp = this.halo = { value: new T.Color() };
+    this.eyes.material.color.setScalar(2); this.stars.material.color.multiplyScalar(1.7); M.flash.material.color.setScalar(1.9); M.wave.material.color.setScalar(1.3); for (const s of M.slashes) s.m.material.color.setScalar(1.08);
   }
   resize(w, h) {
     this.size = { w, h }; const screen = min(devicePixelRatio || 1, 2); this.ratio = ratioFor(this.tier, this.step, w, h, screen);
@@ -113,7 +118,11 @@ export class View {
     this.renderer.setRenderTarget(this.post.target);           // a shader is built for the picture it draws into
     const spare = [this.routePaint, this.scoutPaint].map(m => new T.Mesh(G.box, m)); this.scene.add(...spare);           // the evening's painted routes do not exist yet
     const thin = on => { for (const f of this.world.fade) for (const m of f.mats) { m.transparent = on; m.needsUpdate = true; } this.renderer.compile(this.scene, this.camera); };
-    thin(true); thin(false); for (const m of spare) m.removeFromParent(); this.moves.warmed = true; this.shadows.frame(1, this.look, this.pos, REACH_NEAR, 'warm', 0, 1); this.renderer.setRenderTarget(null); this.draw();
+    thin(true); thin(false); for (const m of spare) m.removeFromParent(); this.moves.warmed = true;
+    this.renderer.setRenderTarget(this.fx.map); this.renderer.compile(this.fx.stampScene, this.fx.stampCam); this.renderer.setRenderTarget(null);           // cheese landing on the street
+    // A shadow's shader is only built once something throws that shadow, so for one unseen frame everything does, out or not.
+    const shy = []; this.scene.traverse(o => { if (o.isMesh && o.castShadow) for (let p = o; p; p = p.parent) if (!p.visible) { p.visible = true; shy.push(p); } });
+    this.shadows.frame(1, this.look, this.pos, REACH_NEAR, 'warm', 0, 1); this.shadows.restore(); this.draw(); for (const o of shy) o.visible = false; this.shadows.restore();
   }
   // Draw what is there now: shadows, the scene, then everything post.js does to it.
   draw() { if (this.lost) return; const r = this.renderer; r.setRenderTarget(this.post.target); r.render(this.scene, this.camera); this.post.finish(this.clock); }
@@ -249,7 +258,16 @@ export class View {
     else if (this.mode === 'night') { const d = this.pos.distanceTo(this.look), n = nightShot(this.size.w, this.size.h, 0); this.fogTo(d + 3, max(n.fogFar, d + 26), this.blend < 1 ? 1 : min(1, dt * 5)); } else this.fogTo(60, 150, min(1, dt * 6));
     const r = this.recoil; r.x = this.look.x; r.z = this.look.z; r.step(dt);
     const eye = this.camera.position, t = this.tmp3 ||= new T.Vector3(); if (!top) { t.copy(this.look).sub(eye).normalize().multiplyScalar(r.p[3]); eye.add(t); eye.x += r.p[0] + r.jx; eye.y += r.p[1] + r.jy; eye.z += r.p[2]; t.set(this.look.x + r.p[0], this.look.y + r.p[1], this.look.z + r.p[2]); } else t.copy(this.look);
-    this.camera.lookAt(t); this.camera.updateMatrixWorld();
+    this.camera.lookAt(t); this.camera.updateMatrixWorld(); const near = this.nearLimit(); if (abs(near - this.camera.near) > near * 0.02) { this.camera.near = near; this.camera.updateProjectionMatrix(); }
+  }
+  // As far out as nothing in the picture can be nearer than. Depth is finest just behind this limit, so 16 bits of it then go as far as 24 did.
+  nearLimit() {
+    const p = this.camera.position, e = this.camera.matrixWorld.elements, ty = Math.tan(this.camera.fov * PI / 360), tx = ty * this.camera.aspect, fall = e[9] + ty * e[5]; let n = fall > 0.01 ? (p.y - LOW) / fall : 1;          // where the lowest line of sight comes down to LOW
+    for (const [x0, x1, top, z0, z1] of TALL) {
+      let d = 1e9, l = 1e9, r = -1e9, b = 1e9, t = -1e9; for (let i = 0; i < 8; i++) { const x = (i & 1 ? x1 : x0) - p.x, y = (i & 2 ? top : 0) - p.y, z = (i & 4 ? z1 : z0) - p.z, u = x * e[0] + y * e[1] + z * e[2], v = x * e[4] + y * e[5] + z * e[6]; d = min(d, -(x * e[8] + y * e[9] + z * e[10])); l = min(l, u); r = max(r, u); b = min(b, v); t = max(t, v); }
+      n = min(n, max(d, l / tx, -r / tx, b / ty, -t / ty));                         // a thing off to one side only comes into the picture further away
+    }
+    return max(1, n * 0.9);
   }
   project(x, y, z) {
     const v = this.pv ||= new T.Vector3(); v.set(x, y, z).project(this.camera);
@@ -290,6 +308,7 @@ export class View {
     // The sky keeps time: Deep Night, Midnight for the biggest waves, then first light over the mountains.
     const playing = sim && this.mood === 'night', mix = playing ? nightMix(sim.time, sim.dawnAt, sim.light) : this.mood === 'night' ? { deep: 1, leak: 0 } : { [this.mood]: 1, leak: this.mood === 'dawn' ? 2 : 0 };
     W.setNight(mix, min(1, dt * 1.6), mix.leak); this.midnight = mix.midnight || 0;
+    const st = LIGHT.uStage.value; st.x = this.focus.x; st.y = this.focus.z; if (!sim) st.z = 0;
     W.setMoon(sim && isFinite(sim.dawnAt) ? min(1, sim.time / sim.dawnAt) : 0.12);
     for (const n of NAMES) R[n].begin();
     this.shadows.begin();
@@ -297,13 +316,13 @@ export class View {
     if (sim) this.drawSim(dt, sim, at, t); else this.drawPlan(plan, t);
     this.drawScout(camDt);
     // Short-lived lights: a glow Bella carries, a warm one on the Great Wheel, and every flash from fx.js.
-    const lights = this.lit ||= []; lights.length = 0; if (sim) lights.push({ x: sim.bella.vx, z: sim.bella.vz, r: 2.7, k: 0.3 }, { x: W.great.position.x, z: W.great.position.z, r: 3.2, k: 0.42 }); lights.push(...this.fx.lights);
+    const lights = this.lit ||= []; lights.length = 0; if (sim) lights.push({ x: sim.bella.vx, z: sim.bella.vz, r: 2.7, k: 0.3 }, { x: W.great.position.x, z: W.great.position.z, r: 3.2, k: 0.42 }); for (const l of this.fx.lights) lights.push({ x: l.x, z: l.z, r: l.r, k: l.k * 0.6 });          // enough to feel the blow, not so much that it bleaches whoever throws it
     W.burn(dt, t, this.beat - this.beatN, sim ? sim.lamps : null, lights); this.fx.update(dt, W.courtAngle); this.moves.frame(dt, this.camera);
     if (this.licking) { this.licking += dt; LIGHT.uLick.value = min(1, this.licking / 2.2); }
     const map = this.mode === 'plan' || this.mode === 'map', turning = !!sim && sim.court.phase !== 'idle';
     W.runSeams(camDt, sim ? sim.court.pos : plan ? plan.court : 'main', this.mode === 'title' || this.mode === 'window' ? 0.35 : turning ? 0.5 : 1, turning ? 1 : 0, map ? 1 : 0);
     for (const n of NAMES) R[n].end();
-    this.shadows.end(); TURN.value = W.court.rotation.y; this.halo.value.copy(LIGHT.uLamp.value).multiplyScalar(0.55); for (const p of this.parts) p.frame(dt, sim);
+    this.shadows.end(); TURN.value = W.court.rotation.y; this.halo.value.copy(LIGHT.uLamp.value).multiplyScalar(0.8); this.halo.value.g *= 0.86; this.halo.value.b *= 0.6; for (const p of this.parts) p.frame(dt, sim);
     this.moveCamera(camDt, sim ? sim.bella : null, sim);
     W.fadeFor(this.camera, sim ? sim.bella.vx : 0, sim ? sim.bella.vz : 0, dt, !!sim && this.mode === 'night');
     // From above, the fighters' map stretches over the whole town. The town's own map follows the moon and the traps.

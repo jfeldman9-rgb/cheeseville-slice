@@ -20,6 +20,7 @@ export const LIGHT = {
   uShade2: col(0), uMoon2: col(0), uCheese2: col(0), uFig2: col(0), uFigMoon2: col(0),         // the morning, which arrives from the north
   uLamp: col(0), uWindow: col(0), uLampK: num(0), uRimK: num(0), uFront: num(-99), uDay: num(0), uTime: num(0),
   tSplat: { value: null }, uLick: num(0),
+  uStage: { value: new T.Vector3() },                                                         // the bright spot round Bella: x, z, how much brighter than the rest of the town
   uMoonDir: { value: new T.Vector3(0.4, 0.85, 0.2) }, uShine: col(0), uSkyUp: col(0),           // where the moon stands, the colour of its highlights, and of the sky in a mirror
   tGrain: { value: null }, tStone: { value: null }, tOpen: { value: null }, tMirror: { value: null },
   uWet: num(1),                                                                                // long lantern streaks: the quality steps turn them down
@@ -66,11 +67,13 @@ varying vec3 vWP, vWN, vLP; varying vec4 vLook;
 #include <map_pars_fragment>
 #include <color_pars_fragment>
 #include <fog_pars_fragment>
-uniform sampler2D tGlow, tGrain, tStone, tOpen, tMirror; uniform vec4 uBox; uniform float uLampK, uRimK, uFront, uDay, uTime, uWet;
+uniform sampler2D tGlow, tGrain, tStone, tOpen, tMirror; uniform vec4 uBox; uniform float uLampK, uRimK, uFront, uDay, uTime, uWet; uniform vec3 uStage;
 uniform vec3 uShade, uMoon, uCheese, uFig, uFigMoon, uShade2, uMoon2, uCheese2, uFig2, uFigMoon2, uLamp, uWindow, uMoonDir, uShine, uSkyUp;
 float lum(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
 // Morning comes over the mountains: rooftops first, then down the street from the gate, while the whole town slowly pales.
 float morning(vec3 p) { return max(uDay, 1. - smoothstep(uFront - 11., uFront + 2., p.z - p.y * 1.7 + sin(p.x * .5 + 1.) * 1.4)); }
+// The fight stands in a brighter patch of moonlight that goes where Bella goes, so the town can be dark and still be played in.
+float stage(vec2 p) { return 1. + uStage.z * (1. - smoothstep(3., 10.5, distance(p, uStage.xy))); }
 float cloud(vec2 p) { vec2 q = p * .13 + vec2(uTime * .031, uTime * .017); return smoothstep(-1., .7, sin(q.x + 1.7 * sin(q.y * 1.3)) + sin(q.y * 1.7 + 1.3 * sin(q.x * .9 + 2.))); }
 
 // Two shadow maps: [0] the still town, [1] everyone who moves, sharper and only around the fight. See shadows.js.
@@ -112,7 +115,7 @@ vec3 mirror(vec3 r, float rough, float lampK) {
 // The phone's HDR format has few steps in dark blue. A little noise in proportion to brightness hides them.
 vec3 grainy(vec3 c) { float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5; return c * (1. + n * vec3(.02, .02, .036)); }
 
-const float LAMP = 3.7;
+const float LAMP = 4.6;
 // Light on anything that stands still. alb: its paint, as seen in full moonlight in Deep Night. sm: smoothness. me: metal. ao: how open it is.
 // key: how much moon gets there. wet: 1 lets lanterns draw long streaks.
 vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, float wet) {
@@ -121,8 +124,10 @@ vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, 
   sky = mix(sky, 1., k * .6); key *= mix(.5 + .5 * cloud(p.xz), 1., k) * sky; ao *= sky;
   vec3 cheese = mix(uCheese, uCheese2, k), dim = mix(mix(uShade, uShade2, k), cheese * .26, warm), moon = mix(mix(uMoon, uMoon2, k), cheese * .8, warm);
   float nl = clamp((dot(n, l) + .25) / 1.1, 0., 1.), lit = lamp.w * (1. - .8 * k), nk = max(dot(n, lamp.xyz) * .9 + .1, 0.);
-  vec3 lampc = mix(uLamp, vec3(1., .72, .5), .2), body = alb * (1. - me * .9);
-  vec3 c = body * (dim * (.62 + .5 * n.y) * ao + moon * nl * key);
+  // A flame's light reddens as it fades, so the rim of a pool turns amber and rose where it meets the moonlight, not grey.
+  // Close to the flame the eye is used to its colour, so the moon counts for less there.
+  float core = smoothstep(.03, .75, lit); vec3 lampc = mix(uLamp, vec3(1., .72, .5), .14) * mix(vec3(1.18, .78, .5), vec3(1., 1.1, .9), core), body = alb * (1. - me * .9);
+  vec3 c = body * (dim * (.62 + .5 * n.y) * ao + moon * nl * key) * (1. - .42 * core) * stage(p.xz);
   // Light things under a lantern would burn out, so the brighter the paint, the less it takes.
   c += body * lampc * lit * nk * LAMP / (1. + 2.4 * lum(alb)) * (.35 + .65 * ao);
   // Light that has bounced off the lit street comes back on everything near it.
@@ -204,7 +209,7 @@ function mirrorMap() {
 }
 const QUAD_V = 'varying vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }';
 // Hand-laid paving, eight metres square, and it repeats. rg: which way the surface leans, b: height (0 is the bottom of a joint), a: tone.
-const STONES = `
+const STONES = size => `
 varying vec2 vUv; const float ROWS = 13., COLS = 9., SIDE = 8.;
 float h1(vec2 c, float s) { c = mod(c, vec2(COLS, ROWS)); return fract(sin(dot(c, vec2(127.1, 311.7)) + s * 17.31) * 43758.5453); }
 float n1(vec2 p, float per, float s) { vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); vec4 k = vec4(i, i + 1.); k = mod(k, per);
@@ -223,7 +228,7 @@ vec2 stones(vec2 uv) {
   return vec2(clamp(up * (.74 + .16 * h1(id, 9.) + lump + tilt), 0., 1.), clamp(.5 + (h1(id, 10.) - .5) * .8 + (n1(uv * 20., 20., 6.) - .5) * .4, 0., 1.));
 }
 void main() {
-  float e = 1. / 1024.; vec2 s = stones(vUv); float dx = stones(vUv + vec2(e, 0.)).x - s.x, dy = stones(vUv + vec2(0., e)).x - s.x, k = .03 / (SIDE * e);
+  float e = 1. / ${size}.; vec2 s = stones(vUv); float dx = stones(vUv + vec2(e, 0.)).x - s.x, dy = stones(vUv + vec2(0., e)).x - s.x, k = .03 / (SIDE * e);
   vec3 n = normalize(vec3(-dx * k, 1., -dy * k)); gl_FragColor = vec4(n.xz * .5 + .5, s);
 }`;
 // How open each spot is. First the town seen from straight above, as heights; then, round every spot, how much of the sky its neighbours hide.
@@ -237,15 +242,15 @@ float hidden(float y) {
 void main() { float y = texture2D(tFrom, vUv).r * 8.; gl_FragColor = vec4(1. - .92 * hidden(.02), 1. - .85 * hidden(y + .03), 0., 1.); }`;
 
 export class Bakes {
-  constructor(renderer) {
-    this.renderer = renderer; LIGHT.tGrain.value = grain(); LIGHT.tMirror.value = mirrorMap();
-    this.stone = new T.WebGLRenderTarget(1024, 1024, { depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, anisotropy: 4 });
+  constructor(renderer, size = 1024) {
+    this.renderer = renderer; this.size = size; LIGHT.tGrain.value = grain(); LIGHT.tMirror.value = mirrorMap();
+    this.stone = new T.WebGLRenderTarget(size, size, { depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, anisotropy: size > 1024 ? 8 : 4 });
     this.open = new T.WebGLRenderTarget(BOX.w * 15, BOX.d * 15, { depthBuffer: false, format: T.RGFormat, generateMipmaps: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter }); LIGHT.tStone.value = this.stone.texture; LIGHT.tOpen.value = this.open.texture;
   }
   pass(frag, uniforms, to) { const r = this.renderer, m = new T.ShaderMaterial({ vertexShader: QUAD_V, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false }), q = new T.Mesh(new T.PlaneGeometry(2, 2), m), s = new T.Scene(); q.frustumCulled = false; s.add(q); r.setRenderTarget(to); r.render(s, new T.Camera()); m.dispose(); q.geometry.dispose(); }
   // Needs the graphics chip, so it runs again if the browser ever takes that away. still(object) says what is part of the town for good.
   run(scene, still) {
-    const r = this.renderer, was = r.getRenderTarget(); this.pass(STONES, {}, this.stone);
+    const r = this.renderer, was = r.getRenderTarget(); this.pass(STONES(this.size), {}, this.stone);
     const high = new T.WebGLRenderTarget(this.open.width, this.open.height, { generateMipmaps: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter }), cam = new T.OrthographicCamera(-BOX.x0, -BOX.x0 - BOX.w, BOX.z0 + BOX.d, BOX.z0, 0, 60), hidden = [];
     // Seen from above and mirrored, so that the picture lies the way the maps do: x to the right, z upward.
     cam.position.set(0, 50, 0); cam.up.set(0, 0, 1); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
@@ -254,5 +259,5 @@ export class Bakes {
     const back = scene.background, fog = scene.fog, shadows = r.shadowMap.enabled; scene.background = null; scene.overrideMaterial = height; r.shadowMap.autoUpdate = false; r.setRenderTarget(high); r.setClearColor(0, 1); r.clear(); r.render(scene, cam); scene.overrideMaterial = null; scene.background = back; scene.fog = fog; r.shadowMap.autoUpdate = shadows; for (const o of hidden) o.visible = true;
     this.pass(OPEN, { tFrom: { value: high.texture }, uSide: { value: new T.Vector2(BOX.w, BOX.d) } }, this.open); high.dispose(); height.dispose(); r.setRenderTarget(was);
   }
-  bytes() { return 1024 * 1024 * 4 * 1.33 + this.open.width * this.open.height * 2 + 128 * 128 * 4 * 1.33 + 128 * 64 * 4 * 1.33; }
+  bytes() { return this.size ** 2 * 4 * 1.33 + this.open.width * this.open.height * 2 + 128 * 128 * 4 * 1.33 + 128 * 64 * 4 * 1.33; }
 }
