@@ -39,6 +39,15 @@ const LOW = 4.6, TALL = [[12.5, 19.5, 13.6, 12.5, 19.5], [-7.5, 7.5, 9.4, -21, -
 // The low camera sees the sky, so there the moon hangs beside the clock on the Gate, and it is bigger. eye: from where its glow in the sky has to be right behind it.
 const LOW_MOON = { at: [23, 34.5, -128], r: 9.5, eye: [0, 4.4, 14] }, LOW_REACH = 13;
 const DROP_VIA = { pos: [0, 5.2, -5], look: [0, 1.1, -25] };       // on the way down from the map, look out through the gate
+// Paint on the overhead map. Each strip and each arrow is two upward-facing
+// triangles, including the dashes revealed one by one behind Daisy's scout.
+const STRIP = new T.PlaneGeometry(1, 1).rotateX(-PI / 2);
+const ARROW = new T.BufferGeometry();
+ARROW.setAttribute('position', new T.Float32BufferAttribute([
+  -1, 0, -0.5,  0, 0, 0.5,  0, 0, -0.24,
+   0, 0, -0.24, 0, 0, 0.5,  1, 0, -0.5,
+], 3));
+ARROW.computeVertexNormals();
 const ENTRY = [[0, -20], NODES.yard];
 const PATHS = {
   main: court => [...ENTRY, NODES.court, court === 'main' ? NODES.sq : NODES.cellar],
@@ -259,11 +268,11 @@ export class View {
       const w = 0.33 + min(0.21, n * 0.007);
       for (let i = 1; i < pts.length; i++) {
         const [ax, az] = pts[i - 1], [bx, bz] = pts[i], l = hypot(bx - ax, bz - az), a = atan2(bx - ax, bz - az);
-        b.add(G.box, 0x9840e8, (ax + bx) / 2, 0.36, (az + bz) / 2, w, 0.04, l + w, 0, a);
+        b.add(STRIP, 0x9840e8, (ax + bx) / 2, 0.36, (az + bz) / 2, w, 1, l + w, 0, a);
         const marks = max(1, round(l / 4.8));
         for (let j = 0; j < marks; j++) {
           const d = l * (j + 0.5) / marks;
-          b.add(G.cone, 0xf3d7ff, ax + sin(a) * d, 0.43, az + cos(a) * d, 0.76, 1.1, 0.04, PI / 2, a, 0);
+          b.add(ARROW, 0xf3d7ff, ax + sin(a) * d, 0.43, az + cos(a) * d, 0.8, 1, 1.4, 0, a);
         }
       }
     };
@@ -277,7 +286,7 @@ export class View {
     const pts = PATHS[route](court), b = new Builder(), dash = [];
     for (let i = 1; i < pts.length; i++) {
       const [ax, az] = pts[i - 1], [bx, bz] = pts[i], l = hypot(bx - ax, bz - az), a = atan2(bx - ax, bz - az);
-      for (let d = 0.5; d < l; d += 1.7) { const x = ax + sin(a) * d, z = az + cos(a) * d; b.add(G.cone, 0xffffff, x, 0.35, z, 0.75, 1.15, 0.06, PI / 2, a, 0); dash.push([x, z, a]); }
+      for (let d = 0.5; d < l; d += 1.7) { const x = ax + sin(a) * d, z = az + cos(a) * d; b.add(ARROW, 0xffffff, x, 0.35, z, 0.78, 1, 1.4, 0, a); dash.push([x, z, a]); }
     }
     const m = new T.Mesh(b.build(), this.scoutPaint); m.renderOrder = 4; this.scene.add(m);
     const d = 2.6, count = m.geometry.attributes.position.count;
