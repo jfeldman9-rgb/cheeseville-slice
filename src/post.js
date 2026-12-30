@@ -94,7 +94,7 @@ const FORMAT = { r11: { format: T.RGBFormat, type: T.UnsignedInt101111Type }, ha
 export class Post {
   constructor(renderer, how) {
     this.renderer = renderer; Object.assign(this, how); this.levels = LEVELS; this.w = this.h = 0; this.glowK = 0.85; this.on = { glow: true, grade: true };
-    if (this.path === 'direct') return;
+    if (this.path === 'direct') return; if (this.samples) this.discard(renderer.getContext());
     const slim = { ...FORMAT[this.hdr], depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter };
     this.picture = new T.WebGLRenderTarget(4, 4, { ...slim, depthBuffer: true, resolveDepthBuffer: false, samples: this.samples });
     this.glow = Array.from({ length: LEVELS }, () => new T.WebGLRenderTarget(4, 4, slim));
@@ -105,6 +105,12 @@ export class Post {
     this.last = pass(LAST(!this.samples), { tGlow: { value: this.glow[0].texture }, tGrade: { value: this.cube }, uExposure: { value: 1 }, uGlow: { value: 1 }, uEdge: { value: 0.3 }, uTime: { value: 0 }, uAspect: { value: new T.Vector2(1, 1) } });
     const tri = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.scene = new T.Scene(); this.mesh = new T.Mesh(tri, this.last); this.mesh.frustumCulled = false; this.scene.add(this.mesh); this.scene.matrixWorldAutoUpdate = false; this.cam = new T.Camera(); this.setHour({ deep: 1 });
+  }
+  // Once the samples are combined nobody needs them again, nor the depth. Phones draw in tiles and would copy all of that out to
+  // memory every frame unless told not to. three.js only says so on one headset, so say it here, right round its combining step.
+  discard(gl) {
+    const blit = gl.blitFramebuffer.bind(gl), depth = [gl.DEPTH_ATTACHMENT], color = [gl.COLOR_ATTACHMENT0]; this.on.discard = true;
+    gl.blitFramebuffer = (...a) => { const ours = this.on.discard && this.renderer.getRenderTarget() === this.picture; if (ours) gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, depth); blit(...a); if (ours) gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, color); };
   }
   // Scene pixels. The canvas keeps its own size, so a step in sharpness never makes the page flash.
   resize(w, h) {

@@ -16,7 +16,9 @@ void surface(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 
     float v = p.y * 3.3, r = floor(v), f = v - r, u = (a.z > a.x ? p.x : p.z) * 2.1 + mod(r, 2.) * .5, i = floor(u), w = u - i - .5, lip = f - .3 * w * w * 4.; float own = fract(sin(i * 12.9 + r * 78.2) * 43758.5);
     if (lip < 0.) { own = fract(sin((i + (w > 0. ? .5 : -.5)) * 12.9 + (r - 1.) * 78.2) * 43758.5); lip += 1.; }
     float seen = clamp(1.4 - fwidth(v) * 2.4, 0., 1.) * rind, edge = smoothstep(0., .16, lip), over = 1. - smoothstep(.72, 1., lip); vec3 down = normalize(cross(cross(vec3(0., 1., 0.), n), n));
-    alb *= mix(vec3(.82, .68, .6), vec3(.8, .66, .58) * (.42 + .58 * edge) * (.74 + .5 * own) * (.68 + .32 * over), seen);      // baked darker than the cheese you defend n = normalize(n + down * (1. - edge) * .9 * seen + (own - .5) * .16 * t); sm = mix(.34, .3 + .28 * own, seen); ao *= mix(1., .6 + .4 * over, seen);
+    // Baked darker than the cheese you defend.
+    alb *= mix(vec3(.82, .68, .6), vec3(.8, .66, .58) * (.42 + .58 * edge) * (.74 + .5 * own) * (.68 + .32 * over), seen);
+    n = normalize(n + down * (1. - edge) * .9 * seen + (own - .5) * .16 * t); sm = mix(.24, .16 + .2 * own, seen); ao *= mix(1., .6 + .4 * over, seen);
   }
   if (leaf > 0.) { vec3 k = vec3(fine, texture2D(tGrain, p.zy * .9).g, texture2D(tGrain, p.xy * .8 + .4).g); float tuft = k.x * .5 + k.y * .3 + k.z * .2; n = normalize(n + (k - .5) * 2.1 * leaf); alb = mix(alb, alb * vec3(1.15, 1.2, .86) * (.35 + 1.45 * smoothstep(.25, .75, tuft)), leaf); ao *= mix(1., .45 + .75 * tuft, leaf); }
   if (wood > 0.) { vec2 w = top || a.y > .4 ? uv.yx : uv; float s = texture2D(tGrain, (abs(p.y) > 0. && !top ? w.yx : w) * vec2(.5, 1.1)).b; alb *= mix(1., .62 + .8 * s, wood); }

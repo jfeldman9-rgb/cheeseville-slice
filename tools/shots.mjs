@@ -72,7 +72,9 @@ export async function shoot(browser, url, out, { sets = ['night', 'plan', 'new']
     const { page, log, close } = await open(browser, url, SIZES[size], { query, dpr }), t0 = Date.now();
     try {
       await page.evaluate(c => eval(`(async()=>{${c}})()`), code);
-      const r = await page.evaluate(() => { __draw = true; __step(1); const url = __clean(), v = __cv.view, i = v.renderer.info, s = __cv.sim; return { url, draws: i.render.calls, tris: Math.round(i.render.triangles), programs: i.programs.length, geometries: i.memory.geometries, textures: i.memory.textures, mib: +v.memory().toFixed(1), ratio: v.ratio, cats: s ? s.cats.length : 0, time: s ? +s.time.toFixed(2) : null, state: __cv.state }; });
+      const r = await page.evaluate(() => { __draw = true; __step(1); const url = __clean(), v = __cv.view, i = v.renderer.info, s = __cv.sim, o = document.querySelector('#stats');
+        // The overlay is only written now and then, so give it the numbers of the very frame in the picture.
+        if (o) o.textContent = o.textContent.replace(/draws \d+/, 'draws ' + i.render.calls).replace(/tris \d+k/, 'tris ' + Math.round(i.render.triangles / 1000) + 'k'); return { url, draws: i.render.calls, tris: Math.round(i.render.triangles), programs: i.programs.length, geometries: i.memory.geometries, textures: i.memory.textures, mib: +v.memory().toFixed(1), ratio: v.ratio, cats: s ? s.cats.length : 0, time: s ? +s.time.toFixed(2) : null, state: __cv.state }; });
       fs.writeFileSync(`${out}/${label}_clean.png`, Buffer.from(r.url.split(',')[1], 'base64')); delete r.url;
       await page.screenshot({ path: `${out}/${label}.png` });
       const errors = [...log, ...await page.evaluate(() => __slice.errors)], row = { name: label, ...r, ...stats(readPng(`${out}/${label}_clean.png`)), errors }; rows.push(row);

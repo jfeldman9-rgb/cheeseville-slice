@@ -1,6 +1,7 @@
 // ?bench=1: how long this device's graphics chip needs for one busy scene. Safari has no timer for that, so the scene is frozen,
 // drawn 40 times back to back, and the clock stops once the chip has really finished. Then again with one thing left out at a
 // time, and again for each way to draw (post.js), which needs a reload. It ends with a card of plain text to copy and send.
+import { ratioFor } from './tiers.js';
 const PATHS = ['hdr', 'noaa', 'direct'], STORE = 'cheeseville-bench', DRAWS = 40;
 const rest = ms => new Promise(f => setTimeout(f, ms));
 const old = () => { try { return JSON.parse(sessionStorage.getItem(STORE)) || []; } catch { return []; } }, keep = v => { try { v ? sessionStorage.setItem(STORE, JSON.stringify(v)) : sessionStorage.removeItem(STORE); } catch { /* private mode: one path only */ } };
@@ -19,16 +20,17 @@ export async function bench({ view, params, stage, panel, copy, draws = +params.
   r.info.reset(); view.draw(); const count = { draws: r.info.render.calls, tris: r.info.render.triangles };
   await add('Everything', null, null);
   if (view.post.path !== 'direct') await add('without glow', () => { view.post.on.glow = false; }, () => { view.post.on.glow = true; });
+  if (view.post.on.discard) await add('spent buffers kept', () => { view.post.on.discard = false; }, () => { view.post.on.discard = true; });
   await add('fighters\' shadows not redrawn', null, null, () => { sh.near.shadow.needsUpdate = false; });
   await add('town shadows redrawn too', null, null, () => { sh.moon.shadow.needsUpdate = true; });
   await add('without the ground', () => { back = hide(kind('street')); }, () => back());
   await add('without the town', () => { back = hide(kind('town')); }, () => back());
   await add('without anyone', () => { back = hide(kind('figure')); }, () => back());
-  for (const ratio of [2, 1.75, 1.5, 1.15]) if (ratio <= (devicePixelRatio || 1) + 0.01 && Math.abs(ratio - view.ratio) > 0.02) await add(`sharpness ${ratio}x`, () => view.setQuality({ ...step, ratio }), () => view.setQuality(step));
-  const all = [...old().filter(b => b.path !== view.post.path), { path: view.post.path, hdr: view.post.hdr || '', ratio: view.ratio, mib: view.memory(), rows, ...count }]; keep(all);
-  // On to the next way to draw, unless one was asked for by name or this browser cannot do it.
-  const next = params.get('path') && !params.has('all') ? null : PATHS.find(p => !all.some(b => b.path === p || b.asked === p)); if (next) { params.set('path', next); params.set('all', '1'); if (view.post.path !== (params.get('was') || view.post.path)) all.at(-1).asked = params.get('was'); params.set('was', next); keep(all); location.search = params; return; }
+  const screen = Math.min(2, devicePixelRatio || 1), tried = [view.ratio]; for (const want of [2, 1.75, 1.5, 1.15]) { const ratio = ratioFor(view.tier, { ratio: want }, view.size.w, view.size.h, screen); if (tried.some(v => Math.abs(v - ratio) < 0.02)) continue; tried.push(ratio); await add(`sharpness ${+ratio.toFixed(2)}x`, () => view.setQuality({ ...step, ratio }), () => view.setQuality(step)); }
+  // On to the next way to draw, by reloading the page, unless one was asked for by name. What is known so far waits in the tab's storage; where that is blocked, one way is all we get.
+  const asked = params.get('path') || PATHS[0], going = params.has('all'), all = [...(going ? old() : []), { asked, path: view.post.path, hdr: view.post.hdr || '', ratio: view.ratio, mib: view.memory(), rows, ...count }]; keep(all);
+  const next = (going || !params.has('path')) && old().length === all.length ? PATHS[PATHS.indexOf(asked) + 1] : null; if (next) { params.set('path', next); params.set('all', '1'); location.search = params; return; }
   keep(null); const chip = gl.getExtension('WEBGL_debug_renderer_info'), text = [`Cheeseville graphics test`, `${chip ? gl.getParameter(chip.UNMASKED_RENDERER_WEBGL) : 'graphics chip not named'}`, navigator.userAgent, `Screen ${view.size.w} x ${view.size.h} at ${devicePixelRatio}x, ${view.tier.name} settings`,
-    ...all.flatMap(b => ['', `${b.path} ${b.hdr} at ${b.ratio.toFixed(2)}x: ${b.draws} draws, ${Math.round(b.tris / 1000)}k triangles, about ${b.mib.toFixed(0)} MB`, ...b.rows.map(([n, ms, cpu], i) => `  ${ms.toFixed(1).padStart(5)} ms  ${n}${i ? ` (${(ms - b.rows[0][1] >= 0 ? '+' : '') + (ms - b.rows[0][1]).toFixed(1)})` : ` (${cpu.toFixed(1)} of it handing over the work)`}`)])].join('\n');
+    ...all.flatMap(b => ['', `${b.path}${b.path === b.asked ? '' : ` (${b.asked} is not possible here)`} ${b.hdr} at ${b.ratio.toFixed(2)}x: ${b.draws} draws, ${Math.round(b.tris / 1000)}k triangles, about ${b.mib.toFixed(0)} MB`, ...b.rows.map(([n, ms, cpu], i) => `  ${ms.toFixed(1).padStart(5)} ms  ${n}${i ? ` (${(ms - b.rows[0][1] >= 0 ? '+' : '') + (ms - b.rows[0][1]).toFixed(1)})` : ` (${cpu.toFixed(1)} of it handing over the work)`}`)])].join('\n');
   window.__slice.bench = text; panel(`<h2>Graphics test</h2><div class="phone"><pre>${text}</pre></div>`, [{ t: 'Copy these numbers', f: b => copy(b, text) }, { t: 'Play', go: true, f: () => { location.search = ''; } }]);
 }

@@ -34,8 +34,8 @@ const BODY = `
   // Satin and fur light up where they turn away from you.
   float away = 1. - nv; c += soft_ * away * away * away * (alb * 1.6 + .03) * (sky * up + moon * sh) * .75;
   // The moon's edge, only on the moon's side and never underneath, and a warm one toward the nearest flame.
-  float edge = mix(pow(away, 2.8), smoothstep(.4, .88, away), .35 + .5 * uHero) * (.45 + .55 * open_), side = smoothstep(-.25, .5, dot(n, normalize(vec3(l.x * .9, .5, -.55)))) * smoothstep(-.7, .1, n.y);
-  c += mix(uRim, vec3(.72, .84, 1.), .4) * edge * side * uRimK * mix(1., 1.9, uHero) * (.5 + .5 * sh) * (1. - .6 * k);
+  float edge = mix(pow(away, 2.8), smoothstep(.46, .8, away), .4 + .6 * uHero) * (.45 + .55 * open_), side = smoothstep(-.25, .5, dot(n, normalize(vec3(l.x * .9, .5, -.55)))) * smoothstep(-.7, .1, n.y);
+  c += mix(uRim, vec3(.72, .84, 1.), .5) * edge * side * uRimK * mix(1.3, 3.2, uHero) * (.5 + .5 * sh) * (1. - .6 * k);
   c += lampc * edge * smoothstep(0., .7, nk) * lit * mix(.7, 1.3, uHero);
   c += alb * vLook.x * 1.4; c = mix(c, vec3(1.7), vHit * .92);`;
 

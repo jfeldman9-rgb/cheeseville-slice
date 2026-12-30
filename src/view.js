@@ -111,8 +111,9 @@ export class View {
   // Build every shader now, including the see-through houses, so the first time one is needed in a fight costs nothing.
   warmUp() {
     this.renderer.setRenderTarget(this.post.target);           // a shader is built for the picture it draws into
+    const spare = [this.routePaint, this.scoutPaint].map(m => new T.Mesh(G.box, m)); this.scene.add(...spare);           // the evening's painted routes do not exist yet
     const thin = on => { for (const f of this.world.fade) for (const m of f.mats) { m.transparent = on; m.needsUpdate = true; } this.renderer.compile(this.scene, this.camera); };
-    thin(true); thin(false); this.moves.warmed = true; this.shadows.frame(1, this.look, this.pos, REACH_NEAR, 'warm', 0, 1); this.renderer.setRenderTarget(null); this.draw();
+    thin(true); thin(false); for (const m of spare) m.removeFromParent(); this.moves.warmed = true; this.shadows.frame(1, this.look, this.pos, REACH_NEAR, 'warm', 0, 1); this.renderer.setRenderTarget(null); this.draw();
   }
   // Draw what is there now: shadows, the scene, then everything post.js does to it.
   draw() { if (this.lost) return; const r = this.renderer; r.setRenderTarget(this.post.target); r.render(this.scene, this.camera); this.post.finish(this.clock); }
@@ -136,7 +137,7 @@ export class View {
     this.eyes = new T.InstancedMesh(eyes.build(), glow({ fog: false }), 24); this.eyes.frustumCulled = false; this.eyes.count = 0; s.add(this.eyes);
     this.shotMesh = new T.InstancedMesh(this.world.wheelGeo, this.world.solid, 24); this.shotMesh.castShadow = true; this.shotMesh.frustumCulled = false; this.shotMesh.count = 0; s.add(this.shotMesh);
     // Daisy's routes, drawn in purple on the planning map
-    this.arrows = new T.Group(); s.add(this.arrows);
+    this.arrows = new T.Group(); s.add(this.arrows); this.routePaint = new T.MeshBasicMaterial({ color: 0xc06bff, transparent: true, opacity: 0.62, depthTest: false }); this.scoutPaint = new T.MeshBasicMaterial({ color: 0xff7ac8, transparent: true, depthTest: false });
   }
   animOf(id) { let a = this.anim.get(id); if (!a) { if (this.anim.size > 90) this.anim.clear(); this.anim.set(id, a = { age: 9, k: 0, way: 0, thump: 9 }); } return a; }
   // A clean street, two fresh blobs for the lens, and nobody mid-tumble.
@@ -148,20 +149,19 @@ export class View {
   }
 
   drawArrows(counts, court, show) {
-    for (const c of [...this.arrows.children]) { this.arrows.remove(c); c.geometry.dispose(); c.material.dispose(); }
+    for (const c of [...this.arrows.children]) { this.arrows.remove(c); c.geometry.dispose(); }        // the paint stays, or its shader would be built anew every evening
     if (!show) return;
-    const line = (pts, n, color) => {
+    const line = (pts, n) => {
       const b = new Builder(), w = 0.35 + min(1.1, n * 0.035);
       for (let i = 1; i < pts.length; i++) {
         const [ax, az] = pts[i - 1], [bx, bz] = pts[i], l = hypot(bx - ax, bz - az), a = atan2(bx - ax, bz - az);
         b.add(G.box, 0xffffff, (ax + bx) / 2, 0.3, (az + bz) / 2, w, 0.06, l + w, 0, a);
         if (i === pts.length - 1) b.add(G.cone, 0xffffff, bx + sin(a) * 0.9, 0.3, bz + cos(a) * 0.9, w * 1.5, 2, 0.06, PI / 2, a, 0);
       }
-      const m = new T.Mesh(b.build(), new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.62, depthTest: false })); m.renderOrder = 3; this.arrows.add(m);
+      const m = new T.Mesh(b.build(), this.routePaint); m.renderOrder = 3; this.arrows.add(m);
     };
-    const purple = 0xc06bff;
-    if (counts.main) line(PATHS.main(court), counts.main, purple);
-    if (counts.alley) line(PATHS.alley(), counts.alley, purple);
+    if (counts.main) line(PATHS.main(court), counts.main);
+    if (counts.alley) line(PATHS.alley(), counts.alley);
   }
   // Daisy's answer: a scout runs the new route and leaves a dashed trail behind him.
   startScout(route, court) {
@@ -171,10 +171,10 @@ export class View {
       const [ax, az] = pts[i - 1], [bx, bz] = pts[i], l = hypot(bx - ax, bz - az), a = atan2(bx - ax, bz - az);
       for (let d = 0.5; d < l; d += 1.7) { const x = ax + sin(a) * d, z = az + cos(a) * d; b.add(G.cone, 0xffffff, x, 0.35, z, 0.75, 1.15, 0.06, PI / 2, a, 0); dash.push([x, z, a]); }
     }
-    const m = new T.Mesh(b.build(), new T.MeshBasicMaterial({ color: 0xff7ac8, depthTest: false, transparent: true })); m.renderOrder = 4; this.scene.add(m);
+    const m = new T.Mesh(b.build(), this.scoutPaint); m.renderOrder = 4; this.scene.add(m);
     this.scout = { m, dash, t: 0, d: 2.6, each: m.geometry.attributes.position.count / dash.length }; m.geometry.setDrawRange(0, 0);
   }
-  stopScout() { const s = this.scout; if (!s) return; this.scene.remove(s.m); s.m.geometry.dispose(); s.m.material.dispose(); this.scout = null; }
+  stopScout() { const s = this.scout; if (!s) return; this.scene.remove(s.m); s.m.geometry.dispose(); this.scout = null; }
   drawScout(dt) {
     const s = this.scout; if (!s) return;
     s.t = min(s.d, s.t + dt); const f = s.t / s.d * (s.dash.length - 1), i = floor(f), p = s.dash[i], q = s.dash[min(i + 1, s.dash.length - 1)];
@@ -447,7 +447,7 @@ export class View {
     const r = this.renderer, d = r.getDrawingBufferSize(new T.Vector2()); let m = d.x * d.y * 4 + this.post.bytes() + this.shadows.bytes() + this.bakes.bytes() + MAP_W * MAP_H * 2;
     for (const t of this.world.textures || []) if (r.properties.has(t)) m += t.image.width * t.image.height * 4 * 1.33;      // only what was really sent
     const seen = new Set(); this.scene.traverse(o => { const g = o.geometry; if (!g) return; for (const a of [...Object.values(g.attributes), g.index, o.instanceMatrix, o.instanceColor]) if (a?.array && !seen.has(a.array)) { seen.add(a.array); m += a.array.byteLength; } });
-    const st = this.world.stage; if (st) for (const t of [st.rig.value, ...st.medleys.map(x => x.skin.value)]) if (t) m += t.image.data.byteLength;      // batch.js keeps its shapes in textures
+    m += this.world.stage?.bytes?.() || 0;                     // batch.js keeps its shapes in textures
     for (const p of this.parts) m += p.bytes(); return m / 1048576;
   }
 }
