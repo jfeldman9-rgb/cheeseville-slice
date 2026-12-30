@@ -61,6 +61,10 @@ test('warnings are always magenta, ours never are', () => {
   assert.equal(color(marks, fx.mark('bark', 0, 0, 7.2, 0xffffff, 0.5)), TEAM.teal); assert.equal(fx.mark('arc', 0, 0, 1.5, 0xffffff, 0.2), -1, 'a swipe is a ribbon'); assert.equal(own().find(o => o.name === 'effect ribbons').geometry.attributes.a1.getX(0), 1);
 });
 
+test('nothing flickers: no mark on the ground has a beat faster than three a second', () => {
+  const { own } = stage(), { fragmentShader } = own().find(o => o.name === 'effect marks').material; assert.ok(!/sin\(\s*f\s*\*/.test(fragmentShader)); for (const [, speed] of fragmentShader.matchAll(/(?:sin|cos)\([^)]*uTime\s*\*\s*([\d.]+)/g)) assert.ok(speed / 6.283 < 3, `${speed} is too fast`);
+});
+
 test('a busy fight never wipes out the marks that must stay, nor smoke the sparks', () => {
   const { fx, view, own } = stage(), marks = own().find(o => o.name === 'effect marks').geometry.attributes; fx.keep('bella', true, 3, 4, 1.08, 0xffd95a); for (let i = 0; i < MARKS * 3; i++) fx.mark('ring', 0, 0, 1, 0xffffff, 1);
   const at = fx.places.get('bella'); assert.deepEqual([marks.a0.getX(at), marks.a0.getZ(at), marks.a3.getX(at)], [3, 4, MARK.hold]); fx.keep('bella', false); assert.ok(marks.a0.getW(at) < -1e6);

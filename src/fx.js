@@ -22,7 +22,7 @@ function pool(n, base, fours) { const g = new T.InstancedBufferGeometry(); g.ind
 // target: brackets round whoever the bark picked. trap: how near a cat must come; it grows back while the trap does, and closes in when it goes off.
 // crack: the street splits under a heavy blow, glows, and cools. (arc is a swipe through the air, which trails.js draws.)
 export const MARK = { ring: 0, warn: 1, bark: 2, arc: 3, hold: 4, dust: 5, target: 6, trap: 7, crack: 8 };
-const BANDS = 48;
+const BANDS = 20;                    // the shader draws the shapes pixel by pixel, so few slices are still perfectly round
 // A flat band, not a square: nothing is drawn in the empty middle of a ring. position.x goes round, position.y is 0 inside and 1 outside.
 function band() { const p = [], ix = []; for (let i = 0; i <= BANDS; i++) p.push(i / BANDS, 0, 0, i / BANDS, 1, 0); for (let i = 0; i < BANDS; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); return new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(p, 3)).setIndex(ix); }
 const MARK_V = `
@@ -42,8 +42,8 @@ void main() {
   if (kind < .5) {
     float R = .15 + .82 * e, wide = .02 * (1. - f) + .005, grain = texture2D(tGrain, vec2(turn * 5., r * .45 - f * .5)).b, back = r < R ? pow(max(0., 1. - (R - r) / .38), 2.) : 0.;
     lay(c * .75, back * smoothstep(.32, .7, grain) * .6 * (1. - f)); lay(mix(c, vec3(1., .97, .9), .5 * (1. - f)) * (1. + 1.1 * exp(-f * 7.)), bar(r, R, wide, px + .012) * (1. - f) * (1. + f)); o *= vC.a * min(1., 1.6 - 1.6 * f);
-  } else if (kind < 1.5) {                                      // solid edge, dark rims, a fill that arrives exactly when the blow does
-    float late = smoothstep(.78, .86, f), beat = late * (.5 + .5 * sin(f * 130.)), way = r * .93, stripes = smoothstep(.42, .5, abs(fract((vP.x + vP.y) * 3.2 - uTime * .9) - .5) * 1.4); vec3 hot = mix(c, vec3(1., .82, .9), beat * .75) * (1.25 + 1.1 * beat);
+  } else if (kind < 1.5) {                                      // solid edge, dark rims, a fill that arrives exactly when the blow does. It brightens once and never flickers
+    float late = smoothstep(.78, .86, f), beat = smoothstep(.76, .95, f), way = r * .93, stripes = smoothstep(.42, .5, abs(fract((vP.x + vP.y) * 3.2 - uTime * .9) - .5) * 1.4); vec3 hot = mix(c, vec3(1., .82, .9), beat * .75) * (1.25 + 1.1 * beat);
     float in_ = 1. - smoothstep(.93 - px, .93, r); lay(ink, in_ * .3); lay(c * .8, in_ * (.1 + .1 * stripes)); float full = (1. - smoothstep(f * .93 - px, f * .93, r)); lay(c * (1.05 + .35 * beat), full * (.26 + .34 * pow(min(1., r / max(f * .93, .05)), 3.) + .22 * late)); lay(hot, bar(r, f * .93, .013, px) * .9 * step(r, .93));
     lay(ink, bar(r, .96, .085, px) * .8); lay(hot, bar(r, .965, .038, px)); lay(vec3(1., .86, .92) * (1.05 + beat), bar(r, .965, .011, px) * .9);
     float notch = abs(fract(turn * 8. + .5) - .5) / 8. * 6.283 * r; lay(hot, (1. - smoothstep(.014, .014 + px, notch)) * step(.84, r) * step(r, .93));
@@ -63,7 +63,7 @@ void main() {
     lay(c * .8, pow(max(0., 1. - r / .9), 1.5) * (1. - smoothstep(0., .6, f)) * .6); lay(ink, in_ * (1. - smoothstep(wide * 1.6, wide * 1.6 + px, d)) * .92 * old); lay(mix(c, vec3(1., .95, .85), heat * heat * .8) * (.4 + 3.4 * heat), in_ * (1. - smoothstep(wide * .8, wide * .8 + px, d)) * smoothstep(.04, .24, heat));
   } else {
     float ready = vK.z, alarm = vK.w; if (alarm > 0.) {          // it is going off: the ring slams shut
-      float beat = .5 + .5 * sin(uTime * 46.), R = 1. - .34 * alarm * alarm; lay(c * .9, step(r, R) * (.1 + .3 * pow(r / R, 4.) + .1 * beat)); lay(ink, bar(r, R - .02, .055, px) * .7); lay(mix(c, vec3(1., .97, .88), .6) * (1.3 + .9 * beat), bar(r, R - .02, .03, px));
+      float beat = alarm, R = 1. - .34 * alarm * alarm; lay(c * .9, step(r, R) * (.1 + .3 * pow(r / R, 4.) + .1 * beat)); lay(ink, bar(r, R - .02, .055, px) * .7); lay(mix(c, vec3(1., .97, .88), .6) * (1.3 + .9 * beat), bar(r, R - .02, .03, px));
     } else {
       float dash = smoothstep(.3, .3 + px * 8., abs(fract(turn * 20. + uTime * .05) - .5)), full = step(fract(turn + .5), ready), on = ready >= 1. ? 1. - dash : full, peg = 1. - smoothstep(.012, .02, abs(fract(turn * 4. + .5) - .5) / 4.);
       lay(c * .8, smoothstep(.84, .96, r) * step(r, .96) * .2 * on); lay(ink, bar(r, .965, .032, px) * .5 * on); lay(c * (ready >= 1. ? 1.08 : .7), bar(r, .965, .013, px) * on); if (ready >= 1.) lay(c * 1.15, bar(r, .955, .034, px) * peg); o *= vC.a;
