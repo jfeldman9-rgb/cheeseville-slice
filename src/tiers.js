@@ -7,7 +7,7 @@
 //   figures   redraw the fighters' shadows every n frames
 //   bloom     how many sizes the glow is built from           wet    long lantern streaks on the ground, 0 to 1
 //   half      draw every second frame, for an even 30 fps
-//   mirror, gtao   desktop extras. Nothing reads them yet; the desktop session will
+//   mirror    puddles show the town, drawn a second time from below (mirror.js)      gtao   shade where things meet (gtao.js). Both desktop only
 const full = { ratio: 2, sprites: 1, fog: 1, figures: 1, bloom: 4, wet: 1, half: false, mirror: false, gtao: false };
 const walk = list => list.reduce((all, s) => [...all, { ...(all.at(-1) || full), ...s }], []);
 
@@ -21,8 +21,12 @@ export const TIERS = {
   // depth: bits a sample. 16 is enough because view.js keeps the near limit as far out as the town allows.   stone: size of the paving picture.
   // maps: shadow map sizes for the fighters and the town.   most: scene pixels never go above this.
   // sprites, fog: how many the later sessions may have at full quality.
+  // extras: what only a desktop has, see desktop.js. A phone has none, so nothing below can cost it anything.
+  //   most: pixels in the mirrored picture   flood: how much more water stands in the street   glow: 2 builds the glow from half size, not a quarter
+  //   leaves: greenery along the walls, 1 is all of it   sparks: how many bits a blow throws, against a phone's 1   air: fireflies, sparks over the lanterns, petals
   phone: { name: 'phone', hdr: 'r11', samples: 4, depth: 16, stone: 896, maps: { figures: 1024, town: 1024 }, most: 3.7e6, start: 1, steps: phone, sprites: 512, fog: 24 },
-  desktop: { name: 'desktop', hdr: 'half', samples: 4, depth: 24, stone: 2048, maps: { figures: 2048, town: 2048 }, most: 3.7e6, start: 0, steps: desk, sprites: 2048, fog: 48 },
+  desktop: { name: 'desktop', hdr: 'half', samples: 4, depth: 24, stone: 2048, maps: { figures: 2048, town: 2048 }, most: 3.7e6, start: 0, steps: desk, sprites: 2048, fog: 48,
+    extras: { most: 0.95e6, flood: 1, glow: 2, gtao: true, leaves: 1, sparks: 2.2, air: { flies: 60, sparks: 114, petals: 70 } } },
 };
 // ?tier=phone or ?tier=desktop decides. Otherwise a touch screen means phone.
 export function tierFor(params, touch) { return TIERS[params.get('tier')] || (touch ? TIERS.phone : TIERS.desktop); }
