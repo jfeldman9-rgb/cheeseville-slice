@@ -90,6 +90,8 @@ export class View {
   goLow() {
     const W = this.world, line = this.skyline = new Skyline(), { moonDisc: moon, backdrop } = W, { at, r, eye } = LOW_MOON;
     this.scene.traverse(o => { const g = o.geometry; if (o.isMesh && o.visible && !o.isInstancedMesh && !g.isInstancedBufferGeometry && g.index && /^(town|leaves)/.test(o.material.userData.kind || '') && !/from above/.test(o.name) && !this.moving(o)) line.add(g.attributes.position.array, g.index.array); }); line.finish();
+    // A house turns see-through when its walls are in the way. From down here a line that only grazes the roof is no reason.
+    for (const f of W.fade) if (!f.at) { f.box = f.box.clone().expandByVector(new T.Vector3(-0.3, 0, -0.3)); f.box.max.y = 3; }
     moon.position.set(...at); moon.scale.setScalar(r); moon.updateMatrix(); moon.updateMatrixWorld(); const box = new T.Box3().setFromObject(moon); moon.intersectsFrustum = f => f.intersectsBox(box);
     // The sky is a dome round the middle of town, and its glow is told by where on the dome the moon stands.
     const e = new T.Vector3(...eye), way = moon.position.clone().sub(e).normalize(), b = e.dot(way); backdrop.u.uMoonAt.value.copy(e).addScaledVector(way, -b + Math.sqrt(b * b - e.lengthSq() + 330 * 330)).normalize();

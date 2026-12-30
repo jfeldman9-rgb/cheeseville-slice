@@ -61,7 +61,7 @@ export const beside = (x, z) => Math.hypot(x, z) < 13 && Math.abs(x) < 10;
 export const HEAD = 1.1;             // the boom is fixed to her at this height
 export const LOW_TURN = -0.8;        // the cellar street runs east, and there the low camera turns to look along it
 const LOW = {
-  tall: { near: { fov: 62, back: 9.4, up: 4.5, pitch: 9, side: 0.3 }, wide: { fov: 62, back: 13, up: 8, pitch: 22, side: 0 }, stand: 13.5 },
+  tall: { near: { fov: 69, back: 8.9, up: 4.3, pitch: 9, side: 0.35 }, wide: { fov: 69, back: 12, up: 7.6, pitch: 21, side: 0 }, stand: 12.5 },
   flat: { near: { fov: 50, back: 7.3, up: 3.8, pitch: 9, side: 0.75 }, wide: { fov: 50, back: 9.6, up: 6.4, pitch: 21, side: 0.2 }, stand: 11 },
   desk: { near: { fov: 52, back: 7.7, up: 3.9, pitch: 9, side: 0.85 }, wide: { fov: 52, back: 10.2, up: 6.8, pitch: 21, side: 0.2 }, stand: 11 },
 };
@@ -123,7 +123,7 @@ export class Skyline {
   // Where the camera itself may be, that goes for eaves and lanterns too.
   steep(x, z, yaw, aside = 0) {
     const S = Math.sin(yaw), C = Math.cos(yaw), { solid } = this; let e = 0;
-    for (const o of [-0.4, 0, 0.4]) for (let d = 0.9; d < REACH * Math.cos(e) + 0.5; d += 0.3) { const k = d / REACH, r = o * (1 - 0.15 * k) + (aside + 0.57) * Math.min(1, k * 1.15), top = this.at(x + S * d + C * r, z + C * d - S * r, d > 6 ? this.top : solid); if (top > NECK) e = Math.max(e, Math.atan2(top + (d > 6 ? 0.55 : CLEAR) - NECK, d)); }
+    for (const o of [-0.4, 0, 0.4]) for (let d = 0.9; d < REACH * Math.cos(e) + 0.5; d += 0.3) { const k = d / REACH, r = o * (1 - 0.15 * k) + (aside + 0.57) * Math.min(1, k * 1.15), top = this.at(x + S * d + C * r, z + C * d - S * r, d > 6 ? this.top : solid); if (top > NECK) e = Math.max(e, Math.atan2(top + (d > 6 ? 0.8 : CLEAR) - NECK, d)); }
     return Math.min(e, 1.2);
   }
   // What lowView wants to know for wherever she is, blended between squares and between the two ways of looking.
