@@ -44,8 +44,8 @@ float stream(vec3 s, float wide) {
 vec3 seamLight(float core, float spill) {
   vec2 p = vWP.xz; float r = length(p), wide = mix(3.4, 1.5, sMap);
   float f = mix(stream(pathMain(p), wide), stream(pathCellar(p), wide), sWay);
-  float ring = sBlaze * (1. - smoothstep(6.3, 6.9, r)) * (.7 + .5 * sin(r * 3.2 - sFlow * 5.)), k = f * sGlow + ring * 1.1;
-  return (mix(vec3(1., .5, .085), vec3(1.25, .74, .2), core * min(1., k * .7)) * max(core, sMap * .85) + vec3(.62, .25, .03) * (spill * .8 + .05)) * k;
+  float ring = sBlaze * (1. - smoothstep(6.3, 6.9, r)) * (.7 + .5 * sin(r * 3.2 - sFlow * 5.)), k = f * sGlow * mix(1.45, 1., sMap) + ring * 1.1;
+  return (mix(vec3(1., .5, .085), vec3(1.25, .74, .2), core * min(1., k * .7)) * max(core, sMap * .85) + vec3(.62, .25, .03) * (spill * mix(1.05, .8, sMap) + .05)) * k;
 }
 `;
 const STONE = `
@@ -100,7 +100,7 @@ const PAVED = `
   float deep = land.b - high; pool = smoothstep(.3, .62, land.b); float water = smoothstep(.0, .03, deep), wet = max(smoothstep(-.42, .0, deep) * step(.02, land.b), .22 * smoothstep(.35, .7, slow.a)); damp = max(wet * mix(.2, 1., stone), water);
   alb *= mix(1., .5, wet * (1. - soil * .4)); sm = mix(sm, .54 + .16 * f.z, wet); vec3 bed = mix(alb * .42, vec3(.004, .006, .014), smoothstep(0., .38, deep)); alb = mix(alb, bed, water);
   n = normalize(vec3(lean.x * calm, 1., lean.y * calm)); if (water > 0.) { vec2 w = ripple(at); n = normalize(mix(n, vec3(w.x, 1., w.y), water)); sm = mix(sm, .12, water); ao = mix(ao, max(ao, land.r), water); }
-  seam = (1. - smoothstep(-.012, .022, d)) * (1. - .3 * water); spill = exp(-max(d, 0.) * 20.) * (.4 + max(0., dot(n.xz, down)));`;
+  seam = (1. - smoothstep(-.006, .03, d)) * (1. - .3 * water); spill = exp(-max(d, 0.) * 16.) * (.5 + max(0., dot(n.xz, down)));`;
 // ---------- the court and what lies on the street ----------
 // Its stones are real shapes with bevelled rims (court.js), and vLook.x is each stone's own number.
 const CUT = court => `
