@@ -12,7 +12,8 @@ import { SIZE as LUT, HOURS } from '../assets/lut/grades.js';
 import { Gtao, SHADE } from './gtao.js';
 
 const { min, max, ceil, round } = Math;
-export const GLOW_FROM = 1.2, LEVELS = 4;
+// What glows is a flame, a window or a blow, and it glows close by: a wide glow lays a haze over the fight. uK, the share each step up takes from the wider one below it, keeps it tight.
+export const GLOW_FROM = 1.3, LEVELS = 4, SPREAD = 0.6;
 export { LUT };
 
 // Khronos PBR Neutral: colours up to about 0.76 come through as painted, brighter ones roll off and pale toward white.
@@ -28,7 +29,7 @@ const VERT = 'in vec3 position; out vec2 vUv; void main() { vUv = position.xy * 
 const HEAD = 'precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D tFrom; uniform vec2 uTexel;\n';
 // The first step down keeps only what is hotter than GLOW_FROM. Very bright specks count for less, so they don't twinkle.
 const HOT = `${HEAD}
-vec3 hot(vec2 d) { vec3 c = min(texture(tFrom, vUv + d * uTexel).rgb, vec3(24.)); float l = max(c.r, max(c.g, c.b)); return c * max(0., l - ${GLOW_FROM.toFixed(2)}) / max(l, .001); }
+vec3 hot(vec2 d) { vec3 c = min(texture(tFrom, vUv + d * uTexel).rgb, vec3(10.)); float l = max(c.r, max(c.g, c.b)); return c * max(0., l - ${GLOW_FROM.toFixed(2)}) / max(l, .001); }
 void main() {
   vec3 a = hot(vec2(-1., -1.)), b = hot(vec2(1., -1.)), c = hot(vec2(-1., 1.)), d = hot(vec2(1., 1.));
   vec4 w = 1. / (1. + vec4(max(a.r, a.g), max(b.r, b.g), max(c.r, c.g), max(d.r, d.g)));
@@ -94,13 +95,13 @@ const FORMAT = { r11: { format: T.RGBFormat, type: T.UnsignedInt101111Type }, ha
 export class Post {
   // extras: what tiers.js allows a desktop on top. glow: 2 starts the glow at half size with one step more, for a finer one. gtao: shade where things meet, see gtao.js.
   constructor(renderer, how, { glow = 4, gtao = false } = {}) {
-    this.renderer = renderer; Object.assign(this, how); this.levels = LEVELS; this.w = this.h = 0; this.wide = glow; this.finer = glow < 4 ? 1 : 0; this.glowK = this.finer ? 0.78 : 0.85; this.on = { glow: true, grade: true };
+    this.renderer = renderer; Object.assign(this, how); this.levels = LEVELS; this.w = this.h = 0; this.wide = glow; this.finer = glow < 4 ? 1 : 0; this.glowK = this.finer ? 0.42 : 0.45; this.on = { glow: true, grade: true };
     if (this.path === 'direct') return; if (this.depth === 16) this.slimDepth(renderer.getContext()); if (this.samples) this.discard(renderer.getContext());
     const slim = { ...FORMAT[this.hdr], depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter };
     this.picture = new T.WebGLRenderTarget(4, 4, { ...slim, depthBuffer: true, resolveDepthBuffer: false, samples: this.samples });
     this.glow = Array.from({ length: LEVELS + this.finer }, () => new T.WebGLRenderTarget(4, 4, slim));
     const pass = (frag, uniforms, o = {}) => new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERT, fragmentShader: frag, uniforms: { tFrom: { value: null }, uTexel: { value: new T.Vector2() }, ...uniforms }, depthTest: false, depthWrite: false, ...o });
-    this.hot = pass(HOT, {}); this.down = pass(DOWN, {}); this.up = pass(UP, { uK: { value: 0.8 } }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor });
+    this.hot = pass(HOT, {}); this.down = pass(DOWN, {}); this.up = pass(UP, { uK: { value: SPREAD } }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor });
     // The grade is a 32-step cube of colours, one for each hour, made by tools/make-lut.mjs. They are mixed on the processor, and only when the hour moves.
     this.tables = Object.fromEntries(Object.entries(HOURS).map(([k, text]) => [k, table(text)])); this.cube = new T.Data3DTexture(new Uint8Array(LUT ** 3 * 4).fill(255), LUT, LUT, LUT); this.cube.minFilter = this.cube.magFilter = T.LinearFilter; this.cube.unpackAlignment = 1; this.hourWas = '';
     this.ao = gtao && this.hdr === 'half' ? new Gtao(this, pass) : null;
@@ -127,7 +128,7 @@ export class Post {
     if (this.path === 'direct') return; const day = min(1, LIGHT.uDay.value / 0.3), share = n => (hour[n] || 0) * (1 - day) + (n === 'dawn' ? day : 0), names = Object.keys(this.tables).filter(n => share(n) > 0.004), key = names.map(n => n + round(share(n) * 100)).join(); if (key === this.hourWas) return; this.hourWas = key;
     const d = this.cube.image.data, w = names.map(share), t = names.map(n => this.tables[n]); let e = 0, all = 0; names.forEach((n, i) => { e += w[i] * EXPOSURE[n]; all += w[i]; });
     for (let i = 0, j = 0; i < d.length; i += 4, j += 3) for (let c = 0; c < 3; c++) { let v = 0; for (let k = 0; k < t.length; k++) v += t[k][j + c] * w[k]; d[i + c] = v / all + 0.5; }
-    this.cube.needsUpdate = true; this.last.uniforms.uExposure.value = e / all;
+    this.cube.needsUpdate = true; this.last.uniforms.uExposure.value = e / all * (this.ao ? 1.06 : 1);          // the shade gtao.js adds takes light out of the whole picture, and this gives it back
   }
   // Where the scene goes. Shaders are built for the picture they draw into, so this must also be set before they are warmed up.
   get target() { return this.path === 'direct' ? null : this.picture; }

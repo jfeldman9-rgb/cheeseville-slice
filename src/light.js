@@ -2,8 +2,10 @@
 // from one small map (glow.js), highlights and reflections. mat-town.js, mat-street.js and mat-figure.js only say what a
 // surface is made of; everything about how light meets it is in here.
 //
-// Brightness, in linear light: moonlit stone 0.15 to 0.25, lantern-lit stone 0.5 to 0.8, windows 2 to 3, flames 4 to 6,
-// effect cores 6 to 10. post.js makes everything above 1.2 glow. Materials never apply a tone curve themselves.
+// The night is cool and lanterns are accents in it: small pools, the colour of honey, that end well before the next one begins. A fight has to read in either light.
+//
+// Brightness, in linear light: moonlit stone 0.12 to 0.22, lantern-lit stone 0.25 to 0.45, windows 2 to 3, flames 4 to 6,
+// effect cores 6 to 10. post.js makes everything above 1.3 glow. Materials never apply a tone curve themselves.
 //
 // Every shape can carry `look`, four bytes a corner: glow, metal, smoothness, openness. (0, 0, 0, 1) is plain, rough and unshaded.
 import * as T from 'three';
@@ -102,7 +104,7 @@ float airLamp = 0., airCloud = .5;            // how strongly lanterns light the
 vec4 lantern(vec3 p, vec3 n, out float sky) {
   vec4 g = texture2D(tGlow, (p.xz + n.xz * .5 - uBox.xy) * uBox.zw); vec2 d = g.rg * 2. - 1.0039; float k = g.b * ${MOST.toFixed(2)}, l = length(d); sky = g.a;
   float off = ${REACH.toFixed(2)} * sqrt(max(0., 1. - sqrt(min(k * .8, 1.)))) * min(1., 1.25 * l / max(k, .04));
-  return vec4(normalize(vec3(d / max(l, .02) * off, max(-1.2, ${LAMP_Y.toFixed(2)} - p.y)).xzy), airLamp = pow(k, 1.85) * uLampK * (1. - smoothstep(3.2, 6.5, p.y)));
+  return vec4(normalize(vec3(d / max(l, .02) * off, max(-1.2, ${LAMP_Y.toFixed(2)} - p.y)).xzy), airLamp = pow(k, 2.3) * .82 * uLampK * (1. - smoothstep(3.2, 6.5, p.y)));
 }
 // How open a spot is to the sky, baked from above at load. r: at street level, g: on top of whatever stands there.
 float opening(vec3 p, vec3 n) {
@@ -114,7 +116,7 @@ vec3 bend(vec3 f0, float nv, float smooth_) { return f0 + (max(vec3(smooth_), f0
 // What a shiny thing sees: r the town and its sky, g lanterns and windows, b the glow round the moon. Rougher means blurrier.
 vec3 mirror(vec3 r, float rough, float lampK) {
   vec2 uv = vec2(atan(r.x, -r.z) * .15915494 + .5, asin(clamp(r.y, -1., 1.)) * .31830989 + .5); vec3 m = textureLod(tMirror, uv, rough * 5.).rgb;
-  return uSkyUp * m.r + uLamp * m.g * m.g * 5. * lampK + uShine * m.b * .6;
+  return uSkyUp * m.r + uLamp * m.g * m.g * 2.6 * lampK + uShine * m.b * .6;
 }
 // The phone's HDR format has few steps in dark blue. A little noise in proportion to brightness hides them.
 vec3 grainy(vec3 c) { float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5; return c * (1. + n * vec3(.02, .02, .036)); }
@@ -125,37 +127,39 @@ vec3 airOver(vec3 c, vec3 p) {
   #ifdef USE_FOG
     float far_ = clamp((vFogDepth - fogNear) / (fogFar - fogNear), 0., 1.), low = exp(-max(p.y, 0.) * .5), near_ = max(airPool(p.xz) * step(.001, uStage.z), step(500., fogNear));
     float bank = 1. - .6 * airCloud, veil = uThick * low * (1. - near_) * (.1 + .32 * bank), k = 1. - (1. - far_ * far_ * (3. - 2. * far_) * mix(.5, .92, low)) * (1. - veil);
-    float glow_ = min(airLamp, 1.) * low; vec3 air = mix(uHaze, uMist, .35 + .4 * low * bank) * (1. - .7 * glow_) + uLamp * vec3(1., .74, .5) * .62 * glow_;
+    float glow_ = min(airLamp, 1.) * low; vec3 air = mix(uHaze, uMist, .35 + .4 * low * bank) * (1. - .4 * glow_) + uLamp * vec3(1., .78, .58) * .22 * glow_;
     return mix(c, air, k);
   #else
     return c;
   #endif
 }
 
-// Plain light stays under the 1.2 where post.js starts to glow. Only flames, windows, glints and effects glow: a street or a cat that does lays a haze over everyone near it.
+// Plain light stays under the 1.3 where post.js starts to glow. Only flames, windows, glints and effects glow: a street or a cat that does lays a haze over everyone near it.
 vec3 below(vec3 c) { return c / (1. + .8 * max(0., max(c.r, max(c.g, c.b)) - .75)); }
-const float LAMP = 6.4;
+const float LAMP = 4.2;
 // Light on anything that stands still. alb: its paint, as seen in full moonlight in Deep Night. sm: smoothness. me: metal. ao: how open it is.
 // key: how much moon gets there. wet: 1 lets lanterns draw long streaks.
 vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, float wet) {
   vec3 v = normalize(cameraPosition - p), l = uMoonDir; float sky, k = morning(p); vec4 lamp = lantern(p, n, sky);
   float nv = max(dot(n, v), .02), rough = max(.12, 1. - sm), warm = smoothstep(.12, .5, alb.r - alb.b);         // cheese stays warm when the stones go blue
   sky = mix(sky, 1., k * .6); airCloud = cloud(p.xz); key *= mix(.42 + .58 * airCloud, 1., max(k, .7 * airPool(p.xz) * step(.001, uStage.z))) * sky; ao *= sky;      // clouds cross the moon, but hardly over the fight
-  vec3 cheese = mix(uCheese, uCheese2, k), dim = mix(mix(uShade, uShade2, k), cheese * .26, warm), moon = mix(mix(uMoon, uMoon2, k), cheese * .8, warm);
+  vec3 cheese = mix(uCheese, uCheese2, k), dim = mix(uShade, uShade2, k), moon = mix(uMoon, uMoon2, k), cool = vec3(lum(moon)) * vec3(.9, 1., 1.15);
+  // Whole roofs are made of cheese. At night they keep their colour but step back a little, or they would be the brightest thing in the picture. In the morning they may shine.
+  float roof = smoothstep(1.6, 3., p.y) * (1. - k); dim = mix(dim, mix(cheese * mix(.2, .26, k), dim, .2 * (1. - k)), warm); moon = mix(moon, mix(cheese * mix(mix(.6, .8, k), .48, roof), cool, .1 * (1. - k) + .14 * roof), warm);
   // Brown wood under a blue moon would go black. The eye knows it is wood, so it stays a little browner and lighter than it really would.
   float wood = smoothstep(.02, .1, alb.r - alb.b) * (1. - warm) * (1. - me) * (1. - k) * .75; dim = mix(dim, lum(dim) * vec3(2.4, 1.5, 1.), wood); moon = mix(moon, lum(moon) * vec3(2.05, 1.35, .92), wood);
   float nl = clamp((dot(n, l) + .25) / 1.1, 0., 1.), lit = lamp.w / (1. + .3 * lamp.w) * (1. - .8 * k), nk = max(dot(n, lamp.xyz) * .9 + .1, 0.);
-  // A flame's light reddens as it fades, so the rim of a pool turns amber and rose where it meets the moonlight, not grey.
+  // A flame's light loses its colour as it fades. A little orange on blue stone is brown, and that made the whole street look muddy; so only the pool itself is honey, and its rim is a pale rose that the moonlight takes over from.
   // Close to the flame the eye is used to its colour, so the moon counts for less there.
   // That keeps gold gold: added to full moonlight it would only turn the street beige.
-  float core = smoothstep(.02, .62, lit); vec3 lampc = mix(uLamp, vec3(1., .66, .42), .2) * mix(vec3(1.22, .62, .42), vec3(1.04, 1.02, .8), core), body = alb * (1. - me * .9);
+  float core = smoothstep(.02, .62, lit); vec3 lampc = mix(vec3(lum(uLamp)) * vec3(1.3, .93, .8), mix(uLamp, vec3(1., .74, .5), .3) * vec3(1., 1., .86), core), body = alb * (1. - me * .9);
   // Walls get light thrown up from the moonlit paving, most of it low down: a house front in the shade is deep blue, never black.
   float up_ = (1. - abs(n.y)) * (.55 + .45 * exp(-max(p.y, 0.) * .45)) * sky;
-  vec3 c = body * (dim * ((.74 + .38 * n.y) * ao + .8 * up_) + moon * (nl * key + .1 * up_)) * (1. - .68 * core) * stage(p.xz);
+  vec3 c = body * (dim * ((.74 + .38 * n.y) * ao + 1.25 * up_) + moon * (nl * key + .1 * up_)) * (1. - .45 * core) * stage(p.xz);
   // Light things under a lantern would burn out, so the brighter the paint, the less it takes. The strength has a soft ceiling too, for a flash on top of a lantern.
   c += body * lampc * lit * nk * LAMP / (1. + 2.4 * lum(alb)) * (.35 + .65 * ao);
   // Light that has bounced off the lit street comes back on everything near it.
-  c = below(c + body * lampc * lit * .22 * ao);
+  c = below(c + body * lampc * lit * .1 * ao);
   vec3 f0 = mix(vec3(.045), alb, me), h = normalize(l + v), hl = normalize(lamp.xyz + v);
   c += f0 * uShine * (shine(max(dot(n, h), 0.), max(dot(l, h), 0.), rough) * nl * key * ao);
   // A wet street stretches a lantern toward you: the highlight is read off a normal pressed flat along the line of sight.

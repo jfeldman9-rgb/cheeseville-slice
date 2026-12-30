@@ -42,19 +42,20 @@ export const LIGHTS = Object.fromEntries(Object.entries(KEY).map(([name, k]) => 
   return [name, {
     sky: linear(k.sky), lamp: linear(k.lamp), shade, moon: all.map((v, i) => Math.max(0, v - shade[i])),
     cheese: over(linear(k.cheese), linear(KEY.deep.cheese)), fig: FIGURE[name][0], figMoon: FIGURE[name][1],
-    lampK: { dusk: 0.7, deep: 0.95, midnight: 1, dawn: 0.12 }[name], rim: { dusk: 0.35, deep: 0.8, midnight: 1.25, dawn: 0.25 }[name],
+    lampK: { dusk: 0.62, deep: 0.88, midnight: 0.9, dawn: 0.12 }[name], rim: { dusk: 0.35, deep: 0.8, midnight: 1.25, dawn: 0.25 }[name],
   }];
 }));
 export { times };
 
 // What the light model needs on top of the key's own colours, in linear light.
-//   shadeK, moonK   turn the key's fill and moonlight, channel by channel: cool stone, so that warmth is left to lanterns, cheese and Bella
+//   shadeK, moonK   turn the key's fill and moonlight, channel by channel: cool stone, so that warmth is left to lanterns, cheese and Bella.
+//                   The fill is strong enough that stone in the shade stays a clear step lighter than black fur: a dark fighter must never sink into the ground
 //   shine           the moon's highlight on smooth things         mirror   the town and its sky, as polished things reflect them
 //   stage           how much brighter the fight is than the key asks for. The town around it is darker by half as much
 export const NIGHT = {
   dusk: { shadeK: [1.5, 1.45, 1.9], moonK: [1.5, 1.3, 1.42], shine: [1.6, 1.1, 1], mirror: [0.5, 0.3, 0.42], stage: 0 },
-  deep: { shadeK: [1.5, 2.05, 2.85], moonK: [0.7, 0.92, 1.18], shine: [1.5, 1.95, 2.7], mirror: [0.36, 0.42, 0.66], stage: 0.5 },
-  midnight: { shadeK: [2.3, 3.1, 2.3], moonK: [2.5, 2.65, 1.45], shine: [1.1, 1.9, 2.9], mirror: [0.22, 0.36, 0.62], stage: 0.66 },
+  deep: { shadeK: [2.05, 2.8, 3.85], moonK: [0.7, 0.94, 1.18], shine: [1.5, 1.95, 2.7], mirror: [0.36, 0.42, 0.66], stage: 0.5 },
+  midnight: { shadeK: [5.2, 6.6, 5], moonK: [2.6, 2.75, 1.6], shine: [1.1, 1.9, 2.9], mirror: [0.22, 0.36, 0.62], stage: 0.66 },
   dawn: { shadeK: [0.68, 0.7, 1.25], moonK: [1.56, 1.06, 0.68], shine: [2.9, 1.7, 0.9], mirror: [0.85, 0.6, 0.66], stage: 0.12 },
 };
 
@@ -69,4 +70,4 @@ export const AIR = {
 };
 
 // How bright each hour is before the tone curve. The colours of the finished picture are in assets/lut/, made by tools/make-lut.mjs.
-export const EXPOSURE = { dusk: 1.16, deep: 0.9, midnight: 1.02, dawn: 0.78 };
+export const EXPOSURE = { dusk: 1.16, deep: 0.97, midnight: 1.12, dawn: 0.78 };
