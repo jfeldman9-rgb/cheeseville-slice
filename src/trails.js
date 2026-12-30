@@ -113,7 +113,7 @@ export class Trails {
       // Three walls of sound, each lower and later than the last, exactly as wide and as far as the bark reaches.
       for (const [i, h, glow] of [[0, 1.35, 3.4], [1, 0.95, 2.4], [2, 0.6, 1.8]]) this.wall(e.x, e.z, e.face, BARK_HALF, BARK_REACH * (1 - i * 0.02), i ? TEAL : 0x8ff4ff, { h, glow, life: 0.5 + i * 0.03, thick: 1.7 - i * 0.3, wait: i * 0.085 });
     } else if (e.type === 'roll') {
-      for (const p of this.path) p.set(e.x, e.z, this.time, 0); this.at = null; this.rollEnd = 0;
+      for (const p of this.path) p.set(e.x, e.z, this.time, 0); this.at = null;
       this.laid = 0; for (const [side, wide, y, color, glow] of [[0, 0.84, 0.13, GOLD, 2.4], [-1, 0.075, 0.3, GOLD, 3], [1, 0.075, 0.3, GOLD, 3], [-0.86, 0.06, 0.8, 0xffe08a, 3], [0.86, 0.06, 0.8, 0xffe08a, 3], [-0.6, 0.045, 1.35, 0xfff0c0, 3], [0.6, 0.045, 1.35, 0xfff0c0, 3]]) this.ribbon(PATH, 0, 0, 0, 1.25, e.face ?? atan2(e.dx, e.dz), random(), color, glow, side, wide, y + (wide < 0.5 ? between(-0.12, 0.12) : 0), 0);
     } else if (e.type === 'laugh') { this.wall(e.x, e.z, 0, PI, 4.4, GOLD, { h: 0.9, life: 0.6, thick: 1.6 }); this.wall(e.x, e.z, 0, PI, 3.2, 0xfff0c0, { h: 0.5, life: 0.5, wait: 0.08 }); }
     else if (e.type === 'smash') this.wall(e.x, e.z, 0, PI, 3.3, FOE, { h: 0.7, life: 0.45, thick: 1.3 });
