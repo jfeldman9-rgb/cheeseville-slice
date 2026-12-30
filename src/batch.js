@@ -19,7 +19,8 @@ const WHITE = new T.Color(1, 1, 1), ball = new T.Sphere(), at = new T.Vector3(),
 
 // Both textures are WIDE texels across.
 const texture = data => { const t = new T.DataTexture(data, WIDE, data.length / 4 / WIDE, T.RGBAFormat, T.FloatType); t.needsUpdate = true; return t; };
-const grown = (data, texels) => { const size = Math.ceil(texels / WIDE) * WIDE * 4; if (size <= data.length) return data; const d = new Float32Array(Math.max(size, Math.ceil(data.length * 1.5 / 4 / WIDE) * WIDE * 4)); d.set(data); return d; };
+const rows = texels => Math.ceil(texels / WIDE) * WIDE * 4, trimmed = (data, texels) => data.length === rows(texels) ? data : data.slice(0, rows(texels));
+const grown = (data, texels) => { if (rows(texels) <= data.length) return data; const d = new Float32Array(Math.max(rows(texels), rows(data.length * 1.5 / 4))); d.set(data); return d; };
 
 // ---------- shader ----------
 // Runs before anything else in the vertex shader. `piece` says where a piece starts in the skin texture and which joint its copy starts from.
@@ -106,11 +107,8 @@ export class Medley {
     for (let k = 0; k < shape.n; k++, s += this.step) { to[i++] = s; to[i++] = joint; } this.n = need;
   }
   end() {
-    if (this.sent < this.used) {
-      const t = this.skin.value, row = i => Math.floor(i * this.step / WIDE);
-      if (t?.image.data !== this.data) { t?.dispose(); this.skin.value = texture(this.data); } else { for (let y = row(this.sent), last = Math.ceil(this.used * this.step / WIDE); y < last; y++) t.addUpdateRange(y * WIDE * 4, WIDE * 4); t.needsUpdate = true; }
-      this.sent = this.used;
-    }
+    // New shapes come while a night is being planned, not while it is played, so then the whole texture is simply sent again.
+    if (this.sent < this.used) { this.sent = this.used; this.data = trimmed(this.data, this.used * this.step); this.skin.value?.dispose(); this.skin.value = texture(this.data); }
     const g = this.mesh.geometry; g.instanceCount = this.n; this.mesh.visible = this.n > 0; this.part.count = this.n * 2; g.attributes.piece.needsUpdate = true;
   }
 }
@@ -143,7 +141,7 @@ export class Stage {
   ready(camera) {
     this.eye.setFromProjectionMatrix(this.lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
     for (const m of this.medleys) m.n = 0; for (const p of this.players) p.draw(this); for (const m of this.medleys) m.end();
-    if (this.rig.value?.image.data !== this.data) { this.rig.value?.dispose(); this.rig.value = texture(this.data); } else if (this.moved) this.rig.value.needsUpdate = true; this.moved = false;
+    if (this.rig.value?.image.data !== this.data) { this.data = trimmed(this.data, this.joints * JOINT); this.rig.value?.dispose(); this.rig.value = texture(this.data); } else if (this.moved) this.rig.value.needsUpdate = true; this.moved = false;
   }
 }
 
