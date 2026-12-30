@@ -40,9 +40,14 @@ function shape(pos, nor, col, look, idx) {
 const lookOf = (made, open) => [...MADE[made], open].map(v => round(clamp(v) * 255));
 // A surface stretched over a grid. `round` steps go round it and join up; rows run along it, either a number of even ones or a list from 0 to 1.
 //   at(u, v) -> [x, y, z]      paint(p, n, u, v) -> [colour, openness, what it is made of, light of its own]
+const SPECK = 0.0025;                // metres
 function skin(steps, rows, at, paint, { made = 'fur', closed = true, flip = null } = {}) {
   const vs = Array.isArray(rows) ? rows : Array.from({ length: rows + 1 }, (_, j) => j / rows), cols = closed ? steps : steps + 1, P = [], UV = [], mid = [0, 0, 0], faces = [], sum = new Map(); let out = 0;
-  for (const v of vs) for (let i = 0; i < cols; i++) { const p = at(i / steps, v); P.push(p); UV.push([i / steps, v]); for (const a of [0, 1, 2]) mid[a] += p[a]; }
+  // A ring too small to see is a point: otherwise every step round it costs a triangle that never shows.
+  for (const v of vs) {
+    const row = Array.from({ length: cols }, (_, i) => at(i / steps, v)), hub = [0, 1, 2].map(a => row.reduce((sum, p) => sum + p[a], 0) / cols), speck = row.every(p => hypot(...add(p, hub, -1)) < SPECK);
+    row.forEach((p, i) => { p = speck ? [...hub] : p; P.push(p); UV.push([i / steps, v]); for (const a of [0, 1, 2]) mid[a] += p[a]; });
+  }
   for (const a of [0, 1, 2]) mid[a] /= P.length;
   // Corners in the same place share a normal, so seams and poles are smooth.
   const N = P.map(p => { const k = p.map(v => round(v * 4000)).join(); let s = sum.get(k); if (!s) sum.set(k, s = [0, 0, 0]); return s; });

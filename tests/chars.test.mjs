@@ -123,3 +123,14 @@ test('on a small map everybody throws a plainer shadow, and its outline stays', 
     let area = 0, off = 0; for (let i = 0; i < 6; i++) { const a = held(full, i * 1.05), b = held(plain, i * 1.05); for (let k = 0; k < a.length; k++) { area += a[k]; off += a[k] !== b[k]; } } assert.ok(area > 6 * 600, `${name}: ${area}`); assert.ok(off < area * 0.06, `${name}: ${(off / area * 100).toFixed(1)}% of his shadow is off`);
   }
 });
+
+test('no triangles go into what is too small to see, so a crowd fits on a phone', async () => {
+  const { PIECE } = await import('../src/batch.js'), most = { bella: 98, indy: 88, pom: 66, grunt: 40, zoomie: 41, chonk: 75 }, v = [0, 1, 2].map(() => new T.Vector3());          // packs of PIECE triangles, helmets not counted
+  for (const [name, packs] of Object.entries(most)) {
+    let all = 0; for (const [part, g] of Object.entries(createCharacter(name))) {
+      const p = g.attributes.position, ix = g.index, n = (ix || p).count; if (part !== 'hat') all += n / 3;
+      for (let i = 0; i < n; i += 3) { v.forEach((c, j) => c.fromBufferAttribute(p, ix ? ix.getX(i + j) : i + j)); assert.ok(Math.max(v[0].distanceTo(v[1]), v[1].distanceTo(v[2]), v[2].distanceTo(v[0])) > 0.004, `${name}, ${part}: a triangle of under 4 mm`); }
+    }
+    assert.ok(Math.ceil(all / PIECE) <= packs, `${name}: ${all} triangles are ${Math.ceil(all / PIECE)} packs, not ${packs}`);
+  }
+});
