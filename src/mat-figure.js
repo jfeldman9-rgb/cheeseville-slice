@@ -35,6 +35,33 @@ const PARS = `varying float vHit; uniform vec3 uRim, uOn, uFur; uniform float uH
     return k > 0. ? normalize((x * m.x + y * m.y) * inversesqrt(k) + n * m.z) : n;
   }
 #endif
+
+// The iris is shaded by the upper lid. Light comes through its lower crescent,
+// and two small reflections sit on the curved surface in front of the pupil.
+// These distances are in eye radii. Filter each edge down to a fraction of a pixel.
+float disc(vec2 p, float radius, float px) {
+  return 1. - smoothstep(radius - px, radius + px, length(p));
+}
+vec3 eyeColor(vec2 p, vec3 iris, vec3 n, vec3 viewDir) {
+  float px = clamp(length(fwidth(p)) * .4, .012, .35);
+  vec3 ink = vec3(.016, .009, .024);
+  vec2 q = p - vec2(-sign(vLP.x) * .06, .025);
+  float lower = 1. - smoothstep(-.82, .36, q.y);
+  vec3 pigment = iris * (.13 + .98 * lower) + vec3(.028, .012, .024);
+  pigment += iris * (.22 + .36 * lower) * disc(q + vec2(0., .1), .65, .12);
+  vec3 white = mix(vec3(.96, .9, .78), vec3(.24, .16, .21), smoothstep(-.3, .76, p.y));
+  vec3 c = mix(white, ink, disc(q * vec2(1.04, .96), .88, px));
+  c = mix(c, pigment, disc(q * vec2(1.04, .96), .82, px));
+  vec3 pupil = vec3(.013, .008, .021) + vec3(.065, .064, .108) * smoothstep(.05, .63, q.y);
+  c = mix(c, pupil, disc(q - vec2(0., .105), .62, px));
+  c += vec3(.055, .074, .12) * smoothstep(.24, .53, p.y) * disc(q, .76, px);
+  vec2 spot = q - vec2(-.27, .34);
+  c = mix(c, vec3(1.42), disc(spot, .205, px));
+  c += vec3(1., .99, .88) * disc(spot - vec2(.32, .065), .082, px);
+  c += vec3(1., .83, .6) * disc(q - vec2(.39, -.38), .087, px);
+  c += .2 * uShine * pow(max(dot(n, normalize(viewDir + uMoonDir)), 0.), 96.);
+  return mix(ink, c, disc(p + vec2(0., .022), .93, px));
+}
 `;
 const BODY = `
   #include <map_fragment>
@@ -49,6 +76,9 @@ const BODY = `
   #ifdef USE_NORMALMAP
     vec3 dent = texture2D(normalMap, vNormalMapUv).xyz * 2. - 1.; n = leaned(n, vWP, vNormalMapUv, vec3(dent.xy * normalScale, dent.z));
   #endif
+  if (vLook.z > .995) {
+    c = eyeColor((vLook.xw - .5) * 2.4, alb, n, v);
+  } else {
   // Fur is drawn in fine strands that run down from the crown of the head, a little wavy and in clumps. The sheet is read at a sharpness worked out here, because the angle jumps where a full turn ends.
   vec3 at = vLP * uGrain; float soft_ = (1. - me) * (1. - smoothstep(.55, .7, sm)), fur = (1. - me) * (1. - smoothstep(.18, .32, sm)), cloth = soft_ - fur; vec4 spots = texture2D(tGrain, vec2(at.x + at.z * .7, at.y * .5) * 2.4);
   float fuzz = spots.g - .5, clump = spots.r - .5, strand = textureLod(tGrain, vec2(at.y * 2.2 + clump * .16, atan(at.x, at.z + .0001) * .95493 + clump * .07), log2(length(fwidth(at)) * max(122. / (length(at.xz) + .02), 282.))).b - .5;
@@ -98,6 +128,7 @@ const BODY = `
   c *= mix(vec3(.55, .56, .62), vec3(1.), smoothstep(.02, .53, vWP.y));
   // Fur, cloth and bright edges stay under the glow, or they lay a haze over whoever wears them. Gold and steel may still glint.
   c = below(c + alb * vLook.x * 1.4) + glint / (1. + .35 * max(0., max(glint.r, max(glint.g, glint.b)) - .8));
+  }
   c = mix(c, vec3(1.7), vHit * .92);`;
 
 const LIFT = { bella: 1.02, indy: 0.96, pom: 1.2, cat: 1.26 }, HERO = { bella: 1, indy: 0.75, pom: 0.12, cat: 0.2 };

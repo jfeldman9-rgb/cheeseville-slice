@@ -27,7 +27,7 @@ export const PIVOT = {
 // ---------- sculpting ----------
 // What surfaces are made of. Smoothness doubles as a name for mat-figure.js: up to 0.2 is fur, about 0.44 is cloth, and exactly 0.51 is cloth
 // that hangs loose and stirs in the wind. Gold and steel are only partly metal here: a pure mirror goes brown when all it can see is night.
-const MADE = { ...STUFF, gold: [0, 0.55, 0.74], steel: [0, 0.72, 0.66], fur: [0, 0, 0.12], cloth: [0, 0, 0.44], loose: [0, 0, 0.51], hem: [0, 1, 0.51], hide: [0, 0, 0.36], glint: [0.3, 0, 0.92], iris: [0.16, 0, 0.36], ember: [0.62, 0, 0.36] };
+const MADE = { ...STUFF, gold: [0, 0.55, 0.74], steel: [0, 0.72, 0.66], fur: [0, 0, 0.12], cloth: [0, 0, 0.44], loose: [0, 0, 0.51], hem: [0, 1, 0.51], hide: [0, 0, 0.36], glint: [0.3, 0, 0.92], cornea: [0, 0, 1] };
 const C = new T.Color(), lin = hex => Array.isArray(hex) ? hex : (C.set(hex), [C.r, C.g, C.b]);
 const mix = (a, b, k) => a + (b - a) * k, mix3 = (a, b, k) => [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)], clamp = v => min(1, max(0, v)), soft = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = a => { const l = hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
@@ -129,19 +129,24 @@ function mane(b, rows, o) {
     b.join(lock(add(at, out, -0.02), add(add(down.map(v => v * cos(a)), out, sin(a)), side, swirl), out, long * (0.82 + 0.36 * j), wide * (0.86 + 0.3 * k), { curl, steps, ...o, ...paint, root: mix3(lin(paint.root ?? o.root), lin(BLACK), 0.34 * dice(id + 90)), tip: tips ? tips[floor(j * tips.length)] : paint.tip ?? o.tip }));
   }
 }
-// One round eye with everything painted on, after the turnarounds: a wide black pupil, the iris glowing under it, a little white in the corners
-// only, and a dark lid all round. It lies nearly flat in the face, or it turns into a pair of goggles.
-function eye(b, s, { iris, r = 0.1, gap = 0.155, y = 0.255, z = 0.302, white = 0xfff4e6, crowd = false, made = 'iris', turn = 20, squint = 0 }) {
-  const a = s * turn * DEG, out = [sin(a), 0.04, cos(a)], side = [cos(a), 0, -sin(a)], up = [0, 1, 0], mid = add([s * gap, y, z], out, -0.054), glow = lin(iris), deep = mix3(glow, lin(0x7a2c06), 0.6), light = mix3(glow, [1, 0.9, 0.5], 0.22), ink = lin(0x0e0816), pale = lin(white);
-  const at = (q, w, h) => { const k = r * q * 1.08; let v = h * k * 1.12; if (squint && v > 0) v *= 1 - squint * (0.55 - 0.45 * s * w * -1); return add(add(add(mid, side, w * k), up, v), out, r * 0.44 * Math.sqrt(max(0, 1 - q * q * 0.9))); };
-  const rows = crowd ? [0, 0.58, 0.64, 0.86, 0.9, 1.1] : [0, 0.56, 0.61, 0.74, 0.86, 0.9, 1, 1.1]; b.fine = true;
-  b.join(skin(crowd ? 9 : 14, rows, (u, v) => add(at(min(1, v), sin(u * TAU), cos(u * TAU)), up, r * 0.13 * max(0, 1 - v / 0.86)).map((c, k) => v > 1 ? c - out[k] * r * 0.4 + (add(at(1, sin(u * TAU), cos(u * TAU)), mid, -1)[k]) * 0.06 : c), (p, n, u, v) => {
-    const h = cos(u * TAU), w = abs(sin(u * TAU)); if (v < 0.6) return [ink, 1, 'eye']; if (v > 0.88) return [ink, 0.5, 'fur'];
-    const g = mix3(light, deep, soft(-0.7, 0.75, h)); return v < 0.63 ? [mix3(g, ink, 0.4), 1, made] : v < 0.7 ? [g, 1, made] : v < 0.8 ? [mix3(g, pale, soft(0.8, 0.95, w) * 0.8), 1, made] : [mix3(mix3(g, deep, 0.35), pale, soft(0.62, 0.86, w) * soft(0.75, 0.2, h)), h > 0.4 ? 0.5 : 1, 'hide'];
+// A shallow dome, rolled under at the edge to meet the face. Only the cornea has
+// smoothness 1. Its spare glow and openness bytes hold the two coordinates of a
+// point on the lens, so mat-figure can paint round pupils even on the smallest cat.
+function eye(b, s, { iris, r = 0.1, gap = 0.155, y = 0.255, z = 0.324, crowd = false, turn = 22, squint = 0 }) {
+  const a = s * turn * DEG, out = [sin(a), 0, cos(a)], side = [cos(a), 0, -sin(a)], mid = [s * gap, y, z], color = lin(iris);
+  const disc = (u, v) => [sin(u * TAU) * v, cos(u * TAU) * v];
+  b.fine = true;
+  const rings = crowd ? [0, 0.72, 1.07, 1.15] : [0, 0.6, 0.94, 1.08, 1.15];
+  b.join(skin(crowd ? 12 : 16, rings, (u, v) => {
+    const [x, y] = disc(u, v), d = 0.35 * v * v + (v > 1.1 ? 0.35 : 0);
+    const p = add(add(mid, side, x * r * 0.945), out, -r * d);
+    p[1] += r * (y * (1 - squint * max(0, y) * 0.37) + squint * s * x * 0.18);
+    return p;
+  }, (p, n, u, v) => {
+    const [x, y] = disc(u, v);
+    return [color, 0.5 + y / 2.4, 'cornea', 0.5 + x / 2.4];
   }, { flip: true }));
-  // The light in her eye. Two for heroes.
-  const spark = (w, h, k) => b.join(skin(crowd ? 5 : 9, 1, (u, v) => add(add(add(mid, side, w * r + sin(u * TAU) * k * r * v), up, h * r + cos(u * TAU) * k * r * v), out, r * 0.5), plain(0xffffff), { made: 'glint', flip: true }));
-  spark(-s * 0.2, 0.36, 0.25); if (!crowd) spark(s * 0.2, -0.16, 0.12); b.fine = false;
+  b.fine = false;
 }
 // A pointed ear: a shell of fur with a hollow of paler skin in front.
 function ear(b, s, { x, y = 0.45, wide, tall, tilt, inner, fur, tip, edge = null, steps = 7, rows = 4, z = -0.03, cup = 0.5, flops = 0 }) {
@@ -401,7 +406,7 @@ function cat(o = {}) {
   // Whiskery cheeks stand out sideways, three to a side, and make a cat's head wide where a dog's is round.
   for (const s of [1, -1]) for (const [az, el, k, wide] of [[86, 4, 0.85, 0.13], [80, -15, 1.15, 0.16], [70, -34, 0.95, 0.15]]) { const { at, out } = spot(s * az, el); h.join(lock(add(at, out, -0.035), [s, el / 80 + 0.02, -0.22], [s * 0.25, 0.75, 0.6], c.cheeks * k, wide, { root: c.fur, tip: c.tip, shut: 0.75, curl: 0.22, deep: 0.5, late: 0.9 })); }
   h.fine = true; mane(h, [{ el: -34, from: 108, to: 252, n: 5, long: 0.15, wide: 0.16, off: 20, curl: 0.2 }], { root: c.fur, tip: c.tip, shut: 0.7, steps: 2 }); mane(h, [{ el: 10, from: 130, to: 230, n: 3, long: 0.17 }, { el: -14, from: 118, to: 242, n: 4, long: 0.15 }].map(r => ({ ...r, wide: 0.09, off: 4, curl: 0 })), { root: c.dark, tip: c.dark, shut: 1, steps: 2, deep: 0.3 }); for (const i of [-1, 0, 1]) h.join(lock([i * 0.06, 0.45 + (i ? 0 : 0.01), 0.285], [i * 0.2, 1, -0.75], [0, 0.5, 1], 0.11, 0.05, { root: c.dark, tip: c.dark, steps: 2, deep: 0.3, curl: -0.15, shut: 1 })); h.fine = false;
-  for (const s of [-1, 1]) { ear(h, s, { ...c.ears, inner: 0xf09abb, fur: c.fur, tip: c.tip, steps: 6, rows: c.ears.flops ? 4 : 3 }); eye(h, s, { iris: c.iris, r: 0.108, gap: 0.15, crowd: !big, made: 'ember', squint: c.kind ? 0 : 0.5 }); if (!c.kind) brow(h, s, 0x3a2452, { y: 0.352, x: 0.05, long: 0.19, wide: 0.068, rise: 0.46, z: 0.288 }); }
+  for (const s of [-1, 1]) { ear(h, s, { ...c.ears, inner: 0xf09abb, fur: c.fur, tip: c.tip, steps: 6, rows: c.ears.flops ? 4 : 3 }); eye(h, s, { iris: c.iris, r: 0.108, gap: 0.15, crowd: !big, squint: c.kind ? 0 : 0.5 }); if (!c.kind) brow(h, s, 0x3a2452, { y: 0.352, x: 0.05, long: 0.19, wide: 0.068, rise: 0.46, z: 0.288 }); }
   muzzle(h, { fur: 0xfbf4ff, nose: 0xf0789f, crowd, line: false });
   const out = w > 1 ? (w - 1) * 0.33 : 0; for (const [k, s] of [['armL', 1], ['armR', -1]]) { limb(p[k], { fur: c.fur, paw: c.tip, sleeve: c.tunic, s, crowd: !big, out, big: w > 1 ? 1.3 : 1.05, bands: c.dark }); if (c.plate) pauldron(p[k], s, { ...c.plate, out: out * 0.75, trim: c.trim, crowd: !big }); } for (const k of ['legL', 'legR']) leg(p[k], { fur: c.fur, paw: c.tip, crowd });
   tail(p.tail, { path: [[0, -0.02, 0], [0.19 * w, -0.05, -0.15], [0.37 * w, 0.08, -0.17], [0.36 * w, 0.31, -0.11], [0.45 * w, 0.52, -0.08]], wide: big ? 0.09 : 0.066, fur: c.fur, tip: c.dark, bands: c.dark, steps: big ? 7 : 5, rows: 9 });
