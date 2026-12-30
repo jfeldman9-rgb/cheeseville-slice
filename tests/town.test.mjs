@@ -8,7 +8,7 @@ registerHooks({ resolve: (name, from, next) => name === 'three' ? { url: lib, sh
 const pen = new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => { t[k] = v; return true; } });
 globalThis.document = { createElement: () => ({ getContext: () => pen }) };
 
-const T = await import('three'), { World } = await import('../src/world.js'), { Foliage } = await import('../src/foliage.js'), { Kit, SKIN } = await import('../src/kit.js'), { Builder } = await import('../src/geom.js');
+const T = await import('three'), { World } = await import('../src/world.js'), { Foliage } = await import('../src/foliage.js'), { Kit, SKIN, seen, casts } = await import('../src/kit.js'), { Builder } = await import('../src/geom.js');
 const { NODES, EDGES, HAUL_PATH, HOUSES, HOME } = await import('../src/config.js');
 
 function district() { const scene = new T.Scene(), world = new World(scene), foliage = new Foliage({ scene, world, tier: { name: 'phone' }, step: {} }); scene.updateMatrixWorld(true); return { scene, world, foliage }; }
@@ -19,7 +19,14 @@ function* corners() { for (const o of [D.world.town.still.mesh, D.foliage.mesh])
 
 test('the whole district costs at most 90,000 triangles and 9 draw calls, shadows and all', () => {
   const drawn = meshes.filter(o => !/shadow/.test(o.name) && o.visible), dark = meshes.filter(o => /shadow/.test(o.name)), sum = drawn.reduce((n, o) => n + tris(o), 0); assert.ok(sum <= 90000 && sum > 40000, `${sum} triangles`);
-  assert.ok(drawn.length + dark.length <= 9, `${drawn.length} in the picture and ${dark.length} for shadows`); assert.ok(dark.reduce((n, o) => n + tris(o), 0) <= 45000, 'small things throw no shadow');
+  assert.ok(drawn.length + dark.length <= 9, `${drawn.length} in the picture and ${dark.length} for shadows`); assert.ok(dark.reduce((n, o) => n + tris(o), 0) <= 25000, 'small things throw no shadow, nor does a side that faces the moon');
+});
+test('what trim() leaves out no camera could see, and no shadow would miss', () => {
+  // Where every camera of the game looks from: ahead, turned with the cellar street or swaying on the title screen, 40 degrees to either side of that, from low over the road to straight down.
+  const from = []; for (let turn = -65; turn <= 50; turn += 5) for (let up = 8; up <= 66; up += 6) { const a = turn * Math.PI / 180, b = up * Math.PI / 180; from.push([Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)]); }
+  const moon = Array.from({ length: 21 }, (_, i) => { const f = i / 20; return new T.Vector3(20 - 38 * f, 34, 7 + 3 * Math.sin(f * Math.PI)).normalize(); }); let hidden = 0, bright = 0;
+  for (let i = 0; i < 4000; i++) { const y = 1 - (i + 0.5) / 2000, r = Math.sqrt(1 - y * y), a = i * 2.39996, n = [Math.cos(a) * r, y, Math.sin(a) * r]; if (!seen(...n, 3)) { hidden++; assert.ok(from.every(d => d[0] * n[0] + d[1] * n[1] + d[2] * n[2] < 0), `${n} can be seen`); } if (!casts(...n)) { bright++; assert.ok(moon.every(m => m.x * n[0] + m.y * n[1] + m.z * n[2] > 0), `${n} throws a shadow`); } }
+  assert.ok(hidden > 100 && bright > 800);
 });
 test('nothing stands higher than the camera expects', () => {
   // view.js keeps the camera clear of these: the clock tower, the Gate, and each house with its eaves. Anything else stays under 4.6 m.

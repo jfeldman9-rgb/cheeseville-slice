@@ -56,7 +56,11 @@ void surface(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 
     alb *= (.8 + .36 * g.r) * (1. + .3 * edge); n = normalize(n + bump(uv * .83, fine, t, b) * .5);
   } else if (skin == 28) alb *= (.8 + .34 * g.r) * (.88 + .22 * fine);     // cloth
   else if (skin == 32) {                                              // the dark country outside: rough grass in wide patches
-    float far = texture2D(tGrain, p.xz * .021).r, near = texture2D(tGrain, p.xz * .093).r; alb *= (.45 + .9 * far) * (.6 + .75 * near) * (.72 + .5 * fine); alb = mix(alb, alb * vec3(1.05, 1.5, .85), smoothstep(.4, .7, far)); n = normalize(n + vec3(fine - .5, 0., near - .5) * .5); sm = .06;
+    // Tufts in two sizes, turned against each other so no pattern shows, flowers here and there, and a lane that winds past the south wall.
+    float far = texture2D(tGrain, p.xz * .021).r, near = texture2D(tGrain, p.xz * .093).r; vec2 q = mat2(.8, .6, -.6, .8) * p.xz; vec4 s = texture2D(tStone, p.xz * vec2(.21, .3)), s2 = texture2D(tStone, q * vec2(.47, .62) + .37); float up = smoothstep(.05, .6, s.z) * .55 + smoothstep(.05, .6, s2.z) * .45;
+    alb *= (.55 + .9 * far) * (.5 + .9 * near) * (.35 + .95 * up) * (.55 + .5 * s.w + .4 * s2.w); alb = mix(alb, alb * vec3(1.5, 1.45, .6), smoothstep(.35, .7, far) * .8); n = normalize(n + vec3(s.x + s2.x - 1., 0., s.y + s2.y - 1.) * .9);
+    float lane = smoothstep(1.35, .85, abs(p.z - 27.4 - 1.7 * sin(p.x * .17 + .6)) + .5 * (near - .5) + .25 * (fine - .5)); alb = mix(alb, vec3(.2, .125, .13) * (.55 + .5 * s2.w + .4 * fine) * (.6 + .4 * smoothstep(.05, .4, s2.z)), lane);
+    vec2 c = floor(q * .95), d = fract(q * .95) - .5 - (vec2(dice(c + 1.7), dice(c + 3.1)) - .5) * .6; float h = dice(c), small = clamp(1.3 - fwidth(q.x) * 14., 0., 1.); alb = mix(alb, h > .86 ? vec3(.9, .62, .16) : vec3(.72, .66, .9), step(.66, h) * (1. - smoothstep(.045, .075, length(d))) * (1. - lane) * small); sm = .08;
   }
   else {                                                              // plain paint, and the traps and wheels of batch.js
     if (alb.r < .3 && alb.b < alb.r * 1.4 && sm > .12 && vLook.y < .5) { vec2 w = top || a.y > .4 ? uv.yx : uv; alb *= .6 + .84 * texture2D(tGrain, (top ? w : w.yx) * vec2(.5, 1.1)).b; }

@@ -7,7 +7,7 @@ import { Builder, G } from './geom.js';
 import { town } from './paint.js';
 import { banner } from './mat-town.js';
 import { Fixed } from './batch.js';
-import { Kit, INK } from './kit.js';
+import { Kit, INK, trim } from './kit.js';
 import { ivy, planting, bush, spray, fir } from './foliage.js';
 import { createCharacter } from './characters.js';
 import { STORES, HOME, HOUSES, LAMPS, LAMP_Y } from './config.js';
@@ -58,7 +58,7 @@ function house(b, x0, x1, z0, z1, h, i) {
   const wall = (s, L) => {
     const gable = s === 'e' || s === 'w', a = L / 2 - 0.02, ys = [foot, foot + 0.4, h * 0.62, h - 0.5, h], open = [0.55, 0.95, 1, 0.9, 0.38]; k.of('plaster', S.lime); for (let j = 0; j < 4; j++) k.flat([-a, ys[j], 0], [a, ys[j], 0], [a, ys[j + 1], 0], [-a, ys[j + 1], 0], [0, 0, 1], [open[j], open[j], open[j + 1], open[j + 1]]);
     if (gable) { const l = []; for (let j = 0; j <= 8; j++) { const v = 1 - abs(j / 4 - 1), x = (j / 4 - 1) * hd; l.push(k.v(x, h + slope(max(0, 1 - abs(x) / D)) - 0.02, 0, 0, 0, 1, 1, 0.5)); } const m = k.v(0, h, 0, 0, 0, 1, 1, 0.9); for (let j = 0; j < 8; j++) k.t(m, l[j], l[j + 1]); }
-    if (!seen(s)) { k.fine(() => { bar(-a, h - 0.1, a, h - 0.1, 0.18); if (s === 'n') for (const f of [-0.27, 0.27]) k.window(f * w, h * 0.62, 0.72, 0.8, { frame: S.wood, plain: true }); }); return; }
+    if (!seen(s)) { k.fine(() => { bar(-a, h - 0.1, a, h - 0.1, 0.18); if (s === 'n') for (const f of [-0.27, 0.27]) k.pane(f * w, h * 0.62, 0.72, 0.8, 0.03); }); return; }      // nobody sees this side, only the light its windows throw
     k.fine(() => {
       bar(-a, foot + 0.17, a, foot + 0.17, 0.17); bar(-a, h - 0.1, a, h - 0.1, 0.2, 0.045); if (!S.stone) for (const e of [-1, 1]) bar(e * (a - 0.09), foot, e * (a - 0.09), h, 0.21, 0.05);
       if (gable) {
@@ -85,12 +85,15 @@ function house(b, x0, x1, z0, z1, h, i) {
     for (const s of [1, -1]) { k.of('roof').sheet(6, 5, at(s), (u, v) => [u * tiles + i * 31, v * rows, S.tone, 0.72 + 0.28 * v], s < 0); }
     k.of('beam', 0x35202c).flat([X0 + 0.04, base - 0.17, D - 0.08], [X1 - 0.04, base - 0.17, D - 0.08], [X1 - 0.04, base - 0.17, 0.08 - D], [X0 + 0.04, base - 0.17, 0.08 - D], [0, -1, 0], 0.5);
     // The roof has no underside of its own. A darker one hangs well below it, in the attic, and throws its shadow: any closer, and that would stripe the tiles.
-    for (const s of [1, -1]) k.sheet(1, 4, (u, q) => { const v = lerp(0.12, 1, q); return [lerp(X0 + 0.06, X1 - 0.06, u), base + slope(v) - 0.36, s * D * (1 - v)]; }, null, s > 0);
+    for (const s of [1, -1]) k.sheet(1, 4, (u, q) => { const v = lerp(0.02, 1, q); return [lerp(X0, X1, u), base + slope(v) - 0.34, s * D * (1 - v)]; }, null, s > 0);
     // Real tiles along the eaves, a row of half-round ones on the ridge, and boards up the gable ends.
     k.fine(() => { const tilt = atan2(at(1)(0, 0.16)[1] - base, D * 0.16), tw = (X1 - X0) / tiles; for (let j = 0; j < tiles; j++) { rind(k, S.tone, k.r(0.72, 1.12)); k.at(X0 + (j + 0.5) * tw, base + 0.035, D - 0.03, 0, () => k.cut([[-0.215, 0.2], [0.215, 0.2], [0.215, -0.02], [0.13, -0.12], [0, -0.165], [-0.13, -0.12], [-0.215, -0.02]], -0.03, 0.065, { c: 0.016, rim: (_, [, ny]) => ny < -0.1 }), -(PI / 2 - tilt)); } });
+    // The trim is drawn but throws no shadow. It would fall a little apart from the roof's own, with a line of light between them.
+    k.fine(() => {
     k.of('beam', S.wood).block((X0 + X1) / 2, base - 0.09, D - 0.06, X1 - X0, 0.17, 0.06, { c: 0, faces: 'lrdf' });
     const caps = round((X1 - X0) / 0.4), cw = (X1 - X0) / caps; for (let j = 0; j < caps; j++) { const [x, y] = at(1)((j + 0.5) / caps, 1); rind(k, S.tone, k.r(0.75, 1.1)); k.at(x - cw / 2 - 0.02, y - 0.05, 0, 0, () => k.turn(0, 0, 0, [[0.125, 0], [0.165, cw + 0.05], [0.13, cw + 0.055]], 6, { from: PI, arc: PI, hard: 0.4 }), k.r(-0.03, 0.03), -PI / 2 + k.r(-0.02, 0.02)); }
     for (const [e, x] of [[0, X0], [1, X1]]) { if (!seen(e ? 'e' : 'w')) continue; const l = []; for (let j = -4; j <= 4; j++) { const [, y, z] = at(j < 0 ? 1 : -1)(e, 1 - abs(j) / 4); l.push([y - 0.02, z]); } k.of('beam', S.wood).strip(l, x - 0.05, 0.1, 0.23); k.of('gold', INK.gold).turn(x, base + slope(1) + 0.1, 0, [[0.06, 0], [0.05, 0.06], [0.1, 0.13], [0.07, 0.22], [0, 0.32]], 6); }
+    });
     if (seen('s') && i !== 0) k.lights(X0 + 0.1, X1 - 0.1, base - 0.2, D + 0.03);
     dormer(narrow ? 0.05 : -0.16 * w); chimney(narrow ? 0.3 * w : 0.3 * w, -d * 0.1);
   });
@@ -259,7 +262,7 @@ function rest(b) {
   for (const [x, z, ry, u, w, n, c] of [[-6.8, 11.33, 0, -1.6, 1.5, 34, 0], [-6.8, 11.33, 0, 1.2, 1.7, 40, 5], [-3.37, 9.35, PI / 2, -0.9, 1.5, 34, 0], [5.05, 11.33, 0, -0.95, 1.7, 40, 5], [3.37, 9.3, -PI / 2, -0.7, 1.5, 34, 0], [-4.8, -6.57, 0, -0.9, 1.4, 28, 4], [5.1, -6.57, 0, -0.5, 1.4, 28, 4], [-8.4, -4.57, 0, -0.8, 1.6, 30, 0]]) k.at(x, 0, z, ry, () => ivy(k, u, 0.24, w, 0.72, n, { down: true, z: 0.07, blossoms: c, color: 0xff9fc0 }));
   // Town walls.
   const cast = (x, z, ry, ...a) => k.at(x, 0, z, ry, () => rampart(k, ...a)); cast(0, -18.2, 0, -18, -3.4, 3.8, { piers: [-15.4, -9.75], slits: [-13.4, -6.9] }); cast(0, -18.2, 0, 3.4, 18, 3.8, { piers: [9.75, 15.4], slits: [6.9, 13.4] }); cast(-16.15, 1.8, PI / 2, -20, 20, 2.2, { step: 1.55, brackets: 1.1, piers: [-14, -7, 0, 7, 14] });
-  low(k, 12.5, 13.2, 11.4, 21, 0.9); low(k, -16, 13, 21.4, 22, 0.6, 1.0); for (const x of [-9.5, 0, 9.5]) k.pier(x, 21.7, 0.5, 0.9, 'ball'); k.at(-15.5, 0, 0, PI / 2, () => { ivy(k, -11.4, 0.1, 2.6, 2.1, 100); ivy(k, 1.6, 0.1, 2.2, 2.0, 80, { blossoms: 8 }); ivy(k, 9.8, 0.1, 2.4, 2.0, 80); }); k.at(0, 0, -17.55, 0, () => { ivy(k, -14.9, 0.1, 2.4, 3.2, 120); ivy(k, -7.4, 0.1, 1.3, 2.6, 60); ivy(k, 6.2, 0.1, 1.6, 2.8, 80); });
+  low(k, 12.5, 13.2, 11.4, 21, 0.9); low(k, -16, 13, 21.4, 22, 0.6, 1.0); k.at(0, 0, 22.02, 0, () => { for (const [x, w2, n, c] of [[-14.2, 2.2, 44, 5], [-7, 1.7, 34, 0], [-2.2, 1.5, 30, 4], [3, 2.3, 46, 0], [10.2, 1.8, 36, 5]]) ivy(k, x, 0.3, w2, 0.8, n, { down: true, z: 0.08, blossoms: c, color: 0xffd9e6 }); }); for (const x of [-9.5, 0, 9.5]) k.pier(x, 21.7, 0.5, 0.9, 'ball'); k.at(-15.5, 0, 0, PI / 2, () => { ivy(k, -11.4, 0.1, 2.6, 2.1, 100); ivy(k, 1.6, 0.1, 2.2, 2.0, 80, { blossoms: 8 }); ivy(k, 9.8, 0.1, 2.4, 2.0, 80); }); k.at(0, 0, -17.55, 0, () => { ivy(k, -14.9, 0.1, 2.4, 3.2, 120); ivy(k, -7.4, 0.1, 1.3, 2.6, 60); ivy(k, 6.2, 0.1, 1.6, 2.8, 80); });
   gate(k); clock(k); for (const [x, z, out] of LAMPS) k.lantern(x, LAMP_Y, z, out || 0);
   // Rods for the banners, crooked poles for the invaders' own.
   for (const [x, y, z, s, cat] of FLAGS) { if (!cat) { if (abs(x) > 5) { k.of('beam', INK.oak).pipe([[x - 0.72 * s, y + 0.02, z + 0.02], [x + 0.72 * s, y + 0.02, z + 0.02]], 0.035, 5); k.of('gold', INK.gold); for (const e of [-1, 1]) k.turn(x + e * 0.74 * s, y - 0.04, z + 0.02, [[0, 0], [0.065, 0.06], [0, 0.12]], 6); } continue; } const e = x < 0 ? -1 : 1; k.of('post', INK.dark).pipe([[x + e * 0.8, 0, z - 0.06], [x + e * 0.88, 1.6, z - 0.06], [x + e * 0.76, 3.9, z - 0.06]], [0.09, 0.07, 0.05], 5); k.pipe([[x + e * 0.95, y + 0.04, z - 0.03], [x - e * 0.75, y + 0.05, z - 0.03]], 0.04, 4); k.of('iron', INK.iron).turn(x + e * 0.76, 3.85, z - 0.06, [[0.07, 0], [0.1, 0.08], [0, 0.42]], 5); }
@@ -276,7 +279,7 @@ export class Town {
     // What fadeFor() in world.js thins out: the box to test, the outline that shows instead, and the house on its own.
     this.fade = HOUSES.map((spec, i) => { const b = new Builder(), f = house(b, ...spec, i); f.piece = still.add(b); scene.add(f.edges); return f; });
     still.add(rest(new Builder())); const land = new Builder(); new Kit(land).of('wild', 0x2c5560).flat([-350, -0.06, 150], [350, -0.06, 150], [350, -0.06, -270], [-350, -0.06, -270], [0, 1, 0]); still.add(land, { casts: false });      // the land all round
-    still.build(scene, 'town', paint);
+    trim(still.build(scene, 'town', paint));
     this.fade.forEach((f, i) => { const mat = town(), m = f.ghost = new T.Mesh(still.piece(f.piece), mat); f.mats = [mat]; m.name = `house ${i}, see-through`; m.receiveShadow = true; m.visible = false; scene.add(m); });
     this.banners = banners(); this.textures = [this.banners.material.map]; scene.add(this.banners);
   }

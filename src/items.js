@@ -16,7 +16,7 @@ const EVEN = { low: 1, high: 1 };
 function build(type, w, to) {
   const kits = new Map(), kit = (part, tint) => { const b = to(part, tint); let k = kits.get(b); if (!k) kits.set(b, k = new Kit(b, 97 + kits.size * 31)); return k; };
   // A hole in cheese: a lip that stands up a little, and a dish that goes dark. It lies flat; turn it with at().
-  const hole = (skin, dark, r, n = 8) => { skin.of('rind', W).turn(0, 0, 0, [[r * 1.34, 0], [r, 0.045]], n, { low: 0.95, high: 1.22 }); dark.of('plain', W).turn(0, 0, 0, [[r, 0.045], [0, 0.012]], n, { low: 1, high: 0.32 }); };
+  const hole = (skin, dark, r, n = 8) => { skin.of('rind', W).turn(0, 0, 0, [[r * 1.34, 0], [r, 0.045]], n, { low: 1, high: 1.22 }); dark.of('plain', W).turn(0, 0, 0, [[r, 0.045], [0, 0.012]], n, { low: 1, high: 0.32 }); };
   if (type === 'net') {                // ropes of melted cheese, knotted where they cross, slung from four carved pegs
     // The web is its own part: it whips away when the net goes off, then grows back until the net is ready again.
     const r = 1.6, web = kit('web', 'cheese').of('rind', W), lift = (x, z) => 0.1 + 0.42 * (Math.abs(x * z) / (r * r)) ** 3;
@@ -30,17 +30,15 @@ function build(type, w, to) {
       own.of('gold', 0xf8a220).turn(x, 0.16, z, [[0.142, 0], [0.142, 0.07], [0.1, 0.085]], 7, { hard: 2 }); own.turn(x, 0.68, z, [[0.1, 0], [0.15, 0.03], [0.1, 0.06]], 7, { hard: 2 });
       kit('body', 'cheese').of('rind', W).turn(x, 0.72, z, [[0.08, 0], [0.18, 0.09], [0.155, 0.22], [0, 0.29]], 8, { hard: 0.3, high: 1.15 }); web.pipe([[x, 0.52, z], [sx * r, 0.52, sz * r]], 0.06, 4);
     }
-  } else if (type === 'wall') {        // a rampart of cheddar right across the street: fat blocks with worn edges, melted together at the joints
+  } else if (type === 'wall') {        // a rampart of cheddar right across the street: fat blocks with worn edges, some standing a little proud, like battlements
     const n = Math.round(w / 1.15), s = w / n, dark = kit('body', 'hole');
     for (let i = 0; i < n; i++) for (let y = 0; y < 2; y++) {
       const x = (i - (n - 1) / 2) * s, k = kit('body', y % 2 === i % 2 ? 'cheese' : 'pale'), high = y && i % 2; k.of('rind', W).block(x, 0.41 + y * 0.81 + (high ? 0.07 : 0), y ? 0.02 * (i % 3 - 1) : 0, s - 0.03, 0.8 + (high ? 0.14 : 0), 0.88 - y * 0.06, { c: 0.085, low: 0.74, high: 1.12, rz: 0.012 * ((i * 7 + y * 3) % 5 - 2) });
       for (const [u, v, q] of y ? [[0.2, 0.08, 0.14], [-0.24, -0.16, 0.09], [-0.12, 0.2, 0.06]] : [[-0.22, 0.06, 0.15], [0.24, -0.18, 0.08], [0.16, 0.2, 0.07]]) for (const f of [1, -1]) { if (f < 0 && q < 0.1) continue; const X = x + u * s * f, Y = 0.42 + y * 0.81 + v, Z = f * (0.436 - y * 0.03); k.at(X, Y, Z, f > 0 ? 0 : PI, () => dark.at(X, Y, Z, f > 0 ? 0 : PI, () => hole(k, dark, q), PI / 2), PI / 2); }
       if (y) { const Y = high ? 1.758 : 1.614; k.at(x + 0.12, Y, 0.08, 0, () => dark.at(x + 0.12, Y, 0.08, 0, () => hole(k, dark, 0.12))); }
     }
-    // What has run down between the blocks and set.
-    const drip = kit('body', 'cheese'); drip.of('rind', W); for (let i = 0; i < n * 2 - 1; i++) { const x = (i - n + 1) * s / 2 + 0.05 * sin(i * 5), l = 0.22 + 0.2 * sin(i * 2.3) ** 2, y = 1.52, z = 0.41; if (i % 2 && i % 4 === 1) continue; drip.pipe([[x, y + 0.06, z - 0.05], [x, y - 0.03, z + 0.015], [x, y - l * 0.7, z + 0.02], [x, y - l, z + 0.02], [x, y - l - 0.06, z]], [0.1, 0.075, 0.05, 0.065, 0.01], 6); }
   } else if (type === 'swiss') {       // a great slab of Swiss with holes to fall into
-    const slab = kit('body', 'cheese').of('rind', W), own = kit('body', 'own'); slab.turn(0, 0, 0, [[1.72, 0], [1.8, 0.07], [1.77, 0.16], [1.66, 0.215], [0, 0.22]], 26, { hard: 0.6, low: 0.62, high: 1.02 }); slab.turn(0, 0, 0, [[1.5, 0.219], [1.47, 0.236], [1.4, 0.236], [1.37, 0.219]], 26, { hard: 2, low: 0.8, high: 0.9 });
+    const slab = kit('body', 'cheese').of('rind', W), own = kit('body', 'own'); slab.turn(0, 0, 0, [[1.72, 0], [1.8, 0.07], [1.77, 0.16], [1.66, 0.215], [0, 0.22]], 26, { hard: 0.6, low: 0.62, high: 1.02 });
     for (const [x, z, r] of [[0, 0.1, 0.5], [-1, -0.5, 0.36], [0.95, -0.6, 0.4], [-0.75, 0.95, 0.33], [0.9, 0.85, 0.3], [0, -1.15, 0.27], [-1.24, 0.28, 0.13], [0.38, 1.2, 0.12], [0.62, 0.22, 0.11]]) { const n = r > 0.2 ? 14 : 8, b = min(0.09, r * 0.35); slab.of('rind', W).turn(x, 0.218, z, [[r + b, 0], [r + b * 0.45, 0.034], [r, 0.022]], n, { hard: 0.2, low: 1, high: 1.3 }); own.of('plain', 0x7a3a10).turn(x, 0.218, z, [[r, 0.022], [r * 0.86, 0.012]], n, { low: 1.1, high: 0.45 }); own.of('plain', BLACK).turn(x, 0.218, z, [[r * 0.86, 0.012], [0, 0.01]], n, { low: 1, high: 0.5 }); }
   } else if (type === 'gouda') {       // a field gun: an iron turntable, a carriage on spoked wheels, and a barrel of old Gouda bound in brass
     const base = kit('body', 'own'), t = kit('turret', 'own'), gun = kit('turret', 'cheese');

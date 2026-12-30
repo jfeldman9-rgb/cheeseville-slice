@@ -9,7 +9,7 @@ import * as T from 'three';
 import { Builder, G } from './geom.js';
 import { Fixed } from './batch.js';
 import { town } from './mat-town.js';
-import { Kit } from './kit.js';
+import { Kit, trim } from './kit.js';
 
 const { PI, sin, cos, min, max, hypot, sqrt } = Math, GOLDEN = PI * (3 - sqrt(5)), mix = (a, b, k) => a + (b - a) * k;
 const unit = (x, y, z) => { const l = hypot(x, y, z) || 1; return [x / l, y / l, z / l]; }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], tone = hex => { const c = new T.Color(hex); return [c.r, c.g, c.b]; };
@@ -92,6 +92,7 @@ export function fir(k, x, z, h, w) {
 
 // The free-standing plants: [what, x, height of the soil, z, size, options]. They all stand where nobody walks.
 const WHITE = [0xfff1f6, 0xffc53d], ROSE = [0xff8fb4, 0xffd0dc], BLUE = [0x8fa4ff, 0xc3b0ff];
+const WILD = { size: 1.55, full: 0.62, flowers: 5 };
 const GARDEN = [
   // west of Main Street, beside the stall
   ['bush', -4.55, 0.74, 9.35, 0.86, { colors: WHITE, flowers: 11 }], ['bush', -5.85, 0.74, 8.3, 0.7, { ramp: 'teal', head: 0.17, flowers: 6, colors: BLUE }], ['bush', -4.3, 0.74, 8.05, 0.52, { ramp: 'moss', flowers: 5, colors: ROSE }], ['bush', -5.9, 0.74, 10.35, 0.5, { ramp: 'moss', flowers: 6, colors: WHITE }], ['spray', -4.35, 0.74, 10.65, 0.62, 0.62], ['spray', -6.4, 0.74, 9.35, 0.5, 0.55], ['spray', -5.1, 0.74, 10.75, 0.5, 0.5], ['bush', -8.9, 0.74, 7.85, 0.42, { ramp: 'teal', flowers: 4, colors: ROSE }],
@@ -103,14 +104,18 @@ const GARDEN = [
   ['tree', -8.55, 0.84, -6.5, 2.7, 0.92, { ramp: 'plum', flowers: 7, colors: [0xffd0ee, 0xffa9d8] }], ['bush', -9.4, 0.84, -5.35, 0.5, { flowers: 5, colors: WHITE }], ['bush', -7.4, 0.84, -5.5, 0.52, { ramp: 'moss', flowers: 6, colors: ROSE }], ['bush', -9.4, 0.84, -7.35, 0.42, { ramp: 'teal', flowers: 4, colors: BLUE }], ['spray', -7.35, 0.84, -7.35, 0.5, 0.5], ['spray', -8.4, 0.84, -7.5, 0.4, 0.42],
   // the long terrace over the cellar
   ['bush', 7.75, 0.74, 5.55, 0.48, { ramp: 'moss', flowers: 6, colors: WHITE }], ['bush', 10.6, 0.74, 5.65, 0.44, { flowers: 5, colors: ROSE }], ['bush', 13.6, 0.74, 5.6, 0.5, { ramp: 'teal', flowers: 5, colors: BLUE }], ['bush', 16.6, 0.74, 5.5, 0.5, { flowers: 5, colors: WHITE }],
+  // outside the south wall, where a phone held upright sees a good way past it
+  ['bush', -13.4, -0.05, 23.5, 0.95, { ...WILD, colors: WHITE }], ['bush', -11.7, -0.05, 24.3, 0.7, { ...WILD, ramp: 'moss' }], ['bush', -4.6, -0.05, 23.6, 0.9, { ...WILD, ramp: 'teal', colors: BLUE }], ['bush', 3.1, -0.05, 24, 0.75, { ...WILD, ramp: 'moss', colors: ROSE }], ['bush', 4.6, -0.05, 23.4, 1, { ...WILD, colors: WHITE }], ['bush', 11.4, -0.05, 23.8, 0.95, { ...WILD, ramp: 'teal', colors: ROSE }], ['bush', -8.2, -0.05, 30.6, 1, { ...WILD, ramp: 'plum' }], ['bush', 7.4, -0.05, 30.2, 0.9, { ...WILD }],
+  ...[[-9.3, 23.2], [-7.4, 23.9], [-2.3, 23.3], [-0.8, 24.4], [1.2, 23.2], [6.9, 23.6], [8.7, 24.3], [-12.6, 25.4], [-5.8, 25], [2, 25.1], [9.8, 26.4], [-1.6, 30.2], [3.4, 31], [-4.7, 31.2]].map(([x, z], i) => ['spray', x, -0.05, z, 0.6, 0.62 + (i % 3) * 0.1, { n: 11, ramp: i % 2 ? 'moss' : 'sage', tip: i % 3 ? null : 0xb48cff }]),
+  ...[[-15.6, 25.6, 3.2], [-11.4, 31.4, 3.9], [-6.2, 33, 3.3], [0.6, 32.6, 3.6], [5.2, 33.4, 4], [10.6, 31.6, 3.5], [14.6, 24.8, 3.6], [15.6, 29.4, 4.1]].map(([x, z, h]) => ['fir', x, z, h, 1.4]),
 ];
-const GROW = { bush: (k, x, y, z, r, o) => bush(k, x, y, z, r, o), spray: (k, x, y, z, r, h) => spray(k, x, y, z, r, h), tree: (k, x, y, z, h, r, o) => tree(k, x, y, z, h, r, o) };
+const GROW = { bush: (k, x, y, z, r, o) => bush(k, x, y, z, r, o), spray: (k, x, y, z, r, h) => spray(k, x, y, z, r, h), tree: (k, x, y, z, h, r, o) => tree(k, x, y, z, h, r, o), fir };
 
 export class Foliage {
   constructor(view) {
     this.view = view; const plants = new Builder(); GARDEN.forEach(([what, ...a], i) => GROW[what](new Kit(plants, 31 + i * 613), ...a));
     // Leaves are seen from both sides. The shader is the town's own, so it is built with the rest while the game loads.
-    const paint = town({ side: T.DoubleSide }); paint.userData.kind = 'leaves'; this.still = new Fixed(); this.still.add(plants); this.still.build(view.scene, 'foliage', paint); this.mesh = this.still.mesh; this.all = this.mesh.geometry.index.count;
+    const paint = town({ side: T.DoubleSide }); paint.userData.kind = 'leaves'; this.still = new Fixed(); this.still.add(plants); trim(this.still.build(view.scene, 'foliage', paint), { picture: false }); this.mesh = this.still.mesh; this.all = this.mesh.geometry.index.count;
   }
   react(e) {}
   frame(dt, sim) {}
