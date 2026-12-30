@@ -16,14 +16,14 @@ function build(type, w, to) {
     const r = 1.6, web = to('web', 'cheese').of('cheese'); for (let i = -3; i <= 3; i++) { web.add(G.box, W, i * r / 3, 0.17, 0, 0.09, 0.07, r * 2); web.add(G.box, W, 0, 0.19, i * r / 3, r * 2, 0.07, 0.09); }
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) { to('body', 'own').of('timber').add(G.rod, 0x6a3824, sx * r, 0.35, sz * r, 0.1, 0.7, 0.1); to('body', 'cheese').of('cheese').add(G.small, W, sx * r, 0.75, sz * r, 0.16); }
   } else if (type === 'wall') {        // tall blocks right across the street
-    const n = Math.round(w / 1.15), block = k => to('body', k).of('cheese');
+    const n = Math.round(w / 1.15), block = k => to('body', k).of(k === 'hole' ? 'plain' : 'cheese');
     for (let i = 0; i < n; i++) for (let y = 0; y < 2; y++) { const x = (i - (n - 1) / 2) * w / n; block(y % 2 === i % 2 ? 'cheese' : 'pale').add(G.box, W, x, 0.42 + y * 0.8, 0, w / n - 0.05, 0.76, 0.85); for (const s of [-1, 1]) block('hole').add(G.cyl, W, x + (y ? 0.18 : -0.2), 0.45 + y * 0.8, s * 0.43, 0.13, 0.04, 0.13, PI / 2); block('hole').add(G.cyl, W, x + 0.1, 1.61, 0.1, 0.12, 0.03, 0.12); }
   } else if (type === 'swiss') {       // round slab with black holes
     to('body', 'cheese').of('cheese').add(G.cyl, W, 0, 0.1, 0, 1.75, 0.2, 1.75); for (const [x, z, r] of [[0, 0.1, 0.5], [-1, -0.5, 0.36], [0.95, -0.6, 0.4], [-0.75, 0.95, 0.33], [0.9, 0.85, 0.3], [0, -1.15, 0.27]]) to('body', 'own').of('plain').add(G.cyl, BLACK, x, 0.19, z, r, 0.05, r);
   } else if (type === 'gouda') {
-    to('body', 'own').of('iron').add(G.cyl, DARK, 0, 0.2, 0, 1, 0.4, 1); to('body', 'own').of('gold').add(G.cyl, GOLD, 0, 0.42, 0, 0.85, 0.08, 0.85);
+    to('body', 'own').of('iron').add(G.cyl, DARK, 0, 0.2, 0, 1, 0.4, 1); to('body', 'own').of('gilt').add(G.cyl, GOLD, 0, 0.42, 0, 0.85, 0.08, 0.85);
     const t = to('turret', 'own'); t.of('timber').add(G.box, 0x74402c, 0, 0.75, 0, 0.9, 0.5, 1); to('turret', 'cheese').of('cheese').add(G.cyl, W, 0, 1.15, 0.35, 0.36, 1.7, 0.36, PI / 2); t.of('brass').add(G.cyl, 0x9a5f14, 0, 1.15, 1.15, 0.43, 0.2, 0.43, PI / 2); t.of('plain').add(G.cyl, BLACK, 0, 1.15, 1.27, 0.3, 0.06, 0.3, PI / 2);
-    t.of('gold'); for (const s of [-1, 1]) t.add(G.cyl, GOLD, s * 0.6, 0.75, 0, 0.45, 0.16, 0.45, 0, 0, PI / 2);
+    t.of('gilt'); for (const s of [-1, 1]) t.add(G.cyl, GOLD, s * 0.6, 0.75, 0, 0.45, 0.16, 0.45, 0, 0, PI / 2);
   }
 }
 // Blue mould, on the oldest cheese only. On a wall it throws a shadow, as the rest of the wall does.

@@ -23,9 +23,10 @@ export const G = {
 
 // What things are made of: [glow, metal, smoothness], each from 0 to 1. Every corner of every shape carries these three and how open it is to the sky,
 // as four bytes called `look`. A material that wants them declares `attribute vec4 look;`.
+// gilt is gold paint. Real metal shows what is round it, which is a night sky, and that turned the plate under the Great Wheel brown.
 export const STUFF = {
   plain: [0, 0, 0], plaster: [0, 0, 0], leaf: [0, 0, 0], fur: [0, 0, 0], stone: [0, 0, 0.3], timber: [0, 0, 0.22], cheese: [0, 0, 0.42], satin: [0, 0, 0.44], glass: [0, 0, 0.9], eye: [0, 0, 0.92],
-  brass: [0, 1, 0.72], worn: [0, 1, 0.5], gold: [0, 1, 0.76], steel: [0, 0.95, 0.62], iron: [0, 0.7, 0.55], gem: [0.15, 0, 0.9],
+  brass: [0, 1, 0.72], polished: [0, 1, 0.74], worn: [0, 1, 0.5], gold: [0, 1, 0.76], gilt: [0, 0, 0.42], steel: [0, 0.95, 0.62], iron: [0, 0.7, 0.55], gem: [0.15, 0, 0.9], wax: [0.15, 0, 0.9],
 };
 const byte = v => Math.round(Math.min(1, Math.max(0, v)) * 255);
 // Gives a shape made elsewhere its `look`, all of one stuff. Do this for anything drawn with a material that reads it: a missing attribute is not reliably zero.

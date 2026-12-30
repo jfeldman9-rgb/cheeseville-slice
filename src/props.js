@@ -65,7 +65,7 @@ export function storeSlot(i, out) {
 const SIZE = new T.Vector3(2.1, 2.6, 2.1);
 export class GreatWheel {
   constructor(scene, stage) {
-    const g = new Builder().of('cheese'); g.add(G.cyl, GOLD, 0, 0, 0, 1.25, 0.75, 1.25, 0, 0, PI / 2); g.add(G.cyl, 0xe3173d, 0, 0, 0, 1.28, 0.42, 1.28, 0, 0, PI / 2);
+    const g = new Builder().of('cheese'); g.add(G.cyl, GOLD, 0, 0, 0, 1.25, 0.75, 1.25, 0, 0, PI / 2); g.of('wax').add(G.cyl, 0xe3173d, 0, 0, 0, 1.28, 0.42, 1.28, 0, 0, PI / 2); g.of('cheese');
     for (let i = 0; i < 7; i++) for (const s of [-1, 1]) g.add(G.cyl, ROOF2, s * 0.37, sin(i * 0.9) * 0.8, cos(i * 0.9) * 0.8, 0.14 + (i % 3) * 0.05, 0.05, 0.14 + (i % 3) * 0.05, 0, 0, PI / 2);
     // The group rolls about; what hangs in it turns on its axle. That mesh is only drawn while the wheel is see-through, and otherwise just says where it is.
     const geo = g.build(), mat = town(), ghost = this.ghost = new T.Mesh(geo, mat); ghost.visible = false; ghost.name = 'Great Wheel, see-through'; geo.computeBoundingSphere();

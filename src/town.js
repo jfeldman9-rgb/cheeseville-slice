@@ -39,7 +39,7 @@ function house(b, x0, x1, z0, z1, h, i) {
     b.lit = true; b.of('glass').add(G.box, 0xffe6a8, x + f * w, h * 0.62, z + sz * (d / 2 + 0.02), 0.72, 0.8, 0.12); b.lit = false;
     b.of('timber').add(G.box, TIMBER, x + f * w, h * 0.62, z + sz * (d / 2 + 0.05), 0.07, 0.8, 0.12);
   }
-  b.add(G.box, 0x6a3226, x, 0.8, z + d / 2, 0.95, 1.6, 0.12); b.of('brass').add(G.small, GOLD, x + 0.3, 0.8, z + d / 2 + 0.1, 0.06);
+  b.add(G.box, 0x6a3226, x, 0.8, z + d / 2, 0.95, 1.6, 0.12); b.of('gilt').add(G.small, GOLD, x + 0.3, 0.8, z + d / 2 + 0.1, 0.06);
   const rh = min(1.9, d * 0.36);                                // cheese roof with holes
   b.of('cheese').add(G.wedge, ROOF, x, h + 0.08 + rh / 3, z, w + 0.6, rh / 1.5, (d + 0.7) / 1.732);
   const slope = Math.atan2(rh, (d + 0.7) / 2);
@@ -61,7 +61,7 @@ function rest(b) {
   low(3.4, 6.7, 7.3, 11.3, 0.8); bush(4.9, 9, 0.95);
   low(-6.4, -3.2, -8, -6.6, 0.8); low(3.2, 7, -8, -6.6, 0.8); bush(5.2, -7.3, 0.6, 0.95); bush(-5, -7.3, 0.6, 0.95);
   low(7, 17.6, 3, 6.3, 0.8);
-  for (let i = 0; i < 6; i++) { b.of('timber').add(G.cyl, 0x74402c, 8 + i * 1.7, 1.3, 4.7, 0.5, 1, 0.5); b.of('brass').add(G.cyl, GOLD, 8 + i * 1.7, 1.3, 4.7, 0.52, 0.12, 0.52); }
+  for (let i = 0; i < 6; i++) { b.of('timber').add(G.cyl, 0x74402c, 8 + i * 1.7, 1.3, 4.7, 0.5, 1, 0.5); b.of('gilt').add(G.cyl, GOLD, 8 + i * 1.7, 1.3, 4.7, 0.52, 0.12, 0.52); }
   // market stall
   b.of('timber').add(G.box, 0x74402c, -8.4, 1.2, 9.4, 2.6, 0.8, 1.4); b.of('plain'); for (let i = 0; i < 7; i++) b.add(G.box, i % 2 ? 0xe9d9c8 : 0x15808f, -9.6 + i * 0.4, 2.6, 9.5, 0.4, 0.1, 2.2, 0.25);
   b.of('timber'); for (const x of [-9.6, -7.2]) b.add(G.rod, TIMBER, x, 1.7, 10.3, 0.07, 1.9, 0.07);
@@ -78,7 +78,7 @@ function rest(b) {
     b.of('stone').add(G.cyl, STONE, x, 2.9, -18, 1.55, 5.8, 1.55); b.add(G.cyl, STONE2, x, 5.8, -18, 1.75, 0.5, 1.75); b.of('cheese').add(G.cone, ROOF, x, 7.6, -18, 2.05, 3.2, 2.05);
     for (let i = 0; i < 8; i++) b.add(G.small, ROOF2, x + sin(i * 0.8) * (1.6 - (i % 3) * 0.4), 6.6 + (i % 3) * 0.75, -18 + cos(i * 0.8) * (1.6 - (i % 3) * 0.4), 0.22);
     lamplit(G.box, 0xffe6a8, x, 4, -16.45, 0.5, 0.9, 0.1);
-    b.of('timber').add(G.box, 0x5f3428, s * 2.95, 1.6, -16.4, 0.2, 3.2, 2.2); b.of('brass').add(G.box, GOLD, s * 2.93, 2.2, -16.4, 0.24, 0.12, 2.2); b.add(G.box, GOLD, s * 2.93, 1, -16.4, 0.24, 0.12, 2.2);
+    b.of('timber').add(G.box, 0x5f3428, s * 2.95, 1.6, -16.4, 0.2, 3.2, 2.2); b.of('gilt').add(G.box, GOLD, s * 2.93, 2.2, -16.4, 0.24, 0.12, 2.2); b.add(G.box, GOLD, s * 2.93, 1, -16.4, 0.24, 0.12, 2.2);
   }
   b.of('stone'); for (let i = 0; i < 11; i++) { const a = PI * (i + 0.5) / 11; b.add(G.box, i % 2 ? STONE2 : 0x6d4f8e, 3.1 * cos(a), 2.6 + 2.1 * sin(a), -18.1, 0.95, 0.8, 1.7, 0, 0, a - PI / 2); }
   // clock tower with Sir Tommy keeping watch
@@ -98,7 +98,7 @@ function rest(b) {
   b.of('leaf'); for (let i = 0; i < 34; i++) { const s = i % 2 ? 1 : -1, x = s * (6 + (i * 5.3) % 40), z = -24 - (i * 7.7) % 40, h = 3 + (i % 4); b.add(G.cone, 0x24565c, x, h * 0.6, z, 1.5, h, 1.5); b.add(G.cone, 0xb7c4e8, x, h * 0.95, z, 0.75, h * 0.35, 0.75); }
   // the two cheese stores and the stand for the Great Wheel
   b.of('timber'); for (const [x, z] of STORES) { b.add(G.box, 0x74402c, x, 0.14, z, 3.4, 0.28, 2.4); for (let i = 0; i < 4; i++) b.add(G.box, 0x4d2a1c, x - 1.3 + i * 0.87, 0.3, z, 0.1, 0.06, 2.4); }
-  b.of('stone').add(G.cyl, STONE2, HOME[0], 0.12, HOME[1], 1.9, 0.24, 1.9); b.of('brass').add(G.cyl, GOLD, HOME[0], 0.2, HOME[1], 1.6, 0.14, 1.6);
+  b.of('stone').add(G.cyl, STONE2, HOME[0], 0.12, HOME[1], 1.9, 0.24, 1.9); b.of('gilt').add(G.cyl, GOLD, HOME[0], 0.2, HOME[1], 1.6, 0.14, 1.6);
   return b;
 }
 
