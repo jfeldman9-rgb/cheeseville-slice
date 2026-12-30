@@ -10,7 +10,7 @@ registerHooks({ resolve: (name, from, next) => name === 'three' ? { url: lib, sh
 const pen = new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => { t[k] = v; return true; } });
 globalThis.document = { createElement: () => ({ getContext: () => pen }) };
 
-const T = await import('three'), { Effects, MARKS, MARK } = await import('../src/fx.js'), { MoveFx } = await import('../src/movefx.js'), { Sprites, BOOKS, SHEET, TEAM } = await import('../src/sprites.js'), { Trails, RIBBONS, NETS, STRANDS } = await import('../src/trails.js');
+const T = await import('three'), { Effects, MARKS, MARK } = await import('../src/fx.js'), { MoveFx } = await import('../src/movefx.js'), { Sprites, BOOKS, SHEET, TEAM, reach } = await import('../src/sprites.js'), { Trails, RIBBONS, NETS, STRANDS } = await import('../src/trails.js');
 const { REACT } = await import('../src/react.js'), bakery = await import('../tools/bake-flipbooks.mjs');
 
 // As much of view.js as the effects ever see, with a graphics chip that only counts.
@@ -36,7 +36,8 @@ test('the baked sheet is sound: every picture has something on it, and none touc
   const file = fs.readFileSync(new URL('../assets/fx/sheet.png', import.meta.url)), w = file.readUInt32BE(16), h = file.readUInt32BE(20), parts = []; assert.deepEqual([w, h, file[24], file[25]], [SHEET, SHEET, 8, 2]); assert.ok(file.length < 600e3);
   for (let i = 8; i < file.length;) { const n = file.readUInt32BE(i); if (file.toString('latin1', i + 4, i + 8) === 'IDAT') parts.push(file.subarray(i + 8, i + 8 + n)); i += n + 12; }
   const raw = zlib.inflateSync(Buffer.concat(parts)), row = w * 3, px = new Uint8Array(row * h); for (let y = 0; y < h; y++) for (let x = 0, kind = raw[y * (row + 1)]; x < row; x++) px[y * row + x] = raw[y * (row + 1) + 1 + x] + (kind === 1 ? x >= 3 ? px[y * row + x - 3] : 0 : y ? px[(y - 1) * row + x] : 0);
-  const cell = w / 8; for (const [name, [first, n]] of Object.entries(BOOKS)) for (let i = first; i < first + n; i++) {
+  const cell = w / 8, far = reach(new Uint8Array(w * h * 2).map((_, i) => px[(i >> 1) * 3 + i % 2])); assert.ok(far.every(r => r > 0 && r <= 1)); assert.ok(far[BOOKS.puff[0]] < 0.6 && far[BOOKS.hit[0] + 8] > 0.85, 'sprites are cut to what is on them');
+  for (const [name, [first, n]] of Object.entries(BOOKS)) for (let i = first; i < first + n; i++) {
     let most = 0, edge = 0; for (let y = 0; y < cell; y++) for (let x = 0; x < cell; x++) { const v = px[((Math.floor(i / 8) * cell + y) * w + i % 8 * cell + x) * 3]; most = Math.max(most, v); if (Math.min(x, y, cell - 1 - x, cell - 1 - y) < 2) edge = Math.max(edge, v); }
     assert.ok(most > 40 || i === first + n - 1, `${name} ${i - first} is empty`); assert.equal(edge, 0, `${name} ${i - first} is cut off`);
   }
@@ -63,7 +64,7 @@ test('warnings are always magenta, ours never are', () => {
 test('a busy fight never wipes out the marks that must stay, nor smoke the sparks', () => {
   const { fx, view, own } = stage(), marks = own().find(o => o.name === 'effect marks').geometry.attributes; fx.keep('bella', true, 3, 4, 1.08, 0xffd95a); for (let i = 0; i < MARKS * 3; i++) fx.mark('ring', 0, 0, 1, 0xffffff, 1);
   const at = fx.places.get('bella'); assert.deepEqual([marks.a0.getX(at), marks.a0.getZ(at), marks.a3.getX(at)], [3, 4, MARK.hold]); fx.keep('bella', false); assert.ok(marks.a0.getW(at) < -1e6);
-  view.sprites.add('burst', 7, 1, 7, 0, 0, 0, 5, 0xffffff, 1); for (let i = 0; i < 2000; i++) view.sprites.add('puff', 0, 0, 0, 0, 0, 0, 1, 0xffffff, 1); const a = view.sprites.mesh.geometry.attributes.a0.array; let found = 0; for (let i = 0; i < a.length; i += 4) if (a[i] === 7) found++; assert.equal(found, 1);
+  view.sprites.add('burst', 7, 1, 7, 0, 0, 0, 5, 0xffffff, 1); for (let i = 0; i < 2000; i++) view.sprites.add('puff', 0, 0, 0, 0, 0, 0, 1, 0xffffff, 1); const a = view.sprites.mesh.geometry.attributes.a0; let found = 0; for (let i = 0; i < a.count; i++) if (a.getX(i) === 7) found++; assert.equal(found, 1);
 });
 
 test('every trap shows its reach, grows it back while it rests, and closes it when it goes off', () => {
@@ -75,7 +76,7 @@ test('every trap shows its reach, grows it back while it rests, and closes it wh
 
 test('slower steps of quality thin the bits out but keep every flash and every mark', () => {
   const { view, fx, own } = stage(), marks = own().find(o => o.name === 'effect marks'), count = share => { view.sprites.newNight(); view.sprites.quality({ sprites: share }); view.sprites.react(event('strike', { third: true })); return alive(view.sprites.mesh, 0.07); }, full = count(1), least = count(0.35); assert.ok(least < full * 0.85 && least > 8, `${least} of ${full}`);
-  const book = view.sprites.mesh.geometry.attributes.a3.array; let bursts = 0; for (let i = 0; i < book.length; i += 4) if (book[i] === BOOKS.hit[0]) bursts++; assert.ok(bursts >= 1); fx.clear(); fx.mark('warn', 0, 0, 2, 0, 1); assert.equal(alive(marks, 0.5), 1);
+  const book = view.sprites.mesh.geometry.attributes.a3; let bursts = 0; for (let i = 0; i < book.count; i++) if (book.getX(i) === BOOKS.hit[0]) bursts++; assert.ok(bursts >= 1); fx.clear(); fx.mark('warn', 0, 0, 2, 0, 1); assert.equal(alive(marks, 0.5), 1);
 });
 
 test('a new night starts with a clean street', () => {

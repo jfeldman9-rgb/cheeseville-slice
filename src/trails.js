@@ -6,6 +6,7 @@
 import * as T from 'three';
 import { LIGHT } from './paint.js';
 import { BARK_REACH, BARK_HALF } from './sim.js';
+import { Pool } from './sprites.js';
 
 const { sin, cos, min, max, PI, hypot, random, atan2 } = Math, between = (a, b) => a + random() * (b - a), C = new T.Color();
 export const RIBBONS = 30, NETS = 6, STRANDS = 16, SEGS = 24;                // glowing ribbons, nets, strings to a net, pieces to a ribbon
@@ -32,9 +33,9 @@ void main() {
     float go = 1. - pow(1. - f, 2.2), R = a3.y * (.12 + .88 * go), th = a1.z + mix(-a3.x, a3.x, u), r = max(.02, R - (1. - w) * a1.w * (.5 + .7 * go)); p = vec3(a0.x + sin(th) * r, a0.y + a3.z * w * w * sin(3.1416 * min(1., .2 + f * .8)), a0.z + cos(th) * r);
   } else if (kind < 2.5) {                                      // a3: how far to the side, half its width, height, 1 standing up
     float at = (1. - u) * float(${SEGS}); int i = int(at + .5); vec4 here = uPath[i], a = uPath[max(i - 1, 0)], b = uPath[min(i + 1, ${SEGS})]; vec2 d = a.xy - b.xy; d = dot(d, d) > 1e-6 ? normalize(d) : vec2(s, c); vec2 side = vec2(d.y, -d.x);
-    float wide = a3.y; p = vec3(here.x, a3.z, here.y); p.xz += side * (a3.x + (a3.w > .5 ? 0. : v * wide)); if (a3.w > .5) p.y += v * wide; vC.a *= here.w;
+    float wide = a3.y; p = vec3(here.x, a3.z, here.y); p.xz += side * (a3.x + (a3.w > .5 ? 0. : v * wide)); if (a3.w > .5) p.y += v * wide; vC.a *= here.w; vSeed = a1.w;
   } else if (kind < 3.5) {                                      // a3: radius, half its width, how far to the side, seed
-    float head = mix(-1.9, 1.75, quick), tail = mix(-1.9, 1.75, pow(smoothstep(.16, 1., f), 1.5)), th = mix(tail, head, u), r = a3.x * (1. + .06 * f); vec2 fwd = vec2(s, c); float x = a3.z + v * a3.y;
+    float head = mix(-1.9, 1.75, quick), tail = mix(-1.9, 1.75, pow(smoothstep(.16, 1., f), 1.5)), th = mix(tail, head, u), r = a3.x * (1. + .06 * f); vec2 fwd = vec2(s, c); float x = a3.z + v * a3.y; vN.x = th;
     p = vec3(uHero.x, a0.y + cos(th) * r, uHero.z) + vec3(fwd.x, 0., fwd.y) * sin(th) * r + vec3(fwd.y, 0., -fwd.x) * x;
   } else {                                                      // a3: where round the net it starts, how thick
     vec3 o = string_(u, t, a3.x), d = normalize(string_(u + .02, t, a3.x) - o + vec3(0., 1e-4, 0.)), eye = normalize(cameraPosition - a0.xyz - o), side = normalize(cross(d, eye)); float fat = (a3.y * (1. - .45 * u) + .05 * smoothstep(.9, 1., u)) * (1. + .18 * sin(u * 17. + a3.x * 5.)) * 1.12;
@@ -43,7 +44,7 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
 }`;
 const FRAG = `
-uniform float uTime, uLampK; uniform sampler2D tGrain; uniform vec3 uFig, uFigMoon, uLamp; varying vec4 vC, vS, vR; varying vec3 vN; varying float vSeed;
+uniform float uTime, uLampK, uLaid; uniform sampler2D tGrain; uniform vec3 uFig, uFigMoon, uLamp; varying vec4 vC, vS, vR; varying vec3 vN; varying float vSeed;
 // A blade: a hard outer edge and a soft inner one.
 float blade(float x, float at, float wide, float px) { return (1. - smoothstep(at - px * .5, at + px * .5, x)) * pow(smoothstep(at - wide, at, x), 1.7); }
 float line(float x, float at, float wide) { float d = abs(x - at) / wide; return max(0., 1. - d * d); }
@@ -58,20 +59,20 @@ void main() {
   }
   if (kind < .5) {                                              // three claws, each a hard bright edge with torn air behind it
     float r = length(vN.xy); u = (atan(vN.x, vN.y) - vR.z) / max(.01, vR.w - vR.z); if (u < 0. || u > 1.) discard; float in_ = mix(vR.y, vR.x, pow(u, .5) * (1. - .8 * smoothstep(.8, 1., u))), fat = max(.03, vR.y - in_), px = fwidth(r) / fat * 1.4; w = (r - in_) / fat; if (w < 0.) discard;
-    float grain = texture2D(tGrain, vec2(u * .5 - uTime * 1.1 + vSeed, r * .3 + vSeed)).b, claw = max(blade(w, .985, .3, px), max(blade(w, .68, .26, px) * .92, blade(w, .4, .22, px) * .8)), haze = (.1 + .75 * grain * grain) * w * smoothstep(0., .5, u);
-    k = max(claw * smoothstep(0., .3, u), haze); k *= smoothstep(f * 1.2 - .3, f * 1.2 + .1, grain * .7 + claw * .32 + u * .24) * smoothstep(0., .06, u); hot = claw * smoothstep(.3, .95, u) * (1. - smoothstep(.2, .6, f)); cover = .72;
+    float grain = texture2D(tGrain, vec2(u * .5 - uTime * 1.1 + vSeed, r * .3 + vSeed)).b, claw = max(blade(w, .985, .44, px), max(blade(w, .66, .34, px) * .95, blade(w, .36, .28, px) * .85)), haze = (.2 + .8 * grain * grain) * w * smoothstep(0., .4, u);
+    k = max(claw * smoothstep(0., .3, u), haze); k *= smoothstep(f * 1.2 - .3, f * 1.2 + .1, grain * .7 + claw * .32 + u * .24) * smoothstep(0., .06, u); hot = claw * smoothstep(.12, .75, u) * (1. - smoothstep(.35, .8, f)); cover = .82;
   } else if (kind < 1.5) {                                      // a hard front with streaks dragged behind it
     float grain = texture2D(tGrain, vec2(w * .28 - f * .5 + vSeed, u * 2.2 + vSeed)).b, fine = texture2D(tGrain, vec2(u * 3. + vSeed, w * .2 - f)).r, ends = smoothstep(0., .07, u) * (1. - smoothstep(.93, 1., u)); if (vC.a > 90.) ends = 1.;
     float front = pow(smoothstep(.72, .97, w), 2.6) * (1. - smoothstep(.98, 1., w)), drag = w * w * smoothstep(.36, .72, grain) * .55; k = max(front, drag) * ends * smoothstep(f * f * 1.25 - .25, f * f * 1.25 + .1, fine * .7 + front * .4); hot = front * (1. - smoothstep(.1, .6, f)); cover = .5;
   } else if (kind < 2.5) {                                      // wide: a molten track. thin: a streak of speed, each as long as its luck
-    if (vR.y > .3) {                                            // nine comets side by side, no two as long: white at the wheel, then gold, then orange
-      float grain = texture2D(tGrain, vec2(u * .8 - uTime * 2.1, w * .9)).b; vec2 q = vec2(w * 9., u);
-      for (int i = 0; i < 2; i++) { float id = floor(q.x), h = fract(sin(id * 12.9 + float(i) * 41.) * 437.58), from = .05 + .7 * h * h, t = clamp((u - from) / (1. - from), 0., 1.), x = (fract(q.x) - .5) / max(.02, .56 * pow(t, .6)), l = max(0., 1. - x * x); k = max(k, l * smoothstep(0., .35, t) * (.75 + .5 * grain)); hot = max(hot, l * l * pow(t, 3.) * (.35 + .65 * h)); q.x = w * 9. + .5; }
-      float haze = (1. - pow(abs(w * 2. - 1.), 2.)) * u * u * (.2 + .5 * grain); k = max(k, haze); cover = .8;
-    } else { float x = abs(w - .5) * 2. / (.1 + .9 * u); k = sqrt(max(0., 1. - x * x)) * smoothstep(0., .5, u); hot = k * smoothstep(.35, .9, u); cover = .8; } k *= 1. - smoothstep(.97, 1., u);
+    u = 1. - (1. - u) / max(uLaid, .04); if (u < 0.) discard;
+    if (vR.y > .3) {                                            // seven comets side by side, no two as long: white at the wheel, then gold, then orange, bare stone between them
+      float lane = w * 7., id = floor(lane), h = fract(sin(id * 12.9 + vSeed * 40.) * 437.58), mid = 1. - abs(id - 3.) / 4., from = mix(.55, .02, mid * (.4 + .6 * h)), t = clamp((u - from) / (1. - from), 0., 1.), x = (fract(lane) - .5 + (h - .5) * .24) / max(.02, (.3 + .17 * mid) * sqrt(t) * (1.1 - .3 * t)), l = max(0., 1. - x * x);
+      float grain = texture2D(tGrain, vec2(u * .8 - uTime * 2.1, w * .9)).b, haze = (1. - pow(abs(w * 2. - 1.), 3.)) * u * (.16 + .62 * smoothstep(.3, .7, grain)); k = max(sqrt(l) * smoothstep(0., .4, t) * (.72 + .5 * grain), haze); hot = l * t * t * (.35 + .65 * mid); cover = .8;
+    } else { float from = .3 + .5 * vSeed, t = clamp((u - from) / (1. - from), 0., 1.), x = abs(w - .5) * 2. / (.1 + .9 * t); k = sqrt(max(0., 1. - x * x)) * smoothstep(0., .5, t); hot = k * smoothstep(.3, .9, t); cover = .8; } k *= 1. - smoothstep(.96, 1., u);
   } else {                                                      // the crown: a broad gold sweep, bright along the middle, hard along both rims
     float x = abs(w - .5) * 2. / max(.02, sqrt(u) * (1. - .85 * smoothstep(.82, 1., u))), px = fwidth(w) * 3., grain = texture2D(tGrain, vec2(u * .45 - uTime * 1.2 + vSeed, w * vR.y * 1.3 + vSeed)).b, core = 1. - smoothstep(0., .2 + .2 * u, x), rims = max(blade(x, 1., .28, px), blade(x, .6, .2, px) * .7);
-    k = max(max(core, rims) * smoothstep(0., .3, u), max(0., 1. - x * x) * grain * .7); k *= smoothstep(f * 1.15 - .3, f * 1.15 + .1, grain * .8 + core * .35 + u * .2) * smoothstep(0., .08, u); hot = max(core, rims * .7) * smoothstep(.4, 1., u) * (1. - smoothstep(.2, .6, f)); cover = .6;
+    k = max(max(core, rims) * smoothstep(0., .3, u), max(0., 1. - x * x) * grain * .7); k *= smoothstep(f * 1.15 - .3, f * 1.15 + .1, grain * .8 + core * .35 + u * .2) * smoothstep(0., .08, u); hot = max(core, rims * .7) * smoothstep(.4, 1., u) * (1. - smoothstep(.2, .6, f)); cover = .6; k *= abs(vR.z) > .5 ? 1. : mix(.3, 1., smoothstep(-.3, .7, vN.x));          // the middle one is thin where it passes over her, and full where it comes down
   }
   float glow = mod(vC.a, 90.); vec3 c = pow(vC.rgb + .004, vec3(mix(mix(1.45, .9, smoothstep(.1, .8, k)), .16, hot))) * (1. + (min(glow, 9.) - 1.) * max(hot * hot, k * k * .22 * (1. - f)));
   float a = clamp(k, 0., 1.) * min(1., glow) * (1. - smoothstep(.7, 1., f));
@@ -85,15 +86,14 @@ export class Trails {
   constructor(view) {
     this.view = view; const n = this.n = RIBBONS + NETS * STRANDS, g = this.geo = new T.InstancedBufferGeometry(), p = [], ix = [];
     for (let i = 0; i <= SEGS; i++) p.push(i / SEGS, -1, 0, i / SEGS, 1, 0); for (let i = 0; i < SEGS; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setIndex(ix);
-    this.data = Array.from({ length: 4 }, (_, i) => { const a = new T.InstancedBufferAttribute(new Float32Array(n * 4), 4); a.setUsage(T.DynamicDrawUsage); g.setAttribute('a' + i, a); return a; }); this.data[0].array.fill(-99); g.instanceCount = RIBBONS;
-    this.path = Array.from({ length: SEGS + 1 }, () => new T.Vector4()); this.u = { uTime: { value: 0 }, uHero: { value: new T.Vector3() }, uPath: { value: this.path }, tGrain: LIGHT.tGrain, uFig: LIGHT.uFig, uFigMoon: LIGHT.uFigMoon, uLamp: LIGHT.uLamp, uLampK: LIGHT.uLampK };
+    this.pool = new Pool(n, g, 4); this.pool.n = RIBBONS; g.instanceCount = RIBBONS;
+    this.path = Array.from({ length: SEGS + 1 }, () => new T.Vector4()); this.laid = 0; this.u = { uTime: { value: 0 }, uLaid: { value: 1 }, uHero: { value: new T.Vector3() }, uPath: { value: this.path }, tGrain: LIGHT.tGrain, uFig: LIGHT.uFig, uFigMoon: LIGHT.uFigMoon, uLamp: LIGHT.uLamp, uLampK: LIGHT.uLampK };
     const m = this.mesh = new T.Mesh(g, new T.ShaderMaterial({ name: 'ribbons', vertexShader: VERT, fragmentShader: FRAG, uniforms: this.u, transparent: true, premultipliedAlpha: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true })); m.name = 'effect ribbons'; m.frustumCulled = false; m.visible = false; m.renderOrder = 5; view.scene.add(m);
-    this.time = this.until = this.netUntil = this.i = this.net_ = 0; this.lit = 0; if (view.fx) view.fx.trails = this;
+    this.time = this.until = this.netUntil = this.net_ = 0; if (view.fx) view.fx.trails = this;
   }
-  put(i, ...v) { for (let a = 0; a < 4; a++) { const d = this.data[a]; for (let c = 0; c < 4; c++) d.array[i * 4 + c] = v[a * 4 + c]; d.addUpdateRange(i * 4, 4); d.needsUpdate = true; } }
-  ribbon(kind, x, y, z, life, face, side, color, glow, a, b, c, d, wait = 0) { const i = this.i; this.i = (i + 1) % RIBBONS; C.set(color); this.put(i, x, y, z, this.time + wait, kind, life, face, side, C.r, C.g, C.b, glow, a, b, c, d); this.until = max(this.until, this.time + wait + life); }
+  ribbon(kind, x, y, z, life, face, side, color, glow, a, b, c, d, wait = 0) { C.set(color); this.pool.put(this.pool.next(), x, y, z, this.time + wait, kind, life, face, side, C.r, C.g, C.b, glow, a, b, c, d); this.until = max(this.until, this.time + wait + life); }
   // A paw round her side. way: 1 from left to right, -1 back again.
-  claw(face, way, color, { r = 2.4, inner = 0.9, y = 1.15, tilt = 0.3, life = 0.36, glow = 3, wait = 0 } = {}) { this.ribbon(CLAW, 0, y, 0, life, face, way, color, glow, inner, r, tilt * way, random(), wait); }
+  claw(face, way, color, { r = 2.45, inner = 0.85, y = 1.15, tilt = 0.3, life = 0.4, glow = 3.6, wait = 0 } = {}) { this.ribbon(CLAW, 0, y, 0, life, face, way, color, glow, inner, r, tilt * way, random(), wait); }
   // A front that runs outward, all round or only within `half` of where it faces. thick: metres it drags behind it.
   wall(x, z, face, half, reach, color, { h = 0.6, life = 0.45, glow = 2.6, thick = 1.2, y = 0.14, wait = 0 } = {}) { this.ribbon(WALL, x, y, z, life, face, thick, color, half > 3 ? glow + 90 : glow, half, reach, h, random(), wait); }
   // A small swipe by someone else, at a spot in the street.
@@ -101,20 +101,20 @@ export class Trails {
   // Mozzarella. The far strings go first, so that the near ones lie over them.
   net(x, z) {
     const first = this.netUntil > this.time ? this.net_ : 0; this.net_ = (first + 1) % NETS; const l = Array.from({ length: STRANDS }, (_, k) => k / STRANDS * PI * 2 + between(-0.12, 0.12)).sort((a, b) => cos(a) - cos(b));
-    l.forEach((a, k) => this.put(RIBBONS + first * STRANDS + k, x, 0.12, z, this.time, STRING, NET_LIFE, 0, 0, 1, 1, 1, 1, a, between(0.055, 0.1), 0, 0)); this.geo.instanceCount = max(this.netUntil > this.time ? this.geo.instanceCount : 0, RIBBONS + (first + 1) * STRANDS); this.netUntil = this.time + NET_LIFE;
+    l.forEach((a, k) => this.pool.put(RIBBONS + first * STRANDS + k, x, 0.12, z, this.time, STRING, NET_LIFE, 0, 0, 1, 1, 1, 1, a, between(0.055, 0.1), 0, 0)); this.geo.instanceCount = max(this.netUntil > this.time ? this.geo.instanceCount : 0, RIBBONS + (first + 1) * STRANDS); this.netUntil = this.time + NET_LIFE;
   }
 
   react(e) {
     if (e.type === 'swing') {
       if (e.combo < 3) { const way = e.combo === 1 ? -1 : 1; this.claw(e.face, way, GOLD, {}); this.claw(e.face, way, WARM, { r: 2.62, inner: 2.2, y: 0.95, tilt: 0.36, life: 0.42, glow: 1.8, wait: 0.035 }); }
-      else { this.ribbon(CROWN, 0, 1.15, 0, 0.5, e.face, 0, GOLD, 4.4, 1.75, 0.62, 0, random()); for (const s of [-1, 1]) this.ribbon(CROWN, 0, 1.05, 0, 0.46, e.face, 0, WARM, 2.4, 1.5, 0.16, s * 0.85, random(), 0.03); }
+      else { this.ribbon(CROWN, 0, 1.15, 0, 0.5, e.face, 0, GOLD, 4.4, 1.75, 0.62, 0, random()); for (const s of [-1, 1]) this.ribbon(CROWN, 0, 1.05, 0, 0.48, e.face, 0, GOLD, 3.4, 1.65, 0.24, s * 0.92, random(), 0.01); }
     } else if (e.type === 'strike' && e.third && e.n) this.wall(e.x + e.dx * 0.35, e.z + e.dz * 0.35, 0, PI, 2.7, GOLD, { h: 0.55, life: 0.36, thick: 0.9, glow: 3 });
     else if (e.type === 'bark') {
       // Three walls of sound, each lower and later than the last, exactly as wide and as far as the bark reaches.
       for (const [i, h, glow] of [[0, 1.35, 3.4], [1, 0.95, 2.4], [2, 0.6, 1.8]]) this.wall(e.x, e.z, e.face, BARK_HALF, BARK_REACH * (1 - i * 0.02), i ? TEAL : 0x8ff4ff, { h, glow, life: 0.5 + i * 0.03, thick: 1.7 - i * 0.3, wait: i * 0.085 });
     } else if (e.type === 'roll') {
       for (const p of this.path) p.set(e.x, e.z, this.time, 0); this.at = null; this.rollEnd = 0;
-      for (const [side, wide, y, up, color, glow] of [[0, 0.78, 0.13, 0, GOLD, 2.6], ...[[-0.8, 0.22, 0.09], [0.8, 0.22, 0.09], [-0.7, 0.62, 0.07], [0.7, 0.62, 0.07], [-0.55, 1.05, 0.055], [0.55, 1.05, 0.055]].map(([x, y, w]) => [x, w, y + between(-0.08, 0.08), 1, y > 1 ? 0xffe08a : GOLD, 3.2])]) this.ribbon(PATH, 0, 0, 0, 1.25, e.face ?? atan2(e.dx, e.dz), 0, color, glow, side, wide, y, up);
+      this.laid = 0; for (const [side, wide, y, color, glow] of [[0, 0.84, 0.13, GOLD, 2.4], [-1, 0.075, 0.3, GOLD, 3], [1, 0.075, 0.3, GOLD, 3], [-0.86, 0.06, 0.8, 0xffe08a, 3], [0.86, 0.06, 0.8, 0xffe08a, 3], [-0.6, 0.045, 1.35, 0xfff0c0, 3], [0.6, 0.045, 1.35, 0xfff0c0, 3]]) this.ribbon(PATH, 0, 0, 0, 1.25, e.face ?? atan2(e.dx, e.dz), random(), color, glow, side, wide, y + (wide < 0.5 ? between(-0.12, 0.12) : 0), 0);
     } else if (e.type === 'laugh') { this.wall(e.x, e.z, 0, PI, 4.4, GOLD, { h: 0.9, life: 0.6, thick: 1.6 }); this.wall(e.x, e.z, 0, PI, 3.2, 0xfff0c0, { h: 0.5, life: 0.5, wait: 0.08 }); }
     else if (e.type === 'smash') this.wall(e.x, e.z, 0, PI, 3.3, FOE, { h: 0.7, life: 0.45, thick: 1.3 });
     else if (e.type === 'net') this.wall(e.x, e.z, 0, PI, 3, TEAL, { h: 0.5, life: 0.4, thick: 1 }); else if (e.type === 'turned') this.wall(0, 0, 0, PI, 8.4, GOLD, { h: 0.7, life: 0.7, thick: 2.2 });
@@ -124,13 +124,13 @@ export class Trails {
     this.time += dt; this.u.uTime.value = this.time; const m = this.view.moves, b = sim?.bella; if (m) this.u.uHero.value.set(m.x, 0, m.z);
     // Where she has rolled: a new point every hand's breadth, the oldest dropped. Points fade by their age.
     if (b && m && dt > 0 && this.until > this.time) {
-      const p = this.path, on = b.roll > 0 && b.curl <= 0; if (on) { const far = this.at ? hypot(m.x - this.at.x, m.z - this.at.z) : 9; if (far > 0.3) { const last = p.pop(); last.set(m.x, m.z, this.time, 1); p.unshift(last); this.at = { x: m.x, z: m.z }; } else p[0].set(m.x, m.z, this.time, 1); }
-      for (const q of p) q.w = q.z > 0 ? max(0, 1 - (this.time - q.z) / 0.5) : 0;
+      const p = this.path, on = b.roll > 0 && b.curl <= 0; if (on) { const far = this.at ? hypot(m.x - this.at.x, m.z - this.at.z) : 9; if (far > 0.3) { const last = p.pop(); last.set(m.x, m.z, this.time, 1); p.unshift(last); this.at = { x: m.x, z: m.z }; this.laid++; } else p[0].set(m.x, m.z, this.time, 1); }
+      this.u.uLaid.value = min(1, this.laid / SEGS); for (const q of p) q.w = q.z > 0 ? max(0, 1 - (this.time - q.z) / 0.5) : 0;
     }
     const netted = this.netUntil > this.time; if (!netted) this.geo.instanceCount = RIBBONS; this.mesh.visible = netted || this.until > this.time; if (!this.mesh.visible && this.time > 600) this.newNight();
   }
   quality() {}
-  newNight() { const a = this.data[0]; for (let i = 3; i < a.array.length; i += 4) a.array[i] = -99; a.clearUpdateRanges(); a.needsUpdate = true; this.time = this.until = this.netUntil = this.net_ = 0; for (const p of this.path) p.set(0, 0, 0, 0); this.at = null; }
+  newNight() { this.pool.clear(); this.time = this.until = this.netUntil = this.net_ = 0; for (const p of this.path) p.set(0, 0, 0, 0); this.at = null; }
   restore() {}
   bytes() { return 0; }
 }

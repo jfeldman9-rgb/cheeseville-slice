@@ -7,7 +7,7 @@ import * as T from 'three';
 import { LIGHT } from './paint.js';
 import { COURT_R, NET_REARM } from './config.js';
 import { BARK_HALF } from './sim.js';
-import { TEAM } from './sprites.js';
+import { TEAM, Pool } from './sprites.js';
 
 const { sin, cos, min, max, PI, hypot, atan2, random, ceil } = Math;
 export const MARKS = 46, MAP_W = 1024, MAP_H = 1365;
@@ -15,21 +15,13 @@ const KEPT = 14;                     // the last places are for marks that stay:
 const quad = new T.PlaneGeometry(2, 2), C = new T.Color();
 const between = (a, b) => a + random() * (b - a);
 
-// Buffers that only send the part that changed.
-class Pool {
-  constructor(n, base, sizes) {
-    this.n = n; this.i = 0; this.geo = new T.InstancedBufferGeometry(); this.geo.index = base.index; for (const k in base.attributes) this.geo.setAttribute(k, base.attributes[k]); this.geo.instanceCount = n; this.at = {};
-    for (const [k, s] of Object.entries(sizes)) { const a = this.at[k] = new T.InstancedBufferAttribute(new Float32Array(n * s), s); a.setUsage(T.DynamicDrawUsage); this.geo.setAttribute(k, a); }
-  }
-  next() { const i = this.i; this.i = (i + 1) % this.n; return i; }
-  touch(i) { for (const a of Object.values(this.at)) { a.addUpdateRange(i * a.itemSize, a.itemSize); a.needsUpdate = true; } }
-}
-const put = (a, i, ...v) => { for (let k = 0; k < v.length; k++) a.array[i * a.itemSize + k] = v[k]; };
+// Copies of one shape, drawn together. See Pool in sprites.js.
+function pool(n, base, fours) { const g = new T.InstancedBufferGeometry(); g.index = base.index; for (const k in base.attributes) g.setAttribute(k, base.attributes[k]); g.instanceCount = n; return new Pool(n, g, fours); }
 
 // ring: spreads. warn: a blow is coming, it lands when the fill reaches the edge. bark: the cone it covers. hold: round Bella. dust: torn ring of dust.
 // target: brackets round whoever the bark picked. trap: how near a cat must come; it grows back while the trap does, and closes in when it goes off.
-// (arc is a swipe through the air, which trails.js draws.)
-export const MARK = { ring: 0, warn: 1, bark: 2, arc: 3, hold: 4, dust: 5, target: 6, trap: 7 };
+// crack: the street splits under a heavy blow, glows, and cools. (arc is a swipe through the air, which trails.js draws.)
+export const MARK = { ring: 0, warn: 1, bark: 2, arc: 3, hold: 4, dust: 5, target: 6, trap: 7, crack: 8 };
 const BANDS = 48;
 // A flat band, not a square: nothing is drawn in the empty middle of a ring. position.x goes round, position.y is 0 inside and 1 outside.
 function band() { const p = [], ix = []; for (let i = 0; i <= BANDS; i++) p.push(i / BANDS, 0, 0, i / BANDS, 1, 0); for (let i = 0; i < BANDS; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); return new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(p, 3)).setIndex(ix); }
@@ -37,7 +29,7 @@ const MARK_V = `
 attribute vec4 a0, a1, a2, a3; uniform float uTime; varying vec2 vP; varying vec4 vC; varying vec4 vK;
 void main() {
   float f = (uTime - a0.w) / a1.w, kind = a3.x; vK = vec4(kind, f, a3.z, a3.w); vC = a2; if (f < 0. || f >= 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
-  float e = 1. - pow(1. - f, 3.), lo = 0., hi = 1.09, th = position.x * 6.2831853; if (kind < .5) { lo = max(0., .15 + .82 * e - .4); hi = .2 + .84 * e; } else if (kind > 1.5 && kind < 2.5) { th = (position.x * 2. - 1.) * ${(BARK_HALF + 0.03).toFixed(3)}; hi = min(1.04, .1 + .98 * e); } else if (kind > 3.5 && kind < 4.5) lo = .74; else if (kind > 4.5 && kind < 5.5) lo = .4; else if (kind > 5.5 && kind < 6.5) lo = .62; else if (kind > 6.5) lo = a3.w > 0. ? 0. : .82;
+  float e = 1. - pow(1. - f, 3.), lo = 0., hi = 1.09, th = position.x * 6.2831853; if (kind < .5) { lo = max(0., .15 + .82 * e - .4); hi = .2 + .84 * e; } else if (kind > 1.5 && kind < 2.5) { th = (position.x * 2. - 1.) * ${(BARK_HALF + 0.03).toFixed(3)}; hi = min(1.04, .1 + .98 * e); } else if (kind > 3.5 && kind < 4.5) lo = .74; else if (kind > 4.5 && kind < 5.5) lo = .4; else if (kind > 5.5 && kind < 6.5) lo = .62; else if (kind > 6.5 && kind < 7.5) lo = a3.w > 0. ? 0. : .82;
   vec2 q = vec2(sin(th), cos(th)) * mix(lo, hi, position.y); vP = q; q *= a1.x; float s = sin(a3.y), c = cos(a3.y);
   gl_Position = projectionMatrix * viewMatrix * vec4(a0.x + c * q.x + s * q.y, a0.y, a0.z - s * q.x + c * q.y, 1.);
 }`;
@@ -65,6 +57,10 @@ void main() {
     float R = .5 + .47 * e, rag = texture2D(tGrain, vec2(turn * 4., r * .6 - f * .4)).r, soft = max(0., 1. - abs(r - R) / (.3 - .1 * f)); lay(c * .85, soft * smoothstep(.3 + f * .4, .6 + f * .3, rag + soft * .3) * (1. - f) * .75 * vC.a);
   } else if (kind < 6.5) {
     float q = abs(fract(turn * 4. + uTime * .16) - .5), on = smoothstep(.2, .2 + px * 2., q), tip = max(0., 1. - abs(r - .76) / .12) * .055 / max(r, .1); lay(ink, bar(r, .93, .085, px) * on * .75); lay(c * 1.3, bar(r, .93, .05, px) * on); lay(c * 1.3, (1. - smoothstep(tip - px, tip, q * 1.57)) * step(.64, r) * step(r, .88)); o *= vC.a;
+  } else if (kind > 7.5) {                                      // nine cracks that shoot out, white-hot at first, then the colour of the blow, then only dark lines
+    float open_ = smoothstep(0., .08, f), warp = (texture2D(tGrain, vP * .55 + vK.z * 7.).r - .5) * .9 + (texture2D(tGrain, vP * 1.9 - vK.z * 3.).r - .5) * .4, a = turn * 9. + warp * smoothstep(.05, .45, r) + 9., id = mod(floor(a), 9.), h = fract(sin(id * 12.9 + vK.z * 61.) * 437.58), len = (.5 + .47 * h) * open_;
+    float d = abs(fract(a) - .5 - (h - .5) * .4) * .698 * r, wide = .075 * (1. - r / max(len, .01)) * (.6 + .4 * h) + .003, in_ = step(r, len), heat = exp(-f * 2.6) * (1. - .45 * r / max(len, .01)), old = 1. - smoothstep(.6, 1., f);
+    lay(c * .8, pow(max(0., 1. - r / .9), 1.5) * (1. - smoothstep(0., .6, f)) * .6); lay(ink, in_ * (1. - smoothstep(wide * 1.6, wide * 1.6 + px, d)) * .92 * old); lay(mix(c, vec3(1., .95, .85), heat * heat * .8) * (.4 + 3.4 * heat), in_ * (1. - smoothstep(wide * .8, wide * .8 + px, d)) * smoothstep(.04, .24, heat));
   } else {
     float ready = vK.z, alarm = vK.w; if (alarm > 0.) {          // it is going off: the ring slams shut
       float beat = .5 + .5 * sin(uTime * 46.), R = 1. - .34 * alarm * alarm; lay(c * .9, step(r, R) * (.1 + .3 * pow(r / R, 4.) + .1 * beat)); lay(ink, bar(r, R - .02, .055, px) * .7); lay(mix(c, vec3(1., .97, .88), .6) * (1.3 + .9 * beat), bar(r, R - .02, .03, px));
@@ -101,11 +97,11 @@ export class Effects {
     this.scene = scene; this.renderer = renderer; this.time = 0; this.u = { value: 0 }; this.lights = []; this.calm = 1; this.sprites = this.trails = null;       // those two sign in themselves
     const uniforms = { uTime: this.u, uBox: LIGHT.uBox, tGrain: LIGHT.tGrain };
     // a0: x y z born   a1: radius, -, -, life   a2: colour, strength   a3: kind, angle, and for a trap how far it has grown back and how far it has closed
-    this.marks = new Pool(MARKS, band(), { a0: 4, a1: 4, a2: 4, a3: 4 }); this.marks.at.a0.array.fill(-99); this.marks.n = MARKS - KEPT; this.kept = {}; this.places = new Map(); this.markUntil = 0;
+    this.marks = pool(MARKS, band(), 4); this.marks.n = MARKS - KEPT; this.kept = {}; this.places = new Map(); this.markUntil = 0;
     const mm = this.markMesh = new T.Mesh(this.marks.geo, new T.ShaderMaterial({ name: 'ground marks', vertexShader: MARK_V, fragmentShader: MARK_F, uniforms, transparent: true, premultipliedAlpha: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true })); mm.name = 'effect marks'; mm.frustumCulled = false; mm.renderOrder = 2; scene.add(mm);
     // The cheese map: how high the cheese lies on every spot in town, and how much of it is mozzarella.
     this.map = new T.WebGLRenderTarget(MAP_W, MAP_H, { format: T.RGFormat, type: T.UnsignedByteType, depthBuffer: false, generateMipmaps: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter }); LIGHT.tSplat.value = this.map.texture;
-    this.stamps = new Pool(24, quad, { a0: 4, a1: 4 }); this.stampScene = new T.Scene(); this.stampCam = new T.Camera(); this.queue = [];
+    this.stamps = pool(24, quad, 2); this.stampScene = new T.Scene(); this.stampCam = new T.Camera(); this.queue = [];
     const sm = new T.Mesh(this.stamps.geo, new T.ShaderMaterial({ vertexShader: STAMP_V, fragmentShader: STAMP_F, uniforms, depthTest: false, depthWrite: false, transparent: true, blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.OneFactor })); sm.frustumCulled = false; this.stampScene.add(sm);
     this.courtAngle = 0; this.splats = 0; this.fused = {}; this.wipe();
   }
@@ -124,12 +120,12 @@ export class Effects {
     // A swipe through the air is a ribbon. Bella's own come from trails.js by themselves; theirs are always magenta.
     if (kind === 'arc') { if (r < 2) this.trails?.arc(x, z, r, y > 0.75 ? TEAM.foe : TEAM.teal, life, angle, a < 0 ? -1 : 1, y); return -1; }
     if (kind === 'warn') color = TEAM.foe; if (kind === 'bark') { color = TEAM.teal; r = 6.7; y = 0.16; }
-    const i = this.marks.next(); this.lay(i, x, y, z, this.time, r, life, color, a, MARK[kind], angle, 0, 0); this.markUntil = max(this.markUntil, this.time + life); return i;
+    const i = this.marks.next(); this.lay(i, x, y, z, this.time, r, life, color, a, MARK[kind], angle, kind === 'crack' ? random() : 0, 0); this.markUntil = max(this.markUntil, this.time + life); return i;
   }
-  lay(i, x, y, z, born, r, life, color, a, kind, angle, p, q) { const m = this.marks.at; C.set(color); put(m.a0, i, x, y, z, born); put(m.a1, i, r, 0, 0, life); put(m.a2, i, C.r, C.g, C.b, a); put(m.a3, i, kind, angle, p, q); this.marks.touch(i); }
+  lay(i, x, y, z, born, r, life, color, a, kind, angle, p, q) { C.set(color); this.marks.put(i, x, y, z, born, r, 0, 0, life, C.r, C.g, C.b, a, kind, angle, p, q); }
   // Marks that stay as long as something is true. The last few places are theirs, so a busy fight never overwrites them.
   keep(name, on, x, z, r, color, a = 0.7, kind = name === 'target' ? 'target' : 'hold', p = 0, q = 0) {
-    if (!on) { if (this.kept[name]) { const i = this.places.get(name); put(this.marks.at.a0, i, 0, 0, 0, -1e7); this.marks.touch(i); this.kept[name] = false; } return; }
+    if (!on) { if (this.kept[name]) { this.marks.off(this.places.get(name)); this.kept[name] = false; } return; }
     let i = this.places.get(name); if (i === undefined) { if (this.places.size >= KEPT) return; this.places.set(name, i = MARKS - 1 - this.places.size); }
     this.lay(i, x, 0.15, z, this.time - 1, r, 1e6, name === 'target' ? 0xff4d8a : color, a, MARK[kind], 0, p, q); this.kept[name] = true;
   }
@@ -154,8 +150,8 @@ export class Effects {
   }
   wipe() { const r = this.renderer, old = r.getRenderTarget(), c = r.getClearColor(new T.Color()), a = r.getClearAlpha(); r.setRenderTarget(this.map); r.setClearColor(0, 0); r.clear(true, false, false); r.setRenderTarget(old); r.setClearColor(c, a); this.queue.length = 0; this.splats = 0; }
   stampAll() {
-    if (!this.queue.length) return; const q = this.queue.splice(0, 24), a = this.stamps.at, r = this.renderer, old = r.getRenderTarget(), auto = r.autoClear;
-    q.forEach((s, i) => { put(a.a0, i, s[0], s[1], s[2], s[3]); put(a.a1, i, s[4], s[5], s[6], s[7]); }); a.a0.needsUpdate = a.a1.needsUpdate = true; this.stamps.geo.instanceCount = q.length;
+    if (!this.queue.length) return; const q = this.queue.splice(0, 24), r = this.renderer, old = r.getRenderTarget(), auto = r.autoClear;
+    q.forEach((s, i) => this.stamps.put(i, ...s)); this.stamps.geo.instanceCount = q.length;
     r.autoClear = false; r.setRenderTarget(this.map); r.render(this.stampScene, this.stampCam); r.setRenderTarget(old); r.autoClear = auto;
   }
 
@@ -168,5 +164,5 @@ export class Effects {
     for (const l of this.lights) { l.t += dt; l.k = l.k0 * max(0, 1 - l.t / l.life) ** 1.5; } this.lights = this.lights.filter(l => l.t < l.life);
     let on = this.markUntil > this.time; for (const k in this.kept) on ||= this.kept[k]; this.markMesh.visible = on; this.stampAll();
   }
-  clear() { const a = this.marks.at.a0; for (let i = 3; i < a.array.length; i += 4) a.array[i] = -1e7; a.clearUpdateRanges(); a.needsUpdate = true; this.markUntil = 0; this.lights.length = 0; this.kept = {}; this.places.clear(); this.fused = {}; }
+  clear() { this.marks.clear(); this.markUntil = 0; this.lights.length = 0; this.kept = {}; this.places.clear(); this.fused = {}; }
 }

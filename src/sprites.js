@@ -12,11 +12,21 @@ const { sin, cos, min, max, PI, atan2, hypot, random, ceil, floor } = Math, betw
 export const BOOKS = { puff: [0, 16], hit: [16, 16], splash: [32, 16], shock: [48, 8], glow: [56, 1], spark: [57, 1], glint: [58, 1], star: [59, 1], crumb: [60, 1], drop: [61, 1], tuft: [62, 1], crown: [63, 1] };
 export const SHEET = 1024;
 const STARS = 48;                    // places kept for the stars round dizzy heads
+// What the chip has to know about every copy of a shape, four numbers at a time (a0, a1, ...), all in one buffer. The fourth is always the time it starts.
+// Only what changed is sent, and it lies side by side, so a whole blow is one small parcel.
+export class Pool {
+  constructor(n, geo, fours) { const d = this.data = new T.InstancedInterleavedBuffer(new Float32Array(n * fours * 4).fill(1), fours * 4); d.setUsage(T.DynamicDrawUsage); for (let a = 0; a < fours; a++) geo.setAttribute('a' + a, new T.InterleavedBufferAttribute(d, 4, a * 4)); this.geo = geo; this.n = n; this.i = 0; this.clear(); }
+  next() { const i = this.i; this.i = (i + 1) % this.n; return i; }
+  put(i, ...v) { this.data.array.set(v, i * this.data.stride); this.send(i); }
+  off(i) { this.data.array[i * this.data.stride + 3] = -1e7; this.send(i); }
+  send(i) { const d = this.data; d.addUpdateRange(i * d.stride, d.stride); d.needsUpdate = true; }
+  clear() { const d = this.data; for (let i = 3; i < d.array.length; i += d.stride) d.array[i] = -1e7; d.clearUpdateRanges(); d.needsUpdate = true; }
+}
 // How a sprite lies: facing you, along the way it flies, flat on the ground, or tumbling until it lands.
 const FACE = 0, ALONG = 1, FLAT = 2, FALLS = 3, DRIP = 4;
 
 const VERT = `
-attribute vec4 a0, a1, a2, a3, a4, a5; uniform float uTime, uLampK; uniform vec4 uBox; uniform sampler2D tGlow; uniform vec3 uFig, uFigMoon, uLamp;
+attribute vec4 a0, a1, a2, a3, a4, a5; uniform float uTime, uLampK, uReach[64]; uniform vec4 uBox; uniform sampler2D tGlow; uniform vec3 uFig, uFigMoon, uLamp;
 varying vec4 vUv, vC, vK; varying float vMix, vHot;
 vec2 cell(float n, vec2 q) { return (vec2(mod(n, 8.), floor(n / 8.)) + .5 + vec2(q.x, -q.y) * .5) / 8.; }
 void main() {
@@ -29,7 +39,7 @@ void main() {
     else spin += t * (a3.w - 3.14) * 4.;
   }
   float n = a3.y, at = f * (n - 1.), i = floor(at), out_ = 1. - pow(1. - f, a5.x < .5 ? 6. : 2.), size = a2.w * mix(a5.x, a5.y, out_) * (n > 1.5 ? 1. : 1. - smoothstep(way > 2.5 ? .78 : .5, 1., f));
-  vec2 q = position.xy; vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); vec2 o;
+  vec2 q = position.xy * uReach[int(a3.x + i + .5)]; vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); vec2 o;
   bool along = way == 1. || way == 4. && !down;
   if (along) {                                                  // stretched by its own speed
     if (way == 1.) q.x *= .3; float fast = length(v); vec2 d = normalize(vec2(dot(v, right), dot(v, up)) + 1e-4); o = (d * q.y * (1. + fast * (way == 1. ? .13 : .06)) + vec2(d.y, -d.x) * q.x) * size;
@@ -53,7 +63,7 @@ void main() {
   vec2 s = mix(texture2D(tSheet, vUv.xy).rg, texture2D(tSheet, vUv.zw).rg, vMix); float a = smoothstep(vK.z, vK.z + vK.y, s.r) * vC.a, cover = 1.; vec3 c;
   // Heat runs through the colour's own family: deep orange, orange, yellow, and white only in the heart of something young.
   if (vK.x > .5) { cover = vK.x - 1.; c = pow(vC.rgb + .004, vec3(mix(1.35, mix(.5, .2, vK.w), smoothstep(.12, .95, s.g)))) * vHot * (.34 + .66 * s.g * s.g); if (vK.x > 1.9) c = vC.rgb * vHot * (.5 + .75 * s.g) + smoothstep(.86, 1., s.g) * .5; }
-  else { c = vC.rgb * mix(mix(vec3(.62, .34, .18), vec3(.44, .38, .6), smoothstep(.4, .8, vK.w)), vec3(1.14, 1.12, 1.08), s.g * mix(s.g, 1., smoothstep(.4, .8, vK.w))); c += (vC.rgb * .5 + .12) * smoothstep(.88, 1., s.g) * (1. - vK.w * .8); }
+  else { c = vC.rgb * mix(mix(vec3(.74, .46, .27), vec3(.44, .38, .6), smoothstep(.4, .8, vK.w)), vec3(1.14, 1.12, 1.08), mix(smoothstep(.3, .82, s.g), s.g, smoothstep(.4, .8, vK.w))); c += (vC.rgb * .5 + .12) * smoothstep(.88, 1., s.g) * (1. - vK.w * .8); }
   gl_FragColor = vec4(c, 1.);
   #include <colorspace_fragment>
   gl_FragColor = vec4(gl_FragColor.rgb * a, a * cover);
@@ -69,16 +79,16 @@ const KIND = {
   burst: ['hit', FACE, 0, 0, 1.7, 2.35, 0.92, 1.12, 0.3, 0, 1], shock: ['shock', FLAT, 0, 0, 1.45, 1.6, 0.8, 1.06, 0.3, 0, 1], boom: ['shock', FACE, 0, 0, 1.3, 1.6, 0.7, 1.1, 0.35, 0, 1], splash: ['splash', FACE, 0, 0, 0, 1, 0.3, 1.2, 0.16, 0.2, 1], crown: ['crown', FACE, -1.1, 2.4, 1.95, 1.5, 0.75, 1.15, 0.14, 0, 1],
 };
 // Whose blow it was. Gold and teal are ours, magenta is theirs.
-export const TEAM = { gold: 0xffb52a, teal: 0x36d6e0, foe: 0xff2f74, fire: 0xff7a1c, cheese: 0xffb42c, cream: 0xffe2ae, dust: 0xc3b1d6, steel: 0x9fd4ff };
+export const TEAM = { gold: 0xffb52a, teal: 0x36d6e0, foe: 0xff2f74, fire: 0xff7a1c, cheese: 0xffb42c, cream: 0xffebc4, dust: 0xc3b1d6, steel: 0x9fd4ff };
 const BLOW = { bella: ['gold', 1], roll: ['fire', 1.15], gun: ['fire', 1.35], indy: ['teal', 0.72], pom: ['teal', 0.42], trap: ['cream', 0.8] };
 
 export class Sprites {
   constructor(view) {
-    this.view = view; const n = this.n = max(256, view.tier.sprites), quad = new T.PlaneGeometry(2, 2), g = this.geo = new T.InstancedBufferGeometry(); g.index = quad.index; g.setAttribute('position', quad.attributes.position);
-    this.data = Array.from({ length: 6 }, (_, i) => { const a = new T.InstancedBufferAttribute(new Float32Array(n * 4), 4); a.setUsage(T.DynamicDrawUsage); g.setAttribute('a' + i, a); return a; }); this.data[0].array.fill(-99); g.instanceCount = n;
+    this.view = view; const n = this.n = max(256, view.tier.sprites), g = this.geo = new T.InstancedBufferGeometry(), c = Math.SQRT2 - 1; g.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7]); g.setAttribute('position', new T.Float32BufferAttribute([[1, c], [c, 1], [-c, 1], [-1, c], [-1, -c], [-c, -1], [c, -1], [1, -c]].flatMap(p => [...p, 0]), 3));
+    this.pool = new Pool(n, g, 6); g.instanceCount = n;
     // Paint first, light over it, and the stars last. Each part goes round in its own ring, so smoke never pushes out sparks.
     const half = floor((n - STARS) * 0.42); this.rings = [{ from: 0, n: half, i: 0 }, { from: half, n: n - STARS - half, i: 0 }]; this.starAt = n - STARS; this.share = 1; this.rich = n > 512 ? 1.6 : 1; this.until = 0; this.time = 0;
-    this.u = { uTime: { value: 0 }, tSheet: { value: dots() }, uFig: LIGHT.uFig, uFigMoon: LIGHT.uFigMoon, uLamp: LIGHT.uLamp, uLampK: LIGHT.uLampK, uBox: LIGHT.uBox, tGlow: LIGHT.tGlow };
+    this.u = { uTime: { value: 0 }, tSheet: { value: dots() }, uReach: { value: new Float32Array(64).fill(1) }, uFig: LIGHT.uFig, uFigMoon: LIGHT.uFigMoon, uLamp: LIGHT.uLamp, uLampK: LIGHT.uLampK, uBox: LIGHT.uBox, tGlow: LIGHT.tGlow };
     const m = this.mesh = new T.Mesh(g, new T.ShaderMaterial({ name: 'sprites', vertexShader: VERT, fragmentShader: FRAG, uniforms: this.u, transparent: true, premultipliedAlpha: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true })); m.name = 'effect sprites'; m.frustumCulled = false; m.visible = false; m.renderOrder = 6; view.scene.add(m);
     if (view.fx) view.fx.sprites = this; this.load();
   }
@@ -86,23 +96,23 @@ export class Sprites {
   load() {
     if (typeof Image === 'undefined') return; const img = new Image(); img.onload = () => {
       const c = document.createElement('canvas'); c.width = c.height = SHEET; const p = c.getContext('2d', { willReadFrequently: true }); p.drawImage(img, 0, 0); const d = p.getImageData(0, 0, SHEET, SHEET).data, out = new Uint8Array(SHEET * SHEET * 2);
-      for (let i = 0, o = 0; i < d.length; i += 4) { out[o++] = d[i]; out[o++] = d[i + 1]; } this.u.tSheet.value.dispose(); this.u.tSheet.value = sheet(out, SHEET); this.ready = true;
+      for (let i = 0, o = 0; i < d.length; i += 4) { out[o++] = d[i]; out[o++] = d[i + 1]; } this.u.tSheet.value.dispose(); this.u.tSheet.value = sheet(out, SHEET); this.u.uReach.value = reach(out); this.ready = true;
+      this.view.renderer?.initTexture?.(this.u.tSheet.value);                  // sent to the chip now, not in the middle of the first blow
     }; img.src = new URL('../assets/fx/sheet.png', import.meta.url).href;
   }
   // ---------- one sprite ----------
   // wait: seconds until it shows. angle: how it is turned. size is half its width in metres.
   add(kind, x, y, z, vx, vy, vz, life, color, size, { wait = 0, angle = random() * 6.28, k = 1, grow = 1 } = {}) {
     const [book, lies, g, drag, light, glow, from, to, soft, night, big] = KIND[kind], [first, frames] = BOOKS[book], ring = this.rings[light ? 1 : 0], i = ring.from + ring.i; ring.i = (ring.i + 1) % max(8, floor(ring.n * this.share)); C.set(color);
-    this.put(i, x, y, z, this.time + wait, vx, vy, vz, life, C.r, C.g, C.b, size * big, first, frames, lies, angle, g, drag, glow * k, light, from, to * grow, soft, night); this.until = max(this.until, this.time + wait + life);
+    this.pool.put(i, x, y, z, this.time + wait, vx, vy, vz, life, C.r, C.g, C.b, size * big, first, frames, lies, angle, g, drag, glow * k, light, from, to * grow, soft, night); this.until = max(this.until, this.time + wait + life);
   }
-  put(i, ...v) { for (let a = 0; a < 6; a++) { const d = this.data[a]; for (let c = 0; c < 4; c++) d.array[i * 4 + c] = v[a * 4 + c]; d.addUpdateRange(i * 4, 4); d.needsUpdate = true; } }
   // How many, on this device and at this step of quality.
   many(n) { return ceil(n * this.rich * (0.5 + 0.5 * this.share) * (this.view.calm < 1 ? 0.5 : 1)); }
 
   // ---------- what a blow is made of ----------
-  // A star of white light for three frames, a burst of fire, sparks the way the blow went, embers that hang in the air.
+  // A star of white light for six frames (not for those who asked for less motion), a burst of fire, sparks the way the blow went, embers that hang in the air.
   blow(x, y, z, dx, dz, color, k, { sparks = 8, embers = 4, flare = true, burst = true } = {}) {
-    if (flare) this.add('flare', x, y, z, 0, 0, 0, 0.1, 0xfff2d0, 0.95 * k, { angle: between(-0.3, 0.3) }); if (burst) this.add('burst', x, y, z, dx * 1.4, 0.2, dz * 1.4, 0.26, color, 0.92 * k); this.add('halo', x, y, z, 0, 0, 0, 0.16, color, 1.25 * k);
+    if (flare && this.view.calm === 1) this.add('flare', x, y, z, 0, 0, 0, 0.1, 0xfff2d0, 0.95 * k, { angle: between(-0.3, 0.3) }); if (burst) this.add('burst', x, y, z, dx * 1.4, 0.2, dz * 1.4, 0.26, color, 0.92 * k); this.add('halo', x + dx * 0.3 * k, y, z + dz * 0.3 * k, 0, 0, 0, 0.16, color, 0.95 * k);
     this.sparks(x, y, z, dx, dz, color, sparks, k); this.embers(x, y, z, color, embers, k, dx, dz);
   }
   sparks(x, y, z, dx, dz, color, n, k = 1, { spread = 0.75, v = 11, up = 3.4 } = {}) {
@@ -111,6 +121,7 @@ export class Sprites {
   }
   embers(x, y, z, color, n, k = 1, dx = 0, dz = 0) { n = this.many(n); for (let i = 0; i < n; i++) { const w = random() * 6.28, s = between(0.5, 2.6) * k; this.add('ember', x, y, z, sin(w) * s + dx * 2.4, between(0.8, 3.2), cos(w) * s + dz * 2.4, between(0.45, 1.05), color, between(0.035, 0.075), { k: between(0.6, 1.2) }); } }
   smoke(x, y, z, n, color, size, { v = 1.2, up = 0.7, life = 0.75, k = 1, wait = 0, r = 0.2, dx = 0, dz = 0 } = {}) { n = this.many(n); for (let i = 0; i < n; i++) { const w = (i + random()) / n * 6.28; this.add('puff', x + sin(w) * r, y, z + cos(w) * r, sin(w) * v + dx, up * between(0.6, 1.3), cos(w) * v + dz, life * between(0.8, 1.25), color, size * between(0.75, 1.25), { k, wait }); } }
+  crack(x, z, r, color, life = 1.1) { this.view.fx?.mark('crack', x, z, r, color, life, { y: 0.14 }); }
   // Along the ground.
   shock(x, z, r, color, life = 0.34, k = 1, wait = 0) { this.add('shock', x, 0.2, z, 0, 0, 0, life, color, r, { k, wait }); }
   splash(x, y, z, size, color = TEAM.cheese, life = 0.42, wait = 0) { this.add('splash', x, y, z, 0, 0.3, 0, life, color, size, { angle: between(-0.5, 0.5), wait }); }
@@ -130,12 +141,18 @@ export class Sprites {
   // The stars round a dizzy head. view.js works out where they are for a mesh of its own; they are drawn here instead, for no draw at all.
   dizzy() {
     const from = this.view.stars; if (!from) return; const n = this.stars = from.visible ? min(STARS, from.count) : 0, m = from.instanceMatrix.array; from.visible = false; if (!n && !this.starred) return;
-    for (let i = 0; i < max(n, this.starred || 0); i++) { const o = i * 16; if (i < n) this.put(this.starAt + i, m[o + 12], m[o + 13], m[o + 14], this.time - 1, 0, 0, 0, 1e6, 1, 0.66, 0.1, 0.27 * hypot(m[o], m[o + 1], m[o + 2]), ...BOOKS.star, FACE, sin(this.time * 2.4 + i * 2) * 0.35, 0, 0, 1.12, 1.95, 1, 1, 0.2, 0); else { this.data[0].array[(this.starAt + i) * 4 + 3] = -1e7; this.data[0].addUpdateRange((this.starAt + i) * 4, 4); this.data[0].needsUpdate = true; } } this.starred = n;
+    for (let i = 0; i < max(n, this.starred || 0); i++) { const o = i * 16; if (i < n) this.pool.put(this.starAt + i, m[o + 12], m[o + 13], m[o + 14], this.time - 1, 0, 0, 0, 1e6, 1, 0.66, 0.1, 0.27 * hypot(m[o], m[o + 1], m[o + 2]), ...BOOKS.star, FACE, sin(this.time * 2.4 + i * 2) * 0.35, 0, 0, 1.12, 1.95, 1, 1, 0.2, 0); else this.pool.off(this.starAt + i); } this.starred = n;
   }
   quality(step) { this.share = step.sprites; for (const r of this.rings) r.i = 0; }
-  newNight() { const a = this.data[0]; for (let i = 3; i < a.array.length; i += 4) a.array[i] = -99; a.clearUpdateRanges(); a.needsUpdate = true; this.time = this.until = 0; this.starred = 0; }
+  newNight() { this.pool.clear(); this.time = this.until = 0; this.starred = 0; }
   restore() {}
   bytes() { return SHEET * SHEET * 2 * 1.33; }
+}
+// How far every picture reaches from the middle of its frame. Sprites are eight-sided and cut to that, so that empty corners are never painted.
+export function reach(data) {
+  const raw = new Float32Array(64), out = new Float32Array(64), cell = SHEET / 8; for (let y = 0; y < SHEET; y++) for (let x = 0; x < SHEET; x++) if (data[(y * SHEET + x) * 2] > 6) { const a = Math.abs((x % cell + 0.5) / cell * 2 - 1), b = Math.abs((y % cell + 0.5) / cell * 2 - 1), n = floor(y / cell) * 8 + floor(x / cell); raw[n] = max(raw[n], a, b, (a + b) * Math.SQRT1_2); }
+  for (const [first, n] of Object.values(BOOKS)) for (let i = first; i < first + n; i++) out[i] = min(1, max(raw[i], raw[min(i + 1, first + n - 1)]) + 0.04);          // each frame melts into the next
+  return out;
 }
 function sheet(data, size) { const t = new T.DataTexture(data, size, size, T.RGFormat); t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }
 function dots() { const d = new Uint8Array(64 * 64 * 2); for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const k = max(0, 1 - hypot(x % 8 - 3.5, y % 8 - 3.5) / 3.6) * 255; d[(y * 64 + x) * 2] = d[(y * 64 + x) * 2 + 1] = k; } return sheet(d, 64); }
@@ -151,7 +168,7 @@ const PLAY = {
   strike(s, e) {
     if (!e.n) return; const x = e.x + e.dx * 0.35, z = e.z + e.dz * 0.35; if (!e.third) { s.shock(x, z, 1.15, TEAM.gold, 0.26, 0.8); return; }
     // The crown: the biggest blow she has.
-    s.blow(x, 1.05, z, e.dx, e.dz, TEAM.gold, 1.6, { sparks: 16, embers: 12 }); s.sparks(x, 0.9, z, 0, 0, 0xffe08a, 8, 1.1, { v: 7, up: 5 }); s.add('crown', x, 2.1, z, 0, 2.6, 0, 0.7, 0xffb020, 0.52, { angle: 0, wait: 0.06 }); s.shock(x, z, 2.7, TEAM.gold, 0.42); s.splash(x + e.dx * 0.5, 0.9, z + e.dz * 0.5, 1.45, TEAM.cheese, 0.5); s.smoke(x, 0.25, z, 8, 0xdcc6b4, 0.46, { v: 3.4, r: 0.6, life: 0.8 });
+    s.blow(x, 1.05, z, e.dx, e.dz, TEAM.gold, 1.6, { sparks: 16, embers: 12 }); s.sparks(x, 0.9, z, 0, 0, 0xffe08a, 8, 1.1, { v: 7, up: 5 }); s.add('crown', x, 2.1, z, 0, 2.6, 0, 0.7, 0xffb020, 0.52, { angle: 0, wait: 0.06 }); s.shock(x, z, 2.7, TEAM.gold, 0.42); s.crack(x + e.dx * 0.3, z + e.dz * 0.3, 2.3, TEAM.fire); s.splash(x + e.dx * 0.5, 0.9, z + e.dz * 0.5, 1.45, TEAM.cheese, 0.5); s.smoke(x, 0.25, z, 8, 0xdcc6b4, 0.46, { v: 3.4, r: 0.6, life: 0.8 });
   },
   bark(s, e) {
     const a = e.face, x = e.x + e.dx * 0.85, z = e.z + e.dz * 0.85; s.add('boom', x, 1.2, z, e.dx * 3, 0, e.dz * 3, 0.26, 0x8ff2ff, 0.8); s.add('halo', x, 1.1, z, 0, 0, 0, 0.2, TEAM.teal, 1.3); s.sparks(x, 1, z, e.dx, e.dz, 0x9cf4ff, 14, 1, { spread: 0.95, v: 19, up: 1.2 });
@@ -163,10 +180,10 @@ const PLAY = {
   bounce(s, e) { s.blow(e.x, 0.6, e.z, e.dx || 0, e.dz || 0, TEAM.fire, 0.85, { sparks: 7, embers: 3 }); },
   slash(s, e) { s.sparks(e.x, 0.9, e.z, e.dx, e.dz, TEAM.teal, 4, 0.7); },
   launch(s, e) { if (!e.soft) s.sparks(e.x, 0.6, e.z, e.dx, e.dz, TEAM.gold, 5, 0.9, { up: 6 }); },
-  land(s, e) { if (e.soft) return; const k = e.cat === 'chonk' ? 1.7 : 1; s.splash(e.x, 0.5, e.z, 1.15 * k, TEAM.cheese, 0.46); s.shock(e.x, e.z, 1.5 * k, 0xffd98a, 0.32, 0.7); s.smoke(e.x, 0.2, e.z, 3, TEAM.dust, 0.34 * k, { v: 2, r: 0.4 }); },
+  land(s, e) { if (e.soft) return; const k = e.cat === 'chonk' ? 1.7 : 1; s.splash(e.x, 0.5, e.z, 1.15 * k, TEAM.cheese, 0.46); s.shock(e.x, e.z, 1.5 * k, 0xffd98a, 0.32, 0.7); s.smoke(e.x, 0.2, e.z, 3, TEAM.dust, 0.34 * k, { v: 2, r: 0.4 }); if (k > 1) s.crack(e.x, e.z, 2.2, TEAM.fire); },
   helmet(s, e) { s.blow(e.x, 1.35, e.z, 0, 0, TEAM.steel, 0.95, { sparks: 9, embers: 2 }); },
   ouch(s, e) { s.blow(e.x, 0.95, e.z, e.dx, e.dz, TEAM.foe, 1.05, { sparks: 9, embers: 4 }); s.shock(e.x, e.z, 1.5, TEAM.foe, 0.3); },
-  smash(s, e) { s.add('burst', e.x, 0.6, e.z, 0, 0, 0, 0.3, TEAM.foe, 1.8, { k: 0.8 }); s.shock(e.x, e.z, 3.5, TEAM.foe, 0.5); s.shock(e.x, e.z, 2.1, 0xffc6da, 0.34, 0.8, 0.06); s.sparks(e.x, 0.3, e.z, 0, 0, TEAM.foe, 14, 1.2, { v: 9, up: 6 }); s.smoke(e.x, 0.3, e.z, 7, TEAM.dust, 0.6, { v: 1.2, up: 1.8, r: 0.7, life: 1.1 }); s.embers(e.x, 0.4, e.z, TEAM.foe, 8, 1.4); },
+  smash(s, e) { s.crack(e.x, e.z, 3.1, TEAM.foe, 1.3); s.add('burst', e.x, 0.6, e.z, 0, 0, 0, 0.36, 0xc4004a, 2.1, { k: 1.25 }); s.add('burst', e.x, 0.7, e.z, 0, 0, 0, 0.2, TEAM.foe, 1, { k: 1.3 }); s.shock(e.x, e.z, 3.5, TEAM.foe, 0.5); s.shock(e.x, e.z, 2.1, 0xffc6da, 0.34, 0.8, 0.06); s.sparks(e.x, 0.3, e.z, 0, 0, TEAM.foe, 14, 1.2, { v: 9, up: 6 }); s.smoke(e.x, 0.3, e.z, 7, TEAM.dust, 0.6, { v: 1.2, up: 1.8, r: 0.7, life: 1.1 }); s.embers(e.x, 0.4, e.z, TEAM.foe, 8, 1.4); },
   swipe(s, e) { s.sparks(e.x + e.dx * 0.8, 0.85, e.z + e.dz * 0.8, e.dx, e.dz, TEAM.foe, 5, 0.7, { v: 8 }); },
   shot(s, e) { s.blow(e.x, 1.15, e.z, e.dx, e.dz, TEAM.fire, 1.5, { sparks: 12, embers: 8 }); s.smoke(e.x + e.dx * 0.4, 1.1, e.z + e.dz * 0.4, 5, 0xe4d2c8, 0.42, { dx: e.dx * 3.4, dz: e.dz * 3.4, life: 0.9 }); s.shock(e.x - e.dx, e.z - e.dz, 1.7, TEAM.fire, 0.34, 0.8); },
   net(s, e) { s.splash(e.x, 0.9, e.z, 2.1, TEAM.cream, 0.5); s.shock(e.x, e.z, 3.1, TEAM.teal, 0.42); s.add('halo', e.x, 0.9, e.z, 0, 0, 0, 0.24, TEAM.cream, 2.2); s.embers(e.x, 0.8, e.z, TEAM.gold, 10, 1.6); s.sparks(e.x, 0.5, e.z, 0, 0, TEAM.cream, 10, 1, { v: 8, up: 6 }); },
