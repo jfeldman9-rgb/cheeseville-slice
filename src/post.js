@@ -128,6 +128,8 @@ export class Post {
     if (this.on.glow) { this.pass(this.hot, this.picture, g[0]); for (let i = 1; i < n; i++) this.pass(this.down, g[i - 1], g[i]); for (let i = n - 1; i > 0; i--) this.pass(this.up, g[i], g[i - 1], true); }
     u.uGlow.value = this.on.glow ? this.glowK : 0; u.uTime.value = time % 1; this.pass(this.last, this.picture, null); r.autoClear = auto;
   }
+  // After the graphics chip has been away: send the grade again.
+  restore() { if (this.path === 'direct') return; this.cube.needsUpdate = true; }
   // Bytes on the graphics chip: colour and depth for every sample, the combined picture and the glow. The canvas is counted by the view.
   bytes() {
     if (this.path === 'direct') return this.w * this.h * 32;       // the canvas's own 4x colour and depth

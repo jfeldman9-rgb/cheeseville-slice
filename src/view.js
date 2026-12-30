@@ -34,6 +34,8 @@ const PATHS = {
   main: court => court === 'main' ? [[0, -20], [0, 13.5]] : [[0, -20], [0, 0], [14, 0]],
   alley: () => [[-0.8, -15], [-12.8, -15], [-12.8, 14], [-8.5, 15.5]],
 };
+// A roof is a cylinder with three sides, smoothed as if it were round, so its slopes would catch light as if they were curled. Make them flat.
+{ const flat = G.wedge.toNonIndexed(); flat.computeVertexNormals(); G.wedge = flat; }
 const NAMES = ['bella', 'indy', 'pom', 'grunt', 'zoomie', 'chonk'], NOBODY = { queue: [], waves: [], away: [], time: 0, light: 0 };
 
 // The camera's body language. A blow shoves it the way the blow went, and a spring brings it back.
@@ -68,12 +70,22 @@ export class View {
     this.wide = this.wideFor = this.lean = this.leanFor = this.show = this.showFor = 0; this.helmets = [];
     this.mood = 'dusk'; this.tmp = new T.Vector3(); this.size = { w: 1, h: 1 }; this.beat = 0; this.beatN = 0; this.anim = new Map(); this.licking = 0; this.lensAt = -99; this.lensLeft = 2;
     this.effects(); if (!ink) this.dropInk(); this.brighten(); this.dressUp(this.scene);
-    const W = this.world, still = o => !o.isInstancedMesh && /^(town|street)/.test(o.material.userData.kind || '') && !this.moving(o);
+    const W = this.world, still = o => !o.isInstancedMesh && !o.geometry.isInstancedBufferGeometry && /^(town|street)/.test(o.material.userData.kind || '') && !this.moving(o);
     this.shadows = new Shadows(r, this.scene, W.moon, tier.maps); this.shadows.movers.push(W.court, W.great, this.moves.all, this.shotMesh, W.wheels); this.shadows.adopt();
     this.bakes = new Bakes(r); this.bake = () => this.bakes.run(this.scene, still); this.bake();
     // Whatever later sessions add. Each looks after itself; the loops below keep them in step.
     this.parts = [this.fog = new Fog(this), this.sprites = new Sprites(this), this.trails = new Trails(this), this.foliage = new Foliage(this), this.hero = new Hero(this)];
-    this.warmUp();
+    this.warmUp(); this.watchChip();
+  }
+  // iOS may take the graphics chip away and give it back empty. three.js restarts itself; what was only ever on the chip is made again here:
+  // the paving and openness pictures, both shadow maps, the grade, every shader, and tonight's cheese, from a list of the splats so far.
+  watchChip() {
+    const fx = this.fx, splat = fx.splat.bind(fx); this.splats = []; fx.splat = (...a) => { const n = fx.queue.length; splat(...a); for (let i = n; i < fx.queue.length && this.splats.length < 4000; i++) this.splats.push(fx.queue[i]); };
+    this.canvas.addEventListener('webglcontextlost', () => { this.lost = true; this.onLost?.(); });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this.lost = false; this.renderer.info.autoReset = false; this.bake(); this.shadows.restore(); this.post.restore(); const n = fx.splats; fx.wipe(); fx.queue.push(...this.splats); fx.splats = n; while (fx.queue.length) fx.stampAll();
+      for (const p of this.parts) p.restore(); this.warmUp(); this.onBack?.();
+    });
   }
   moving(o) { for (let p = o; p; p = p.parent) if (p === this.world.court || p === this.world.great || p === this.moves.all) return true; return false; }
   // Shapes that arrive without a `look` get one from their paint. See light.js.
@@ -81,7 +93,8 @@ export class View {
   // Comic-book outlines are off unless the page is opened with ?ink=1.
   dropInk() {
     const inked = o => o.isMesh && String(o.material?.customProgramCacheKey?.()).startsWith('hull'), out = []; this.scene.traverse(o => { if (inked(o)) out.push(o); }); for (const o of out) o.removeFromParent();
-    for (const n of NAMES) for (const p of this.troupes[n].parts || []) p.hull = null;
+    this.scene.traverse(o => o.geometry?.deleteAttribute('hull')); this.noHull = true;           // the smoothed normals only outlines use
+    for (const n of NAMES) for (const p of this.troupes[n].parts || []) p.hull = null; if (this.world.stage) this.world.stage.ink = false;
   }
   // Lamps, the moon and the flashes of a fight are really bright, so that they glow. Everything else stays under 1.
   brighten() {
@@ -102,7 +115,7 @@ export class View {
     thin(true); thin(false); this.moves.warmed = true; this.shadows.frame(1, this.look, this.pos, REACH_NEAR, 'warm', 0, 1); this.renderer.setRenderTarget(null); this.draw();
   }
   // Draw what is there now: shadows, the scene, then everything post.js does to it.
-  draw() { const r = this.renderer; r.setRenderTarget(this.post.target); r.render(this.scene, this.camera); this.post.finish(this.clock); }
+  draw() { if (this.lost) return; const r = this.renderer; r.setRenderTarget(this.post.target); r.render(this.scene, this.camera); this.post.finish(this.clock); }
 
   effects() {
     const s = this.scene, fx = this.fx = new Effects(s, this.renderer); this.moves = new MoveFx(s); fx.calm = this.calm < 1 ? 0.5 : 1;
@@ -127,7 +140,7 @@ export class View {
   }
   animOf(id) { let a = this.anim.get(id); if (!a) { if (this.anim.size > 90) this.anim.clear(); this.anim.set(id, a = { age: 9, k: 0, way: 0, thump: 9 }); } return a; }
   // A clean street, two fresh blobs for the lens, and nobody mid-tumble.
-  newNight() { for (const p of this.parts) p.newNight(); this.fx.wipe(); this.fx.clear(); this.anim.clear(); this.helmets.length = 0; this.licking = 0; LIGHT.uLick.value = 0; this.lensLeft = 2; this.lensAt = this.clock - 20; this.recoil = new Recoil(this.calm); for (const f of this.world.flames) f.lit = true; }
+  newNight() { for (const p of this.parts) p.newNight(); this.fx.wipe(); this.splats.length = 0; this.fx.clear(); this.anim.clear(); this.helmets.length = 0; this.licking = 0; LIGHT.uLick.value = 0; this.lensLeft = 2; this.lensAt = this.clock - 20; this.recoil = new Recoil(this.calm); for (const f of this.world.flames) f.lit = true; }
   react(e) {
     if (e.type === 'swing') this.moves.swing(e); else if (e.type === 'strike' && e.third) this.moves.crown(e); else if (e.type === 'bark') this.moves.bark(e);
     const r = REACT[e.type]; if (r) { r.fx(this.fx, e); r.cam(this.recoil, e); }
@@ -400,7 +413,7 @@ export class View {
     }
   }
   // Traps are built as they are placed, so each new one is dressed here.
-  trap(id, spot, state) { const m = this.world.setItem(id, spot, state); if (m?.group && !m.dressed) { m.dressed = true; this.dressUp(m.group); } return m; }
+  trap(id, spot, state) { const m = this.world.setItem(id, spot, state); if (m?.group?.isObject3D && !m.dressed) { m.dressed = true; if (this.noHull) m.group.traverse(o => o.geometry?.deleteAttribute('hull')); this.dressUp(m.group); } return m; }
   drawEyes(sim, t) {
     let soon = sim.queue.length; for (const w of sim.waves) if (w.left > 0 && w.next - sim.time < 8.5) soon += w.left; for (const a of sim.away) if (a.t - sim.time < 5) soon++;
     // Even when nobody is due, three pairs watch from the dark. They bob on the beat, all together.
@@ -434,6 +447,7 @@ export class View {
     const r = this.renderer, d = r.getDrawingBufferSize(new T.Vector2()); let m = d.x * d.y * 4 + this.post.bytes() + this.shadows.bytes() + this.bakes.bytes() + MAP_W * MAP_H * 2;
     for (const t of this.world.textures || []) if (r.properties.has(t)) m += t.image.width * t.image.height * 4 * 1.33;      // only what was really sent
     const seen = new Set(); this.scene.traverse(o => { const g = o.geometry; if (!g) return; for (const a of [...Object.values(g.attributes), g.index, o.instanceMatrix, o.instanceColor]) if (a?.array && !seen.has(a.array)) { seen.add(a.array); m += a.array.byteLength; } });
+    const st = this.world.stage; if (st) for (const t of [st.rig.value, ...st.medleys.map(x => x.skin.value)]) if (t) m += t.image.data.byteLength;      // batch.js keeps its shapes in textures
     for (const p of this.parts) m += p.bytes(); return m / 1048576;
   }
 }

@@ -80,6 +80,8 @@ const ui = new UI(view, {
   go: () => startNight(),
 });
 
+// If iOS takes the graphics chip away, the night waits. view.js puts the picture back together; the player taps Resume.
+view.onLost = () => pause(true);
 view.onLens = mozz => { if (hudOn()) ui.lens(mozz); };
 
 // ---------- night ----------
@@ -128,9 +130,9 @@ function handle(e) {
 function phoneNumbers(night, outcome) {
   if (!showStats) return { html: '', button: [] };
   const text = perf.card(view, quality, `Night ${night + 1}, ${outcome}`);
-  const copy = b => { const done = ok => { b.textContent = ok ? 'Copied' : 'Select and copy it'; if (!ok) getSelection()?.selectAllChildren($('.phone pre')); }; navigator.clipboard ? navigator.clipboard.writeText(text).then(() => done(true), () => done(false)) : done(false); };
-  return { html: `<div class="phone"><pre>${text}</pre></div>`, button: [{ t: 'Copy these numbers', f: copy }] };
+  return { html: `<div class="phone"><pre>${text}</pre></div>`, button: [{ t: 'Copy these numbers', f: b => copyText(b, text) }] };
 }
+function copyText(b, text) { const done = ok => { b.textContent = ok ? 'Copied' : 'Select and copy it'; if (!ok) getSelection()?.selectAllChildren($('.phone pre')); }; navigator.clipboard ? navigator.clipboard.writeText(text).then(() => done(true), () => done(false)) : done(false); }
 function endNight() {
   const r = sim.result(), night = game.night; perfText = perf.report(view); const numbers = phoneNumbers(night, r.outcome); mapOpen = false; paused = false; lastResult = r.outcome;
   if (r.outcome === 'won') {
@@ -198,9 +200,9 @@ for (const t of [window, window.visualViewport]) t?.addEventListener('resize', l
 addEventListener('orientationchange', () => setTimeout(layout, 250));
 
 // ---------- loop ----------
-let lastDebug = 0, lastStats = 0, skip = false;
+let lastDebug = 0, lastStats = 0, skip = false, frozen = false;
 function frame(t) {
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame); if (frozen) return;
   if (quality.now.half && (skip = !skip)) return;           // the last step: every second frame, for an even 30
   const raw = Math.max(0, (t - last) / 1000); last = t; const dt = Math.min(timeScale > 1 ? 0.25 : 0.05, raw); now = t / 1000;
   // The picture steps down when the phone struggles and comes back when it runs smoothly. See quality.js and tiers.js.
@@ -269,3 +271,10 @@ Object.assign(window.__slice, { samples: () => samples.state(),
 setState('title'); $('#stats').hidden = !showStats; if (params.get('skipintro') === '1') start();
 if (debug) window.__cv = { view, ui, input, P, quality, audio, get sim() { return sim; }, get state() { return state; }, get game() { return game; }, get perfText() { return perfText; }, set game(g) { game = g; }, startEvening, NIGHTS };
 requestAnimationFrame(t => { last = t; frame(t); });
+// ?bench=1 measures the graphics chip on one busy, frozen scene. See bench.js.
+if (params.get('bench') === '1') import('./bench.js').then(({ bench }) => bench({ view, params, copy: copyText, panel: (html, buttons) => ui.panel(html, buttons), stage() {
+  start(); ready(); startNight(); view.blend = 1; setState('night');
+  for (let i = 0; i < 24; i++) { const c = sim.spawn(i % 6 === 5 ? 'zoomie' : i % 11 === 10 ? 'chonk' : 'grunt', 'main'); if (!c) continue; const a = i * 2.4, r = 2 + (i % 5); c.x = c.px = Math.sin(a) * r; c.z = c.pz = 5 + Math.cos(a) * r * 0.8; sim.route(c); }
+  for (let i = 0; i < 40; i++) { sim.step({ hold: true, z: -1 }); for (const e of sim.drain()) view.react(e); view.frame(STEP, sim, 1, game, STEP); }
+  frozen = true; return sim;
+} }));

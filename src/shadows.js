@@ -6,7 +6,8 @@
 import * as T from 'three';
 import { LIGHT } from './light.js';
 
-const { min, max, hypot, floor } = Math, TOWN = 29, MOVERS = 30, UP = new T.Vector3(0, 1, 0);      // layers only the shadow cameras look at
+const { min, max, hypot, floor } = Math, UP = new T.Vector3(0, 1, 0);
+const TOWN = 1, MOVERS = 2;         // layers that only the shadow cameras look at. batch.js calls them STILL_SHADE and MOVING_SHADE
 const BLOBS = 72;
 export const REACH_NEAR = 12, REACH_TOWN = 24;                                                    // metres from the middle to the edge of each map
 
@@ -29,7 +30,7 @@ export class Shadows {
   // Sort everything that casts a shadow into its map. movers: groups that move. Batches with instances always count as moving.
   adopt(root = this.scene) {
     root.traverse(o => {
-      if (!o.castShadow || !o.isMesh || o.userData.caster) return; let moves = o.isInstancedMesh || o.geometry.isInstancedBufferGeometry || o.userData.moves;
+      if (!o.castShadow || !o.isMesh || o.userData.caster || o.layers.mask & (1 << TOWN | 1 << MOVERS)) return; let moves = o.isInstancedMesh || o.geometry.isInstancedBufferGeometry || o.userData.moves;
       for (let p = o; p && !moves; p = p.parent) moves = this.movers.includes(p); o.userData.caster = true; o.layers.enable(moves ? MOVERS : TOWN);
     });
   }
@@ -37,7 +38,7 @@ export class Shadows {
   frame(dt, look, eye, reach, sign, count, every) {
     const m = this.moon, near = this.near, [dir, x, y, c] = this.at; dir.copy(m.position).normalize(); LIGHT.uMoonDir.value.copy(dir); this.age += dt;
     const far = this.was.distanceTo(m.position);
-    if (far > 3 || this.age > 0.5 && (far > 0.12 || sign !== this.sign)) { this.adopt(); this.was.copy(m.position); this.sign = sign; this.age = 0; m.shadow.needsUpdate = true; }
+    if (far > 3 || this.age > 0.5 && (far > 0.2 || sign !== this.sign)) { this.adopt(); this.was.copy(m.position); this.sign = sign; this.age = 0; m.shadow.needsUpdate = true; }
     if (reach !== this.reach) { this.reach = reach; Object.assign(near.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach }); near.shadow.camera.updateProjectionMatrix(); }
     if (count % every) return;
     // Look a little past the middle of the picture, where the crowd is, and move in whole texels so that edges don't crawl.

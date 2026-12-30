@@ -55,8 +55,8 @@ const body = (court, paved) => `
   // Damp where the ground dips: darker, smoother, and it holds the light. About a sixth of the street.
   float damp = smoothstep(.52, .78, slow.a * .8 + slow.r * .35);
 ${paved ? `  vec4 s = texture2D(tStone, p.xz * .125); vec2 d = s.xy * 2. - 1.; high = s.z; float deep = smoothstep(.1, .46, high), pool = damp * (1. - smoothstep(.55, .85, high));
-  alb = mix(vec3(.052, .04, .082), mix(vec3(.2, .172, .285), vec3(.235, .18, .25), g.r) * (.72 + .5 * s.w), deep) * (.86 + .28 * slow.r);
-  n = normalize(vec3(d.x, 1. / 1.5, d.y) * vec3(1.5, 1.5, 1.5) * vec3(1. - .55 * pool, 1., 1. - .55 * pool)); ao *= .5 + .5 * deep; sm = mix(.24 + .16 * high, .74, damp); alb *= 1. - .42 * damp; seam = 1. - smoothstep(.06, .3, high);` : court ? `  float own, rim; vec3 lp = ringStone(vLP.xz, own, rim); seam = 1. - smoothstep(.022, .05, vLP.y);
+  alb = mix(vec3(.07, .055, .105), mix(vec3(.178, .155, .262), vec3(.215, .165, .235), g.r) * (.74 + .46 * s.w), deep) * (.86 + .28 * slow.r);
+  n = normalize(vec3(d.x, 1. / 1.5, d.y) * vec3(1.5, 1.5, 1.5) * vec3(1. - .55 * pool, 1., 1. - .55 * pool)); ao *= .5 + .5 * deep; sm = mix(.24 + .16 * high, .66, damp); alb *= 1. - .42 * damp; seam = 1. - smoothstep(.06, .3, high);` : court ? `  float own, rim; vec3 lp = ringStone(vLP.xz, own, rim); seam = 1. - smoothstep(.022, .05, vLP.y);
   if (me < .5 && seam < .5 && alb.b > alb.r) {                 // a stone of the turntable
     vec3 w = vec3(vWN.x, 0., vWN.z); float c0 = cos(uTurn), s0 = sin(uTurn); if (vWN.y > .6) n = normalize(vec3(lp.x * c0 + lp.z * s0, lp.y, -lp.x * s0 + lp.z * c0));
     vec4 lg = texture2D(tGrain, vLP.xz * .31); alb = mix(alb, vec3(lum(alb)) * vec3(1.02, .93, 1.32), .38) * (.74 + .44 * own) * (.84 + .32 * lg.r); sm = .3 + .3 * damp; alb *= 1. - .3 * damp; ao *= .55 + .45 * smoothstep(0., .07, rim);

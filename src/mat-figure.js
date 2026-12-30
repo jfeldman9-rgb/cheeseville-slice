@@ -19,8 +19,8 @@ const BODY = `
     n *= gl_FrontFacing ? 1. : -1.;
   #endif
   // Fur and cloth are never quite smooth.
-  float soft_ = (1. - me) * (1. - smoothstep(.45, .6, sm)), fur = soft_ * (1. - smoothstep(.2, .4, sm)), fuzz = texture2D(tGrain, vec2(vLP.x + vLP.z * .7, vLP.y * .6) * 1.9).g - .5, strand = texture2D(tGrain, vec2(vLP.y * .5 + .2, vLP.x + vLP.z) * 1.3).b - .5;
-  n = normalize(n + (vec3(fuzz, strand, -fuzz) * .55 * fur)); alb *= 1. + (fuzz * .5 + strand * .7) * fur;
+  float soft_ = (1. - me) * (1. - smoothstep(.45, .6, sm)), fur = soft_ * (1. - smoothstep(.2, .4, sm)), fuzz = texture2D(tGrain, vec2(vLP.x + vLP.z * .7, vLP.y * .5) * 2.6).g - .5, strand = texture2D(tGrain, vec2(vLP.y * .9 + .2, (vLP.x + vLP.z) * 3.1)).b - .5;
+  n = normalize(n + (vec3(fuzz, strand * .6, -fuzz) * .5 * fur)); alb *= 1. + (fuzz * .45 + strand * .4) * fur;
   float nv = max(dot(n, v), .02), nl = dot(n, l), sh = mix(.42, 1., townShadow()), up = n.y * .5 + .5, feet = .5 + .5 * smoothstep(-.05, .6, vWP.y), rough = max(.14, 1. - sm);
   vec4 lamp = lantern(vWP, vec3(0.), open_); float lit = min(lamp.w, 1.35) * (1. - .75 * k), nk = dot(n, lamp.xyz);
   vec3 sky = mix(uFig, uFig2, k), moon = mix(uFigMoon, uFigMoon2, k), lampc = mix(uOn, vec3(1., .86, .7), .25);
@@ -34,8 +34,8 @@ const BODY = `
   // Satin and fur light up where they turn away from you.
   float away = 1. - nv; c += soft_ * away * away * away * (alb * 1.6 + .03) * (sky * up + moon * sh) * .75;
   // The moon's edge, only on the moon's side and never underneath, and a warm one toward the nearest flame.
-  float edge = pow(away, mix(3.2, 2.5, uHero)) * (.45 + .55 * open_), side = smoothstep(-.25, .5, dot(n, normalize(vec3(l.x * .9, .5, -.55)))) * smoothstep(-.7, .1, n.y);
-  c += mix(uRim, vec3(.72, .84, 1.), .4) * edge * side * uRimK * mix(.75, 1.7, uHero) * (.5 + .5 * sh) * (1. - .6 * k);
+  float edge = mix(pow(away, 2.8), smoothstep(.4, .88, away), .35 + .5 * uHero) * (.45 + .55 * open_), side = smoothstep(-.25, .5, dot(n, normalize(vec3(l.x * .9, .5, -.55)))) * smoothstep(-.7, .1, n.y);
+  c += mix(uRim, vec3(.72, .84, 1.), .4) * edge * side * uRimK * mix(1., 1.9, uHero) * (.5 + .5 * sh) * (1. - .6 * k);
   c += lampc * edge * smoothstep(0., .7, nk) * lit * mix(.7, 1.3, uHero);
   c += alb * vLook.x * 1.4; c = mix(c, vec3(1.7), vHit * .92);`;
 

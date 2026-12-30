@@ -95,7 +95,7 @@ float cloud(vec2 p) { vec2 q = p * .13 + vec2(uTime * .031, uTime * .017); retur
 vec4 lantern(vec3 p, vec3 n, out float sky) {
   vec4 g = texture2D(tGlow, (p.xz + n.xz * .5 - uBox.xy) * uBox.zw); vec2 d = g.rg * 2. - 1.0039; float k = g.b * ${MOST.toFixed(2)}, l = length(d); sky = g.a;
   float off = ${REACH.toFixed(2)} * sqrt(max(0., 1. - sqrt(min(k * .8, 1.)))) * min(1., 1.25 * l / max(k, .04));
-  return vec4(normalize(vec3(d / max(l, .02) * off, max(-1.2, ${LAMP_Y.toFixed(2)} - p.y)).xzy), k * uLampK * (1. - smoothstep(3.2, 6.5, p.y)));
+  return vec4(normalize(vec3(d / max(l, .02) * off, max(-1.2, ${LAMP_Y.toFixed(2)} - p.y)).xzy), pow(k, 1.55) * uLampK * (1. - smoothstep(3.2, 6.5, p.y)));
 }
 // How open a spot is to the sky, baked from above at load. r: at street level, g: on top of whatever stands there.
 float opening(vec3 p, vec3 n) {
@@ -112,7 +112,7 @@ vec3 mirror(vec3 r, float rough, float lampK) {
 // The phone's HDR format has few steps in dark blue. A little noise in proportion to brightness hides them.
 vec3 grainy(vec3 c) { float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5; return c * (1. + n * vec3(.02, .02, .036)); }
 
-const float LAMP = 4.6;
+const float LAMP = 3.7;
 // Light on anything that stands still. alb: its paint, as seen in full moonlight in Deep Night. sm: smoothness. me: metal. ao: how open it is.
 // key: how much moon gets there. wet: 1 lets lanterns draw long streaks.
 vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, float wet) {
@@ -121,17 +121,17 @@ vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, 
   sky = mix(sky, 1., k * .6); key *= mix(.5 + .5 * cloud(p.xz), 1., k) * sky; ao *= sky;
   vec3 cheese = mix(uCheese, uCheese2, k), dim = mix(mix(uShade, uShade2, k), cheese * .26, warm), moon = mix(mix(uMoon, uMoon2, k), cheese * .8, warm);
   float nl = clamp((dot(n, l) + .25) / 1.1, 0., 1.), lit = lamp.w * (1. - .8 * k), nk = max(dot(n, lamp.xyz) * .9 + .1, 0.);
-  vec3 lampc = mix(uLamp, vec3(1., .8, .62), .22), body = alb * (1. - me * .9);
+  vec3 lampc = mix(uLamp, vec3(1., .72, .5), .2), body = alb * (1. - me * .9);
   vec3 c = body * (dim * (.62 + .5 * n.y) * ao + moon * nl * key);
   // Light things under a lantern would burn out, so the brighter the paint, the less it takes.
   c += body * lampc * lit * nk * LAMP / (1. + 2.4 * lum(alb)) * (.35 + .65 * ao);
   // Light that has bounced off the lit street comes back on everything near it.
-  c += body * lampc * lit * .32 * ao;
+  c += body * lampc * lit * .22 * ao;
   vec3 f0 = mix(vec3(.045), alb, me), h = normalize(l + v), hl = normalize(lamp.xyz + v);
   c += f0 * uShine * (shine(max(dot(n, h), 0.), max(dot(l, h), 0.), rough) * nl * key * ao);
   // A wet street stretches a lantern toward you: the highlight is read off a normal pressed flat along the line of sight.
   vec3 flat_ = normalize(mix(n, normalize(vec3(n.x, n.y * 1.6, n.z)), wet));
-  c += f0 * lampc * (shine(max(dot(flat_, hl), 0.), max(dot(lamp.xyz, hl), 0.), mix(rough, rough * .8, wet)) * nk * lit * (1.5 + 4. * wet) * ao);
+  c += f0 * lampc * (shine(max(dot(flat_, hl), 0.), max(dot(lamp.xyz, hl), 0.), mix(rough, rough * .8, wet)) * nk * lit * (1.5 + 2.6 * wet) * ao);
   if (sm > .4) c += mirror(reflect(-v, n), rough, uLampK) * bend(f0, nv, sm) * ao * mix(1., .55 + .45 * key, .6);
   return c;
 }
@@ -139,7 +139,7 @@ vec3 lightUp(vec3 alb, vec3 n, vec3 p, float sm, float me, float ao, float key, 
 // A standard material that carries our own shader. three.js still looks after its uniforms, shadows, fog, instancing and skinning.
 //   vertex: extra declarations, tint: runs right after the corner colours are read, pars and body: the fragment shader
 export function material(name, { vertex = '', tint = '', pars = '', body, uniforms = {} }, o = {}) {
-  const m = new T.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o }); m.defaultAttributeValues = { look: [0, 0, 0, 1] }; m.userData.kind = name;
+  const m = new T.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o }); m.defaultAttributeValues = { look: [0, 0, 0, 1] }; Object.assign(m.userData, { kind: name, dress: g => dress(g) });       // batch.js passes every shape through `dress` before it packs it
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, LIGHT, uniforms); s.vertexShader = VERTEX(vertex, tint);
     s.fragmentShader = `${COMMON}${pars}\nvoid main() {\n  vec4 diffuseColor = vec4(diffuse, opacity); vec3 c;\n${body}\n  gl_FragColor = vec4(grainy(max(c, 0.)), diffuseColor.a);\n  #include <colorspace_fragment>\n  #include <fog_fragment>\n}`;
@@ -197,7 +197,7 @@ function mirrorMap() {
     const sky = el > roof ? 0.34 + 0.6 * exp(-(el - roof) * 1.9) : el > -0.02 ? 0.13 : 0.3 + 0.2 * exp(el * 5); let lamp = 0;
     for (const [a, e, r, k] of spots) { const da = Math.abs(((az - a + 3 * PI) % (2 * PI)) - PI) * cos(el), q = (da * da + (el - e) ** 2) / (r * r); lamp = max(lamp, k * exp(-q)); }
     if (el < -0.03) lamp = max(lamp, 0.34 * exp((el + 0.03) * 4));                                 // the lit street, from below
-    const ma = Math.abs(((az - 3.7 + 3 * PI) % (2 * PI)) - PI) * cos(el), moon = exp(-(ma * ma + (el - 0.85) ** 2) / 0.05) + 0.3 * exp(-(ma * ma + (el - 0.85) ** 2) / 0.5);
+    const ma = Math.abs(((az - 3.7 + 3 * PI) % (2 * PI)) - PI) * cos(el), back = Math.min(az, 2 * PI - az) * cos(el), moon = exp(-(ma * ma + (el - 0.85) ** 2) / 0.05) + 0.3 * exp(-(ma * ma + (el - 0.85) ** 2) / 0.5) + 0.55 * exp(-(back * back * 0.7 + (el - 0.62) ** 2 * 3) / 0.32);     // the last is a bright bank of cloud behind the camera
     d[i] = 255 * min(1, sky); d[i + 1] = 255 * min(1, lamp); d[i + 2] = 255 * min(1, moon); d[i + 3] = 255;
   }
   const t = new T.DataTexture(d, w, h, T.RGBAFormat); t.wrapS = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
@@ -216,14 +216,14 @@ vec2 stones(vec2 uv) {
   float x = w.x * COLS + floor(h1(vec2(5., j), 3.) * 8.) * .125, i = floor(x); if (x < joint(i, j)) i -= 1.; else if (x >= joint(i + 1., j)) i += 1.;
   vec2 lo = vec2(joint(i, j), course(j)), hi = vec2(joint(i + 1., j), course(j + 1.)); vec2 id = vec2(i, j);
   if (h1(id, 4.) > .72 && hi.x - lo.x > .9) { float m = mix(lo.x, hi.x, .5 + .2 * (h1(id, 5.) - .5)); if (x < m) hi.x = m; else { lo.x = m; id.x += 31.; } }      // here and there two small ones instead of one
-  vec2 cell = vec2(SIDE / COLS, SIDE / ROWS), q = (vec2(x, y) - .5 * (lo + hi)) * cell, s = .5 * (hi - lo) * cell - .017; float r = .05 + .05 * h1(id, 6.);
-  vec2 e = abs(q) - s + r; float d = length(max(e, 0.)) + min(max(e.x, e.y), 0.) - r + (n1(uv * 90., 90., 3.) - .5) * .022;
-  float up = clamp(-d / .07, 0., 1.); up = 1. - (1. - up) * (1. - up);
+  vec2 cell = vec2(SIDE / COLS, SIDE / ROWS), q = (vec2(x, y) - .5 * (lo + hi)) * cell, s = .5 * (hi - lo) * cell - .012; float r = .05 + .05 * h1(id, 6.);
+  vec2 e = abs(q) - s + r; float d = length(max(e, 0.)) + min(max(e.x, e.y), 0.) - r + (n1(uv * 90., 90., 3.) - .5) * .018;
+  float up = clamp(-d / .055, 0., 1.); up = 1. - (1. - up) * (1. - up);
   float lump = (n1(uv * 34., 34., 4.) - .5) * .3 + (n1(uv * 110., 110., 5.) - .5) * .13, tilt = dot(q, vec2(h1(id, 7.), h1(id, 8.)) - .5) * .55;
   return vec2(clamp(up * (.74 + .16 * h1(id, 9.) + lump + tilt), 0., 1.), clamp(.5 + (h1(id, 10.) - .5) * .8 + (n1(uv * 20., 20., 6.) - .5) * .4, 0., 1.));
 }
 void main() {
-  float e = 1. / 1024.; vec2 s = stones(vUv); float dx = stones(vUv + vec2(e, 0.)).x - s.x, dy = stones(vUv + vec2(0., e)).x - s.x, k = .036 / (SIDE * e);
+  float e = 1. / 1024.; vec2 s = stones(vUv); float dx = stones(vUv + vec2(e, 0.)).x - s.x, dy = stones(vUv + vec2(0., e)).x - s.x, k = .03 / (SIDE * e);
   vec3 n = normalize(vec3(-dx * k, 1., -dy * k)); gl_FragColor = vec4(n.xz * .5 + .5, s);
 }`;
 // How open each spot is. First the town seen from straight above, as heights; then, round every spot, how much of the sky its neighbours hide.
