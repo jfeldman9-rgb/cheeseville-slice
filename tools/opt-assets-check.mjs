@@ -1,5 +1,5 @@
 // Exercise the real shaders, workers, texture formats and fallbacks. Run from the repository with
-// /workspace/cheeseville_horde/gfx_tools/one.sh 300 node tools/opt-assets-check.mjs [etc low png missing stalled bella]
+// /workspace/cheeseville_horde/gfx_tools/one.sh 360 node tools/opt-assets-check.mjs [etc low png missing stalled bella direct hdr]
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { launch, open, serve, SIZES } from './shots.mjs';
@@ -7,8 +7,17 @@ import { launch, open, serve, SIZES } from './shots.mjs';
 // Only hide extensions. The driver must support every format that actually uploads.
 function constrain(mode) {
   performance.setResourceTimingBufferSize(1024);
+  if (mode === 'bella') {
+    // shots.mjs returns 0.5 for every UUID roll. GLTFLoader keys cloned
+    // materials by UUID, so whichever of the outline and body finishes
+    // first can replace both. Keep an independent sequence for IDs only.
+    const gameRoll = Math.random;
+    let id = 1;
+    Math.random = () => /generateUUID/.test(new Error().stack)
+      ? (id = id * 48271 % 2147483647) / 2147483647 : gameRoll();
+  }
   const proto = WebGL2RenderingContext.prototype, ext = proto.getExtension;
-  if (mode !== 'bella') proto.getExtension = function (name) {
+  if (!['bella', 'direct', 'hdr'].includes(mode)) proto.getExtension = function (name) {
     if (/texture_compression|compressed_texture/i.test(name) &&
         (mode === 'png' || name !== 'WEBGL_compressed_texture_etc')) return null;
     return ext.call(this, name);
@@ -53,9 +62,11 @@ function snapshot() {
   };
   const paths = performance.getEntriesByType('resource').map(e => new URL(e.name).pathname);
   return {
-    calls: r.info.render.calls, triangles: r.info.render.triangles, memory: v.memory(),
+    calls: r.info.render.calls, triangles: r.info.render.triangles, memory: v.memory(), path: v.post.path,
+    ratio: v.ratio, pixels: gl.drawingBufferWidth * gl.drawingBufferHeight,
     webgl2: gl instanceof WebGL2RenderingContext, colors: new Set(new Uint32Array(row.buffer)).size,
     ready: s.ready, hero: !!v.hero.puppet, legacy: !!v.bakes.stone,
+    modelMaps: (v.hero.maps || []).map(t => [t.name, t.image.width, t.mipmaps.length, r.properties.has(t)]),
     layers: w.land.surfaces.map(t => t.image.depth), sky: w.backdrop.textures.length,
     missing: maps.flatMap((t, i) => r.properties.has(t) ? [] : [i]), bytes: s.bytes(),
     formats: maps.filter(t => t.isCompressedTexture).map(t => t.format),
@@ -84,20 +95,26 @@ function restore() {
 }
 
 async function trial(browser, url, mode) {
-  const bella = mode === 'bella', low = mode === 'low', packed = mode === 'etc' || low || bella;
+  const bella = mode === 'bella', low = mode === 'low', path = mode === 'direct' || mode === 'hdr';
+  const packed = mode === 'etc' || low || bella || path;
   const { page, close, log } = await open(browser, url, SIZES.landscape, {
-    query: 'debug&keep&stats=1&tier=phone' + (bella ? '&bella=glb' : low ? '&cam=low' : ''), dpr: 3,
+    query: 'debug&keep&stats=1&tier=phone' + (bella ? '&bella=glb' : low ? '&cam=low' : path ? '&path=' + mode : ''), dpr: 3,
     before: '(' + constrain.toString() + ')(' + JSON.stringify(mode) + ')',
   });
   try {
     await page.evaluate(async () => { await __cv.view.sprites.dressed; __run(60); });
-    if (bella) await page.waitForFunction(() => !!__cv.view.hero.puppet, null, { polling: 100, timeout: 15000 });
+    if (bella) await page.waitForFunction(() => ['ready', 'on'].includes(__cv.view.hero.state), null, { polling: 100, timeout: 15000 });
     async function check(name) {
       const p = await page.evaluate(snapshot);
-      console.log(name, p.calls, 'draws', p.triangles, 'triangles', p.memory.toFixed(3), 'MiB', p.bytes, 'asset bytes', p.samplers, 'samplers');
+      console.log(name, p.calls, 'draws', p.triangles, 'triangles', p.memory.toFixed(3), 'MiB', p.bytes, 'asset bytes', p.samplers, 'samplers', p.path, p.pixels, 'pixels');
       assert.deepEqual([p.gl, ...p.errors, ...log], [0]);
       assert.ok(p.ready && p.webgl2 && p.colors > 32);
       assert.ok(p.calls <= 60 && p.triangles <= 180000 && p.memory <= 72 && p.samplers <= 16);
+      if (mode === 'direct') {
+        assert.equal(p.path, 'direct');
+        assert.ok(p.pixels * 36 <= 27 * 1024 ** 2);
+      }
+      if (mode === 'etc') assert.equal(p.ratio, 2);
       assert.equal(p.hero, bella);
       assert.equal(p.models, +bella);
       assert.equal(p.wasm, +(mode !== 'png'));
@@ -135,11 +152,14 @@ async function trial(browser, url, mode) {
       if (full) { await __bot(); __until(93); }
       else __until(128);
     }, mode === 'etc');
-    await check(mode + ' night');
+    const night = await check(mode + ' night');
+    if (bella) assert.deepEqual(night.modelMaps, [
+      ['tex_bella_basecolor', 512, 10, true], ['tex_bella_orm', 512, 10, true],
+    ]);
   } finally { await close(); }
 }
 
-const args = process.argv.slice(2), modes = ['etc', 'low', 'png', 'missing', 'stalled', 'bella'];
+const args = process.argv.slice(2), modes = ['etc', 'low', 'png', 'missing', 'stalled', 'bella', 'direct', 'hdr'];
 const site = await serve(fileURLToPath(new URL('../', import.meta.url)));
 try {
   const browser = await launch();

@@ -73,11 +73,14 @@ export function table(text) { const s = atob(text), t = new Uint8Array(s.length)
 // shader. The town, shadows and cast take about 43 MiB. Leave them 45, then
 // count the canvas, resolved HDR image, bloom pyramid and multisample buffers.
 // A dense phone can use the existing edge filter at full resolution.
+const PICTURE = 27 * 1024 ** 2;
+function sceneBytes(hdr, samples, depth) {
+  const b = BYTES[hdr];
+  return b + b / 12 + samples * b + max(1, samples) * depth / 8;
+}
 export function fitsPicture(tier, hdr, samples, width, height, dpr) {
   const pixels = width * height * min(dpr, 2) ** 2;
-  const scene = min(pixels, tier.most), b = BYTES[hdr];
-  const bloom = b / 12, buffers = samples * b + max(1, samples) * tier.depth / 8;
-  return 4 * pixels + scene * (b + bloom + buffers) <= 27 * 1024 ** 2;
+  return 4 * pixels + min(pixels, tier.most) * sceneBytes(hdr, samples, tier.depth) <= PICTURE;
 }
 
 // Drivers can round a request for 2 samples up to 4. Check the actual
@@ -130,6 +133,21 @@ export class Post {
     this.last = pass(LAST(!this.samples, this.ao ? SHADE : ''), { ...this.ao?.uniforms, tGlow: { value: this.glow[0].texture }, tGrade: { value: this.cube }, uExposure: { value: 1 }, uGlow: { value: 1 }, uEdge: { value: 0.4 }, uTime: { value: 0 }, uAspect: { value: new T.Vector2(1, 1) } });
     const tri = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.scene = new T.Scene(); this.mesh = new T.Mesh(tri, this.last); this.mesh.frustumCulled = false; this.scene.add(this.mesh); this.scene.matrixWorldAutoUpdate = false; this.cam = new T.Camera(); this.setHour({ deep: 1 });
+  }
+  // The direct fallback and forced sample counts bypass the adaptive path
+  // selection. Limit the real scene density through ratioFor on every resize.
+  // Only this view gets the cap. The shared tier and its steps stay intact.
+  fitPhone(view) {
+    const { tier } = view;
+    if (tier.name !== 'phone' || this.path !== 'direct' && !this.samples) return;
+    const direct = this.path === 'direct';
+    // Direct has the resolved canvas and 4x RGBA + depth at scene density.
+    // HDR keeps a full-size canvas. Allow for rounding on the smaller targets.
+    const cost = direct ? 4 + 32 : sceneBytes(this.hdr, this.samples, this.depth);
+    view.tier = { ...tier, get most() {
+      const canvas = direct ? 0 : 4 * view.size.w * view.size.h * min(globalThis.devicePixelRatio || 1, 2) ** 2;
+      return min(tier.most, max(1, Math.floor((PICTURE - canvas - 65536) / cost)));
+    } };
   }
   // three.js always asks for 24 bits of depth, which the chip stores as 32. At 4x that is 8 MB more than a phone needs to spend.
   slimDepth(gl) { for (const [k, at] of [['renderbufferStorage', 1], ['renderbufferStorageMultisample', 2]]) { const make = gl[k].bind(gl); gl[k] = (...a) => { if (a[at] === gl.DEPTH_COMPONENT24) a[at] = gl.DEPTH_COMPONENT16; make(...a); }; } }

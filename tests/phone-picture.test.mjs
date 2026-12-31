@@ -5,7 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 const lib = new URL('../vendor/three.module.js', import.meta.url).href;
 registerHooks({ resolve: (name, from, next) => name === 'three' ? { url: lib, shortCircuit: true } : next(name, from) });
-const { choosePath, fitsPicture } = await import('../src/post.js');
+const { choosePath, fitsPicture, Post } = await import('../src/post.js');
+const { ratioFor } = await import('../src/tiers.js');
 const phone = { name: 'phone', hdr: 'r11', samples: 4, depth: 16, most: 3.7e6 };
 
 test('the phone accounts for both colour and depth up to the maximum scene density', () => {
@@ -18,6 +19,35 @@ test('the phone accounts for both colour and depth up to the maximum scene densi
   }
   assert.ok(!fitsPicture(phone, 'r11', 2, 430, 932, 3));
   assert.ok(fitsPicture(phone, 'r11', 0, 430, 932, 3));
+});
+
+test('direct and forced MSAA fit on rotation without changing shared tiers or ordinary phone resolution', () => {
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'devicePixelRatio');
+  try {
+    globalThis.devicePixelRatio = 3;
+    for (const [path, hdr, samples] of [['direct'], ['hdr', 'r11', 4], ['hdr', 'half', 4], ['hdr', 'r11', 2]]) {
+      const view = { tier: phone }, post = Object.assign(Object.create(Post.prototype), { path, hdr, samples, depth: 16 });
+      post.fitPhone(view);
+      for (const [w, h] of [[390, 844], [932, 430], [430, 932], [320, 568]]) {
+        view.size = { w, h };
+        const ratio = ratioFor(view.tier, { ratio: 2 }, w, h, 2);
+        const pixels = Math.round(w * ratio) * Math.round(h * ratio);
+        const b = hdr === 'half' ? 8 : 4;
+        const cost = path === 'direct' ? 36 * pixels : 16 * w * h + pixels * (b * 13 / 12 + samples * (b + 2));
+        assert.ok(cost <= 27 * 1024 ** 2);
+        if (samples === 2 && w <= 390 || path === 'direct' && w === 320) assert.equal(ratio, 2);
+      }
+    }
+    assert.equal(phone.most, 3.7e6);
+    for (const [tier, path] of [[phone, 'noaa'], [{ ...phone, name: 'desktop' }, 'direct']]) {
+      const view = { tier };
+      Post.prototype.fitPhone.call({ path }, view);
+      assert.equal(view.tier, tier);
+    }
+  } finally {
+    if (was) Object.defineProperty(globalThis, 'devicePixelRatio', was);
+    else delete globalThis.devicePixelRatio;
+  }
 });
 
 test('use exact sample counts, preserve explicit comparisons and keep the direct fallback', () => {
