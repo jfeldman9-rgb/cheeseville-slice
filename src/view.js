@@ -295,6 +295,7 @@ export class View {
   }
   withoutPhysics(error) {
     this.physics = null;
+    this.loadingPhysics = null;   // try again on the next dive after a dropped connection
     console.warn('Using fixed-tick motion without Jolt', error);
   }
   stepPhysics(sim) {
@@ -303,7 +304,10 @@ export class View {
     catch (error) { this.withoutPhysics(error); }
   }
   react(e) {
-    if (e.type === 'wallbreak') this.physics?.shatter(e);
+    if (e.type === 'wallbreak' && this.physics) {
+      try { this.physics.shatter(e); }
+      catch (error) { this.withoutPhysics(error); }
+    }
     if (e.type === 'swing') this.moves.swing(e); else if (e.type === 'strike' && e.third) this.moves.crown(e); else if (e.type === 'bark') this.moves.bark(e);
     const r = REACT[e.type]; if (r) { r.fx(this.fx, e); r.cam(this.recoil, e); }
     for (const p of this.parts) p.react(e);

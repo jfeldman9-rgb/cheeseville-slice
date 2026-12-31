@@ -19,7 +19,16 @@ const MAX_CHIPS = 12, MAX_BODIES = 160; // 256 total, including floor, boundary,
 
 export async function loadJolt() {
   const { default: init } = await import('../vendor/jolt/jolt.js');
-  return new Physics(await init());
+  // Emscripten writes even its streaming fallback notices to stderr.
+  // Startup is optional. Keep diagnostics visible and preserve errors
+  // from a running world as errors.
+  let starting = true;
+  const jolt = await init({ printErr(...parts) {
+    if (starting) console.warn(...parts);
+    else console.error(...parts);
+  } });
+  starting = false;
+  return new Physics(jolt);
 }
 
 export class Physics {
