@@ -68,6 +68,34 @@ function bowlThroughCrowd(physics) {
 
 test('a succession of hits pops the wheel up but keeps it at bowling height', () => bowlThroughCrowd());
 
+function springIntoQueue(physics) {
+  const s = district({ throat: { type: 'swiss', age: 0 } });
+  const c = s.spawn('grunt', 'main');
+  s.fall(c, s.items[0]);
+  const [x, z] = c.out;
+  const other = Object.assign(s.spawn('grunt', 'main'), { x, z, stun: 5 });
+  let beat, high = 0;
+  for (let i = 0; i < 155; i++) {
+    s.step({});
+    physics?.advance(s, []);
+    if (!beat && c.shove?.up) {
+      beat = s.tick;
+      assert.ok(s.onEighth() && s.canTrap(c));
+      assert.equal(c.stun, 3);
+      near(c.px, x); near(c.pz, z);
+    }
+    if (physics?.props.has(c)) high = Math.max(high, physics.props.get(c).now[1] - c.r);
+    if (s.tick === beat + 8) assert.ok(Math.hypot(c.x - other.x, c.z - other.z) > .85);
+  }
+  assert.ok(beat);
+  if (physics) {
+    assert.ok(high > .6 && high < .75);
+    assert.ok(!physics.props.has(c));
+  }
+}
+
+test('the spring out of a crowded Swiss exit keeps the catch window and makes room', () => springIntoQueue());
+
 test('the brass gate banks shots from the very first step and opens with the Court', () => {
   const fire = angle => {
     const s = district();
@@ -175,6 +203,8 @@ if (process.env.JOLT_SMOKE === '1') test('Jolt rebounds, applies impulses and re
   t.after(() => physics.dispose());
 
   bowlThroughCrowd(physics);
+  physics.clear();
+  springIntoQueue(physics);
   physics.clear();
 
   const s = district({ street: wall(2) }), g = s.great;

@@ -199,7 +199,8 @@ export class Physics {
       b = this.body(c, BALL, KICK, c.px, r, c.pz, flat(0), [r, 0, 0], mass, .55, .28, 2);
       if (!b) return;
       b.shove = k;
-      this.j._impulse(b.id, k.x, min(4.4, 1 + .47 * hypot(k.x, k.z)), k.z, k.z * .06, 0, -k.x * .06);
+      const up = k.up ?? min(4.4, 1 + .47 * hypot(k.x, k.z));
+      this.j._impulse(b.id, k.x, up, k.z, k.z * .06, 0, -k.x * .06);
     }
     b.seen = this.tick;
   }

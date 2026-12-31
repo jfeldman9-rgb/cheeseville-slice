@@ -725,6 +725,9 @@ export class Sim {
       if (c.t >= -1e-6 && c.t - dt < -1e-6) this.emit('fall', { id: c.id, x: c.x, z: c.z, cat: c.type });
       if (c.t > 1.4 && this.onEighth()) {
         c.state = 'walk'; c.t = 0; c.stun = SWISS_STUN[c.trapAge || 0]; if (c.out) { [c.x, c.z] = c.out; c.px = c.x; c.pz = c.z; c.out = null; }
+        // Spring above the queue while separation opens a gap. Keep the
+        // chosen exit, the stun and the moment he can be netted intact.
+        c.shove = { tick: this.tick, x: 0, z: 0, up: 5.5 };
         this.settle(c, min(c.r, 0.5)); this.route(c); this.emit('pop', { id: c.id, x: c.x, z: c.z, cat: c.type });
       }
       return;

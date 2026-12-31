@@ -7,6 +7,7 @@ import { LIGHT } from './paint.js';
 import { Effects, MAP_W, MAP_H } from './fx.js';
 import { REACT } from './react.js';
 import { nightMix } from './sky.js';
+import { STEP } from './sim.js';
 import { SPOT, SPOTS, NODES, HOME, HOUSES, DAZE_TIME, BEAT_STEPS, NET_REARM, ARC_R, ARC_HALF } from './config.js';
 import { nightShot, nightView, lowShot, lowView, column, Skyline, LOW_TURN, LENS, CROWD, THIN, beside } from './frame.js';
 import { heading } from './radar.js';
@@ -621,12 +622,18 @@ export class View {
   }
   turnY(e, dt, k = 14) { e.vy_ = e.vy_ === undefined ? e.face : e.vy_ + atan2(sin(e.face - e.vy_), cos(e.face - e.vy_)) * min(1, dt * k); return e.vy_; }
   // One cat: what he is doing, plus whatever has just been done to him. Returns his height, or null if he is out of sight.
-  drawCat(c, dt, t, at) {
+  drawCat(c, dt, t, at, tick) {
     const p = at(c), sc = SIZE[c.type], big = c.type === 'chonk', a = this.anim.get(c.id), stop = c.stop > 0; c.vt = (c.vt ?? c.id * 1.7) + (stop ? 0 : dt); const v = c.vt;
     const o = this.co ||= {}; Object.assign(o, { x: p.x, z: p.z, yaw: this.turnY(c, stop ? 0 : dt, 12), scale: sc, y: 0, sq: 1, pitch: 0, roll: 0, way: 0, lean: 0, long: 1, flash: 0, bare: c.bare });
-    const body = this.physics?.props.get(c);
-    if (body) this.poseBody(body);
-    const lift = body ? max(0, this.v.y - c.r) : 0;
+    const body = this.physics?.props.get(c), spring = c.shove?.up;
+    let lift = 0;
+    if (body) {
+      this.poseBody(body);
+      lift = max(0, this.v.y - c.r);
+    } else if (spring && c.state === 'walk' && !c.air && c.stun > 0) {
+      const age = (tick - c.shove.tick + this.alpha) * STEP;
+      lift = max(0, age * (spring - 9 * age));
+    }
     let k = 'march', tt = this.beat * (c.type === 'zoomie' ? 2 : 1), heavy = big ? 1 : 0;
     if (c.air > 0) {
       // In the air he stretches along the way he is going, and tumbles.
@@ -648,11 +655,14 @@ export class View {
       if (a.age < 0.7) { const w = a.k * exp(-a.age * 8); o.sq *= 1 - 0.4 * w * cos(a.age * 26); if (stop || a.age < 0.09) o.flash = stop ? 1 : 1 - a.age / 0.09; if (!(c.air > 0) && c.state !== 'netted') { o.way = a.way; o.lean = 0.55 * w; o.long = max(o.long, 1 + 0.3 * w * (a.age < 0.04 ? 0 : 1)); } }
       if (a.thump < 0.6) o.sq *= 1 - 0.5 * exp(-a.thump * 9) * cos(a.thump * 22);
     }
-    if (body) {
+    if (lift > .005) {
       o.y += lift;
-      // Keep the face readable. Only lean into the impulse while airborne.
-      o.way = atan2(c.shove.x, c.shove.z);
-      o.lean += min(.48, lift * 1.4) * hypot(this.q.x, this.q.z);
+      if (spring) { k = 'flail'; tt = v; }
+      else {
+        // Keep the face readable. Only lean into the impulse while airborne.
+        o.way = atan2(c.shove.x, c.shove.z);
+        o.lean += min(.48, lift * 1.4) * hypot(this.q.x, this.q.z);
+      }
     }
     const ps = poseOf(k, tt, heavy); if (c.carry) { ps.armL[0] = ps.armR[0] = -2.8; ps.armL[2] = 0.2; ps.armR[2] = -0.2; }
     if (c.state !== 'hole') this.shadows.blob(o.x, o.z, big ? 1.05 : 0.44, o.y); this.troupes[c.type].push(o, ps); return o.y;
@@ -672,7 +682,7 @@ export class View {
       if (far) { for (const n of ['grunt', 'zoomie', 'chonk']) R[n].split(); this.drawHelmets(0, sim, true); }
       for (const c of sim.cats) {
         if (near(c) === far) continue;
-        const y = this.drawCat(c, dt, t, at); if (c.carry && y !== null) { const p = at(c); wheel(p.x, 1.55 * SIZE[c.type] + y, p.z); }
+        const y = this.drawCat(c, dt, t, at, sim.tick); if (c.carry && y !== null) { const p = at(c); wheel(p.x, 1.55 * SIZE[c.type] + y, p.z); }
         // The ground jumps a little every time Big Chonk puts a foot down.
         if (this.onBeat && c.type === 'chonk' && c.state === 'walk' && c.stun <= 0 && c.sit <= 0 && c.stop <= 0 && dt > 0) { this.fx.ringOf(c.x, c.z, 0.8, 'puff', 6, 0xc9b4d8, { v: 1.8, up: 0.7, size: 0.4 }); this.recoil.dip(0.07, c); }
       }
