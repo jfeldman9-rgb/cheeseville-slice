@@ -1,4 +1,4 @@
-// /workspace/cheeseville_horde/gfx_tools/one.sh 480 node tools/opt-phone-sweep.mjs [landscape-low portrait-low landscape portrait]
+// /workspace/cheeseville_horde/gfx_tools/one.sh 480 node tools/opt-phone-sweep.mjs [landscape-low portrait-low landscape portrait wide-low-bella]
 // Count the actual three.js submissions for a whole good-bot night. This
 // checks the scene budgets. Use a device for performance measurements.
 import assert from 'node:assert/strict';
@@ -38,20 +38,32 @@ async function night(extra) {
       peak.pictures.push(tick);
     }
   }
-  return { ...peak, gl: gl.getError(), errors: __slice.errors };
+  return { ...peak, hero: !!v.hero.puppet, gl: gl.getError(), errors: __slice.errors };
 }
 
 async function sweep(browser, url, name, extra = []) {
-  const [size, low] = name.split('-');
-  const { page, close, log } = await open(browser, url, SIZES[size], {
-    query: 'debug&keep&stats=1&tier=phone' + (low ? '&cam=low' : ''), dpr: 3,
-    before: () => Object.defineProperty(navigator, 'platform', { value: 'iPhone' }),
+  const [size, low, bella] = name.split('-');
+  const { page, close, log } = await open(browser, url, size === 'wide' ? [932, 430] : SIZES[size], {
+    query: 'debug&keep&stats=1&tier=phone' + (low ? '&cam=low' : '') + (bella ? '&bella=glb' : ''), dpr: 3,
+    before: () => {
+      Object.defineProperty(navigator, 'platform', { value: 'iPhone' });
+      if (!new URLSearchParams(location.search).has('bella')) return;
+      // Give the body and the outline distinct material IDs under shots.mjs.
+      const roll = Math.random;
+      let id = 1;
+      Math.random = () => /generateUUID/.test(new Error().stack)
+        ? (id = id * 48271 % 2147483647) / 2147483647 : roll();
+    },
   });
   let p;
-  try { p = await page.evaluate(night, extra); } finally { await close(); }
+  try {
+    if (bella) await page.waitForFunction(() => ['ready', 'on'].includes(__cv.view.hero.state), null, { polling: 100, timeout: 18000 });
+    p = await page.evaluate(night, extra);
+  } finally { await close(); }
   console.log(name, p.frames, 'frames, peaks', p.calls, 'draws,', p.triangles, 'triangles at tick', p.tick,
     p.memory.toFixed(4), 'MiB,', p.cats, 'cats,', p.pictures.length, 'rasterized');
   assert.deepEqual([p.gl, ...p.errors, ...log], [0]);
+  assert.equal(p.hero, !!bella);
   assert.equal(p.frames, 8221, 'bot did not finish the measured interval');
   // If a scene change shifts the peak, render it on the next pass too.
   if (!extra.length && !p.pictures.includes(p.tick)) return sweep(browser, url, name, [p.tick]);
@@ -65,7 +77,7 @@ try {
   const browser = await launch();
   try {
     for (const name of args.length ? args : views) {
-      assert.ok(views.includes(name), name);
+      assert.ok(views.includes(name) || name === 'wide-low-bella', name);
       await sweep(browser, site.url, name);
     }
   } finally { await browser.close(); }
