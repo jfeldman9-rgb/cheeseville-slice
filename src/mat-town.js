@@ -164,6 +164,10 @@ const BODY = `
     if (leafy) {                              // light comes through a leaf, green and soft: moon from behind, and any lantern near by
       float sky; vec3 v = normalize(cameraPosition - p); vec4 lamp = lantern(p, n, sky); c += alb * vec3(1.05, 1.2, .5) * (uMoon * key * .34 * pow(max(dot(-v, uMoonDir) * .5 + .5, 0.), 1.5) + uLamp * min(lamp.w, 1.2) * .5 * (1. - .7 * morning(p))) * (.35 + .65 * ao); c = below(c);
     }
+    // The wind-bent pines behind the gate share the haze of the first
+    // ridge. Leave the dark road below them clear for approaching eyes.
+    float passAir = smoothstep(23., 42., -p.z) * smoothstep(3.4, 7.1, p.y);
+    c = mix(c, uHaze * (.61 + .18 * n.y) + uMist * .23, .42 * passAir);
   }`;
 // A light night breeze: leaves lean with slow gusts that cross the town, and flutter at their tips. Leaves carry how far they move in the third byte of `look`.
 const SWAY = `#include <begin_vertex>

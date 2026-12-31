@@ -126,3 +126,37 @@ test('street and town use the same two material samplers without extra passes', 
     assert.ok(shader.fragmentShader.includes('sampleSurface('));
   }
 });
+
+test('the alpine heightmap matches the rendered relief, with real cloud cover and two lit rims', async () => {
+  const { RIDGES } = await import('../assets/bake/ridges.js');
+  const rock = decode('env/ridges', 512, false), bank = decode('env/clouds', 512, true);
+  assert.equal(rock.bytes + bank.bytes, 524328);
+  assert.ok(rock.download + bank.download < 175000);
+  assert.equal(RIDGES.length, 64 * 64);
+  assert.ok(Math.max(...RIDGES) - Math.min(...RIDGES) > 150);
+  let diff = 0, covered = 0, open = 0, left = 0, right = 0;
+  const [rockPixels] = rock.rgba, [cloud] = bank.rgba;
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+    let sum = 0;
+    for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) {
+      const k = ((y * 8 + j) * 512 + x * 8 + i) * 4;
+      sum += rockPixels[k];
+      if (cloud[k + 3] > 170) covered++;
+      if (cloud[k + 3] < 12) open++;
+      const side = cloud[k] - cloud[k + 1];
+      if (side > 20) left++;
+      if (side < -20) right++;
+    }
+    diff += Math.abs(sum / 64 - RIDGES[y * 64 + x]);
+  }
+  assert.ok(diff / RIDGES.length < 8, 'ridge and hillside disagree');
+  assert.ok(covered > 40000 && open > 100000, 'both banks and open sky');
+  assert.ok(left > 4000 && right > 4000, 'both directions of light');
+});
+
+test('asset loading leaves browser module evaluation synchronous', () => {
+  for (const name of ['assets', 'ground', 'world', 'sprites', 'ktx', 'ktx-sheet', 'pbr', 'backdrop']) {
+    const code = read('src/' + name + '.js').toString();
+    assert.doesNotMatch(code, /^(?!.*\basync\b)(?!\/\/)\S.*\bawait\b/m, name);
+  }
+});
