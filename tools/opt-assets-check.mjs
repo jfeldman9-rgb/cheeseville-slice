@@ -1,5 +1,5 @@
 // Exercise the real shaders, workers, texture formats and fallbacks. Run from the repository with
-// /workspace/cheeseville_horde/gfx_tools/one.sh 300 node tools/opt-assets-check.mjs [etc low png missing bella]
+// /workspace/cheeseville_horde/gfx_tools/one.sh 300 node tools/opt-assets-check.mjs [etc low png missing stalled bella]
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { launch, open, serve, SIZES } from './shots.mjs';
@@ -16,12 +16,24 @@ function constrain(mode) {
   if (mode === 'missing') {
     const get = window.fetch;
     window.fetch = function (input, options) {
-      if (/\/(gate_plan|finish|sheet|clouds)\.ktx2$/.test(input.url || input)) {
+      if (/\/finish\.ktx2$/.test(input.url || input)) return Promise.resolve(new Response('truncated'));
+      if (/\/(gate_plan|sheet|clouds)\.ktx2$/.test(input.url || input)) {
         return Promise.resolve(new Response('missing', { status: 404 }));
       }
       return get.call(this, input, options);
     };
   }
+  const post = Worker.prototype.postMessage, stop = Worker.prototype.terminate;
+  window.__basis = { started: 0, stopped: 0 };
+  Worker.prototype.postMessage = function (message, ...args) {
+    if (message?.transcoderBinary) { this.basis = true; __basis.started++; }
+    if (this.basis && mode === 'stalled' && message?.type === 'transcode') return;
+    return post.call(this, message, ...args);
+  };
+  Worker.prototype.terminate = function () {
+    if (this.basis) __basis.stopped++;
+    return stop.call(this);
+  };
 }
 
 function snapshot() {
@@ -49,6 +61,7 @@ function snapshot() {
     formats: maps.filter(t => t.isCompressedTexture).map(t => t.format),
     png: paths.filter(p => /\/(gate_plan|gate_shade|stone|sheet)\.png$/.test(p)).length,
     wasm: paths.filter(p => p.endsWith('/basis_transcoder.wasm')).length,
+    workers: __basis,
     models: paths.filter(p => p.endsWith('/chr_bella.glb')).length,
     samplers: Math.max(...r.info.programs.map(count)), gl: gl.getError(), errors: __slice.errors,
   };
@@ -88,6 +101,9 @@ async function trial(browser, url, mode) {
       assert.equal(p.hero, bella);
       assert.equal(p.models, +bella);
       assert.equal(p.wasm, +(mode !== 'png'));
+      assert.equal(p.workers.stopped, p.workers.started);
+      assert.ok(p.workers.started <= 2);
+      if (packed || mode === 'stalled') assert.ok(p.workers.started > 0);
       assert.equal(p.png, packed ? 0 : 4);
       assert.deepEqual(p.layers, packed ? [4, 4] : []);
       assert.equal(p.sky, packed ? 2 : 0);
@@ -123,7 +139,7 @@ async function trial(browser, url, mode) {
   } finally { await close(); }
 }
 
-const args = process.argv.slice(2), modes = ['etc', 'low', 'png', 'missing', 'bella'];
+const args = process.argv.slice(2), modes = ['etc', 'low', 'png', 'missing', 'stalled', 'bella'];
 const site = await serve(fileURLToPath(new URL('../', import.meta.url)));
 try {
   const browser = await launch();

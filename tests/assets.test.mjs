@@ -12,7 +12,7 @@ const file = path => new URL('../' + path, import.meta.url);
 const read = path => readFileSync(file(path));
 registerHooks({ resolve: (name, from, next) => name === 'three'
   ? { url: file('vendor/three.module.js').href, shortCircuit: true } : next(name, from) });
-const T = await import('three'), { maps, textureBytes } = await import('../src/ktx.js');
+const T = await import('three'), { maps, textureBytes, withKTX2 } = await import('../src/ktx.js');
 const basis = createRequire(import.meta.url)('../vendor/addons/libs/basis/basis_transcoder.js');
 const decoder = await basis({ wasmBinary: new Uint8Array(read('vendor/addons/libs/basis/basis_transcoder.wasm')) });
 decoder.initializeBasis();
@@ -90,6 +90,30 @@ test('exact mip storage including narrow images and the unsupported-device fallb
   const c = new T.CompressedTexture([{ data: new Uint8Array(64) }, { data: new Uint8Array(16) }], 8, 8);
   assert.equal(textureBytes(c), 80);
   assert.equal(await maps(null, ['fx/sheet']), null);
+});
+
+test('simultaneous clients share the Basis pool until the last one finishes, even after a timeout', async () => {
+  const renderer = { extensions: { has: () => false } };
+  let loader, release, finishInit, disposed = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  const work = withKTX2(renderer, ktx => {
+    loader = ktx;
+    // Stand in for the slow WASM fetch, without starting workers in Node.
+    ktx.transcoderPending = new Promise(resolve => { finishInit = resolve; });
+    ktx.dispose = () => { disposed++; };
+    return gate;
+  });
+  const second = await withKTX2(renderer, ktx => ktx);
+  assert.equal(second, loader);
+  await assert.rejects(withKTX2(renderer, () => gate, 5), /Basis timeout/);
+  assert.equal(disposed, 0);
+  release();
+  await work;
+  assert.equal(disposed, 0, 'the transcoder URL does not exist yet');
+  finishInit();
+  await Promise.resolve();
+  assert.equal(disposed, 1);
+  assert.notEqual(await withKTX2(renderer, ktx => ktx), loader);
 });
 
 test('four independent material layers have real relief, pigment, roughness and cavity shading', () => {
