@@ -480,8 +480,9 @@ export class Sim {
       this.hit(c, third ? 2 : 1, sin(a), cos(a), third ? 0 : 2.5, 'bella');
       if (this.active(c) && c.type !== 'chonk' && !this.toss(c, b.face) && third) {
         // Launches lean toward a primed trap when there is one ahead.
-        const it = this.trapNear(c, 8, b.face) || { x: c.x + sin(b.face) * 4, z: c.z + cos(b.face) * 4 };
-        this.launch(c, it.x, it.z, 0.55);
+        const it = this.trapNear(c, 8, b.face);
+        this.launch(c, it?.x ?? c.x + sin(b.face) * 4, it?.z ?? c.z + cos(b.face) * 4, .55);
+        c.freeFlight = !it;
         c.stun = max(c.stun, 1.6);
       }
       c.stop = c.type === 'chonk' ? STOP.chonk : third ? STOP.third : STOP.light;
@@ -699,6 +700,7 @@ export class Sim {
     this.emit('drop', { id: c.id, x: c.x, z: c.z });
   }
   launch(c, x, z, time, soft = false) {
+    c.freeFlight = false;
     c.soft = soft; c.air = time; c.airT = time; c.vx = (x - c.x) / time; c.vz = (z - c.z) / time; c.kx = c.kz = 0; c.launched = time + 1; c.attack = 0;
     if (c.state !== 'walk') { c.state = 'walk'; c.t = 0; }
     this.emit('launch', { id: c.id, x: c.x, z: c.z, dx: c.vx / (hypot(c.vx, c.vz) || 1), dz: c.vz / (hypot(c.vx, c.vz) || 1), soft, cat: c.type });
@@ -727,7 +729,12 @@ export class Sim {
       return;
     }
     if (c.air > 0) {
-      c.air -= dt; c.x += c.vx * dt; c.z += c.vz * dt;
+      c.air -= dt;
+      // A free throw slides along a facade instead of travelling inside
+      // the house until landing. His feet clear the kerb in the air.
+      // Deliberate lobs and the Great Move still go over the rail.
+      if (c.freeFlight) this.moveBy(c, c.vx * dt, c.vz * dt, 0);
+      else { c.x += c.vx * dt; c.z += c.vz * dt; }
       if (c.air <= 0) { c.air = 0; this.settle(c, min(c.r, 0.5)); this.route(c); this.emit('land', { id: c.id, x: c.x, z: c.z, dx: c.vx / (hypot(c.vx, c.vz) || 1), dz: c.vz / (hypot(c.vx, c.vz) || 1), soft: c.soft, cat: c.type }); this.trapUnder(c); }
       return;
     }

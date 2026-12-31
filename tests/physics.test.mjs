@@ -85,6 +85,21 @@ test('a dropped wheel keeps the hit direction, rebounds, settles and can be reco
   assert.equal(s.stats.recovered, 1);
 });
 
+test('a free Crown Combo throw skims the wall without entering a house and snapping back', () => {
+  const s = district();
+  const c = Object.assign(s.spawn('grunt', 'main'), { x: 2.5, z: 8, hp: 9 });
+  Object.assign(s.bella, { x: 1.5, z: 7.5, face: Math.atan2(1, .5), combo: 3 });
+  s.crown();
+  assert.ok(c.air > 0);
+  for (let i = 0; i < 60 && c.air > 0; i++) {
+    const x = c.x, z = c.z;
+    s.stepCat(c, STEP);
+    assert.ok(s.walkable(c.x, c.z, 0));
+    assert.ok(Math.hypot(c.x - x, c.z - z) < .5);
+  }
+  assert.ok(c.air === 0 && c.z > 9 && s.walkable(c.x, c.z, c.r));
+});
+
 test('the turntable carries loose wheels around and turns their momentum too', () => {
   const s = district(), o = roller('drop', 2, 0, 3, 0);
   s.dropped.push(o);
