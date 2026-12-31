@@ -112,7 +112,8 @@ export class GateMesh {
     return acrossStreet(a, b);
   }
 
-  // Only build the graph the first time a straight trip is obstructed.
+  // The initial cat graph is primed during the dive. Other profiles and
+  // new wall layouts build on the first obstructed trip.
   build() {
     const corners = [...bends];
     for (const b of this.boxes) for (const x of [b.x0 - .08, b.x1 + .08]) for (const z of [b.z0 - .08, b.z1 + .08])

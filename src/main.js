@@ -108,6 +108,9 @@ function startNight() {
   sim.isVisible = (x, z) => view.mode === 'night' && view.visible(x, z);
   if (params.has('stress')) for (let i = 0; i < 20; i++) { const c = sim.spawn('grunt', 'main'); c.x = (i % 5) - 2; c.z = -14 + Math.floor(i / 5) * 2; c.px = c.x; c.pz = c.z; sim.route(c); }
   view.newNight(); view.focus.set(sim.bella.x, 0, sim.bella.z); view.yaw = 0; view.mood = 'night'; view.setMode('night', 3.2); setState('drop');
+  // Warm the first visibility graph during the dive, before a crowded
+  // street can spend a gameplay frame building it for the first time.
+  sim.nav.mesh(sim.court.pos).build();
 }
 // Indy's tips. Short, one at a time, and each only once a night.
 const HINTS = [
