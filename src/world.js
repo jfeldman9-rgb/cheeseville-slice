@@ -29,8 +29,8 @@ export class World {
   }
   // View counts RGBA banners directly. Sprites starts the shared downloads
   // once a renderer is available and accounts for their actual mip sizes.
-  dress(renderer) { return this.land.start(renderer); }
-  assetBytes() { return this.land.textures.reduce((n, t) => n + textureBytes(t), 0); }
+  dress(renderer, bakes) { return this.land.start(renderer, bakes); }
+  assetBytes() { return [...this.land.textures, ...this.land.surfaces].reduce((n, t) => n + textureBytes(t), 0); }
   lights() {
     const s = this.scene;
     // One real light. Its brightness is fixed because paint.js only asks it "is this spot in the moon's shadow?"

@@ -171,7 +171,7 @@ export class Sprites {
     this.u = { uTime: { value: 0 }, tSheet: { value: dots() }, uSheetRA: { value: 0 }, uReach: { value: new Float32Array(64).fill(1) }, uFig: LIGHT.uFig, uFigMoon: LIGHT.uFigMoon, uLamp: LIGHT.uLamp, uLampK: LIGHT.uLampK, uBox: LIGHT.uBox, tGlow: LIGHT.tGlow };
     const m = this.mesh = new T.Mesh(g, new T.ShaderMaterial({ name: 'sprites', vertexShader: VERT, fragmentShader: FRAG, uniforms: this.u, transparent: true, premultipliedAlpha: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true })); m.name = 'effect sprites'; m.frustumCulled = false; m.visible = false; m.renderOrder = 6; view.scene.add(m);
     if (view.fx) view.fx.sprites = this;
-    this.dressed = Promise.all([view.world?.dress?.(view.renderer), this.load()]);
+    this.dressed = Promise.all([view.world?.dress?.(view.renderer, view.bakes), this.load()]);
   }
   // Plain dots until either the compressed atlas or the two-channel fallback is ready.
   async load() {

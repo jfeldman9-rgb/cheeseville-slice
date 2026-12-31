@@ -1,10 +1,26 @@
 // Houses, walls, trees, traps: anything that stands still. Says what each surface is made of; light.js does the lighting.
 //
 // The first byte of `look` names the skin (SKIN in kit.js), so stone, plaster, wood, roofs and leaves are each painted their own way from where a spot is in the
-// world. There are no pictures and no UVs: a shape only has to say what it is. Skin 0 is plain paint, 38 a jewel, 255 something lamplit from inside.
+// world. The roofs carry tile coordinates and the other materials are projected onto the faces. Skin 0 is plain paint, 38 a jewel, 255 something lamplit from inside.
+import { PBR, SURFACE } from './pbr.js';
 import { material } from './light.js';
 
-const PARS = `
+const PARS = SURFACE + `
+// The first layer replaces the startup wall bake. A common relief also
+// shows through worn plaster and fills the shaded interiors of hedges.
+Surface masonry(vec2 uv) {
+  if (uPbr > .5) {
+    Surface s = sampleSurface(uv, COBBLE);
+    s.dye /= vec3(.425, .43, .52);
+    return s;
+  }
+  vec4 s = texture2D(tStone, uv);
+  float deep = smoothstep(.1, .46, s.z);
+  vec3 own = mix(vec3(.76, .84, 1.12), vec3(1.2, .98, .84), smoothstep(.3, .95, s.w)) * (.6 + .66 * s.w);
+  own *= 1. + .4 * smoothstep(.62, .92, s.z);
+  return Surface(mix(vec3(.2, .17, .27), own, deep), s.xy * 2. - 1., .16 + .13 * s.z, .5 + .5 * deep);
+}
+
 float dice(vec2 c) { return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
 // A row of goods on a shelf at y = 0, each in a place of its own, s wide: a wheel of cheese on its edge, two lying on each other, a pair of bottles, or a jar.
 // x: how much of this spot they cover. y: 1 for cheese. aa: the width of a soft edge.
@@ -27,12 +43,21 @@ void roof(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 p, 
   vec3 down = normalize(cross(cross(vec3(0., 1., 0.), n), n)), side = normalize(cross(n, down));
   alb = rind * mix(vec3(.8), vec3((.34 + .66 * edge) * (.62 + .62 * own) * (.5 + .5 * over) * (1. + .55 * (1. - smoothstep(.1, .3, abs(lip - .17))))), seen) * (.78 + .44 * g.r);
   n = normalize(n + (down * (1. - edge) * 1.15 + side * w * 1.1 * edge + side * (own - .5) * .22) * seen);
+  if (uPbr > .5) {
+    // Same half-tile stagger and curved lip as the painted rows. The UVs
+    // run uphill, so the normal's second axis points against down.
+    Surface tile = sampleSurface(vec2(u, v) * .125, ROOF_TILE);
+    alb *= mix(vec3(1.), clamp(tile.dye / vec3(.706, .33, .096), .44, 1.64), .68);
+    n = normalize(n + (side * tile.tilt.x - down * tile.tilt.y) * .84);
+    ao *= mix(1., tile.occlusion, .76);
+    sm = tile.smoothness;
+  }
   // It is cheese, so here and there it has holes.
   vec2 q = vec2(u * .31 + id * .146, v * .3 + id * .062), c = floor(q); float h = dice(c + .5);
   if (h > .52) { vec2 d = (q - c - .5 - (vec2(dice(c + 1.7), dice(c + 3.1)) - .5) * .5) * vec2(1.45, 1.2); float R = .1 + .13 * fract(h * 7.7), l = length(d), in_ = 1. - smoothstep(R - .035, R, l), ring = (1. - smoothstep(R, R + .05, l)) * (1. - in_);
     n = normalize(mix(n, normalize(n - (side * -d.x * sign(1.) + down * d.y) / R * .95), in_)); alb = mix(alb, rind * vec3(.62, .5, .4) * (.35 + .65 * smoothstep(-R, R, -d.y)), in_); alb *= 1. + .5 * ring; ao *= 1. - .4 * in_; }
   // Moss creeps up from the eaves in the damp.
-  float moss = smoothstep(.64, .84, g.a * .55 + fine * .3 + .3 * smoothstep(2.2, 0., v)); alb = mix(alb, vec3(.07, .12, .045) * (.6 + fine), moss * .6); sm = mix(.15 + .3 * own, .08, moss) * mix(1., edge, seen); ao *= mix(1., .55 + .45 * over, seen);
+  float moss = smoothstep(.64, .84, g.a * .55 + fine * .3 + .3 * smoothstep(2.2, 0., v)); alb = mix(alb, vec3(.07, .12, .045) * (.6 + fine), moss * .6); sm = mix(mix(.15 + .3 * own, sm, uPbr * .72), .08, moss) * mix(1., edge, seen); ao *= mix(1., .55 + .45 * over, seen);
 }
 void surface(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 p) {
   int skin = int(vLook.x * 255. + .5); vec3 a = abs(n); bool top = a.y > .72, side = a.x > a.z; vec2 uv = top ? p.xz : side ? p.zy : p.xy; vec3 t = !top && side ? vec3(0., 0., 1.) : vec3(1., 0., 0.), b = top ? vec3(0., 0., 1.) : vec3(0., 1., 0.);
@@ -40,9 +65,10 @@ void surface(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 
   vec4 g = texture2D(tGrain, uv * .19); float fine = texture2D(tGrain, uv * .83).g, edge = 1. - smoothstep(.86, .99, max(a.x, max(a.y, a.z)));           // edge: a corner that has been taken off
   if (skin == 20) { roof(alb, n, sm, ao, p, fine, g); return; }
   if (skin == 10 || skin == 30 || skin == 36) {                                     // laid stones, and flagstones
-    vec4 s = texture2D(tStone, uv * (skin == 30 ? vec2(.13) : vec2(.15, .19)) + .31); vec2 d = s.xy * 2. - 1.; float deep = smoothstep(.1, .46, s.z);
-    n = normalize(n + (t * d.x + b * d.y) * (skin == 30 ? .8 : 1.2)); vec3 own = mix(alb * vec3(.76, .84, 1.12), alb * vec3(1.2, .98, .84), smoothstep(.3, .95, s.w)) * (.6 + .66 * s.w); own *= 1. + .4 * smoothstep(.62, .92, s.z);
-    alb = mix(alb * vec3(.2, .17, .27), own, deep); ao *= .5 + .5 * deep; sm = .16 + .24 * s.z * g.a;
+    Surface s = masonry(uv * (skin == 30 ? vec2(.13) : vec2(.15, .19)) + .31);
+    float deep = smoothstep(.48, .94, s.occlusion);
+    n = normalize(n + (t * s.tilt.x + b * s.tilt.y) * (skin == 30 ? .8 : 1.2));
+    alb *= s.dye; ao *= s.occlusion; sm = s.smoothness * (.78 + .42 * g.a);
     float moss = smoothstep(.5, .78, g.a * .62 + (1. - deep) * .3 + fine * .2 - .16 * max(p.y, 0.)); alb = mix(alb, vec3(.05, .115, .06) * (.5 + fine), moss * .7);
   } else if (skin == 12) {                                            // one dressed stone: pitted, and pale where its edges are worn
     vec2 q = uv * .47 + .13; float soft = texture2D(tGrain, q).r, chip = smoothstep(.4, .2, texture2D(tGrain, uv * .71 + .37).r); vec2 lean = soft - vec2(texture2D(tGrain, q + vec2(.014, 0.)).r, texture2D(tGrain, q + vec2(0., .014)).r);
@@ -51,18 +77,42 @@ void surface(inout vec3 alb, inout vec3 n, inout float sm, inout float ao, vec3 
   } else if (skin == 14) {                                            // lime plaster. Where it has come off, the stones behind it show
     float gone = g.a * .72 + texture2D(tGrain, uv * .47).r * .34 + .26 * smoothstep(1.75, .9, p.y), k = smoothstep(.93, .955, gone), rim = smoothstep(.86, .93, gone) * (1. - k); float run = texture2D(tGrain, vec2(uv.y * .13, uv.x * .7)).b;
     alb *= (.8 + .34 * g.r) * (.86 + .24 * run); alb *= mix(vec3(1.), vec3(.74, .7, .8), smoothstep(1.7, .85, p.y) * (.4 + .6 * run)); n = normalize(n + bump(uv * .83, fine, t, b) * .7); alb *= 1. + .3 * rim;
-    if (k > 0.) { vec4 s = texture2D(tStone, uv * vec2(.19, .24) + .31); vec2 d = s.xy * 2. - 1.; float deep = smoothstep(.1, .46, s.z); alb = mix(alb, mix(vec3(.035, .026, .05), vec3(.27, .2, .33) * (.55 + .7 * s.w), deep), k); n = normalize(n + (t * d.x + b * d.y) * 1.1 * k); ao *= mix(1., (.5 + .5 * deep) * smoothstep(.93, 1.02, gone + .02), k * .6); }
+    if (k > 0.) {
+      Surface s = masonry(uv * vec2(.19, .24) + .31);
+      alb = mix(alb, vec3(.24, .18, .29) * s.dye, k);
+      n = normalize(n + (t * s.tilt.x + b * s.tilt.y) * 1.1 * k);
+      ao *= mix(1., s.occlusion * smoothstep(.93, 1.02, gone + .02), k * .6);
+    }
   } else if (skin == 16 || skin == 18) {                              // wood. 16: the grain runs upward, 18: along
-    vec2 w = (skin == 16) != top ? uv.yx : uv; w += .02 * (g.rg - .5); float s = texture2D(tGrain, w * vec2(.2, 1.25)).b, s2 = texture2D(tGrain, w * vec2(.2, 1.25) + vec2(0., .02)).b, crack = smoothstep(.36, .24, texture2D(tGrain, w * vec2(.11, .72) + .4).b);
-    alb *= (.52 + .92 * s) * (.82 + .36 * g.r) * (1. - .55 * crack); alb = mix(alb, alb * vec3(1.35, 1.2, 1.05) + vec3(.012, .008, .006), edge * (.35 + .65 * s)); n = normalize(n + (skin == 16 ? t : b) * (s - s2) * 1.1); sm = .14 + .26 * s;
+    bool vertical = (skin == 16) != top;
+    vec2 w = vertical ? uv.yx : uv;
+    if (uPbr > .5) {
+      Surface s = sampleSurface(w * vec2(.32, .53), TIMBER);
+      vec2 tilt = vertical ? s.tilt.yx : s.tilt.xy;
+      alb *= woodTint(s.dye) * (.87 + .28 * g.r) * (1. + vec3(.31, .17, .07) * edge);
+      n = normalize(n + (t * tilt.x + b * tilt.y) * 1.3);
+      sm = s.smoothness; ao *= s.occlusion;
+    } else {
+      w += .02 * (g.rg - .5); float s = texture2D(tGrain, w * vec2(.2, 1.25)).b, s2 = texture2D(tGrain, w * vec2(.2, 1.25) + vec2(0., .02)).b, crack = smoothstep(.36, .24, texture2D(tGrain, w * vec2(.11, .72) + .4).b);
+      alb *= (.52 + .92 * s) * (.82 + .36 * g.r) * (1. - .55 * crack); alb = mix(alb, alb * vec3(1.35, 1.2, 1.05) + vec3(.012, .008, .006), edge * (.35 + .65 * s)); n = normalize(n + (skin == 16 ? t : b) * (s - s2) * 1.1); sm = .14 + .26 * s;
+    }
   } else if (skin == 22) {                                            // garden soil
     alb *= .45 + 1.1 * fine * (.5 + g.r); n = normalize(n + bump(uv * .83, fine, t, b) * 3.); sm = .1;
   } else if (skin == 24) {                                            // leaves: the third byte is how far the wind moves them
     alb *= .82 + .36 * fine; sm = .2;
   } else if (skin == 34) {                                            // the inside of a bush: leaves too deep to be worth building
-    vec4 s = texture2D(tStone, uv * vec2(.92, 1.2) + .17); vec2 d = s.xy * 2. - 1.; float up = smoothstep(.06, .5, s.z); alb *= (.3 + .7 * up) * (.55 + .95 * s.w); n = normalize(n + (t * d.x + b * d.y) * 1.3 - b * .15); ao *= .45 + .55 * up; sm = .2;
+    Surface s = masonry(uv * vec2(.92, 1.2) + .17);
+    alb *= .26 + .72 * s.dye.g;
+    n = normalize(n + (t * s.tilt.x + b * s.tilt.y) * 1.3 - b * .15);
+    ao *= s.occlusion; sm = .2;
   } else if (skin == 26) {                                            // cheese rind and clay: waxy, a little uneven
     alb *= (.8 + .36 * g.r) * (1. + .3 * edge); n = normalize(n + bump(uv * .83, fine, t, b) * .5);
+    if (uPbr > .5 && sm > .48) {
+      Surface s = sampleSurface(uv * 1.18, CHEESE);
+      alb *= clamp(s.dye / vec3(.88, .55, .16), .22, 1.34);
+      n = normalize(n + t * s.tilt.x + b * s.tilt.y);
+      sm = s.smoothness; ao *= s.occlusion;
+    }
   } else if (skin == 28) alb *= (.8 + .34 * g.r) * (.88 + .22 * fine);     // cloth
   else if (skin == 32) {                                              // the dark country outside: a meadow, and a cart track that winds past the south wall
     // Blades run up the picture in two sizes and lean this way and that with the ground.
@@ -122,7 +172,7 @@ const SWAY = `#include <begin_vertex>
     transformed += vec3(gust * .075 + flick * .014, -abs(gust) * .018 + flick * .009, gust * .03 + flick * .012) * look.z;
   }`;
 export function town(o = {}) {
-  const m = material('town', { vertex: 'uniform float uTime;', pars: PARS, body: BODY }, { vertexColors: true, ...o }), before = m.onBeforeCompile;
+  const m = material('town', { vertex: 'uniform float uTime;', pars: PARS, body: BODY, uniforms: PBR }, { vertexColors: true, ...o }), before = m.onBeforeCompile;
   m.onBeforeCompile = (s, r) => { before.call(m, s, r); s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', SWAY); }; return m;
 }
 // Banners: cloth with a picture on it, lit like everything else, that swings from its top edge. color.r is how far each corner may swing.

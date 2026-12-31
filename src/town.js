@@ -7,7 +7,7 @@ import { Builder, G } from './geom.js';
 import { town } from './paint.js';
 import { banner } from './mat-town.js';
 import { Fixed, cacheOrder } from './batch.js';
-import { Kit, INK, trim, inSight } from './kit.js';
+import { Kit, SKIN, INK, trim, inSight } from './kit.js';
 import { ivy, planting, fir, gnarl } from './foliage.js';
 import { createCharacter } from './characters.js';
 import { DIALS, BRAZIERS } from './props.js';
@@ -326,16 +326,19 @@ function gate(k) {
 }
 
 // ---------- the market, the stores and the rest of the street furniture ----------
+// Keep rind shading but give fresh cut faces the cheese finish (smoothness
+// .50). The glazed clay pots and the outside of the wheel stay at .44.
+function cutFace(k, color) { k.of('cheese', color); k.skin = SKIN.rind; return k; }
 // A hole in a cut face of cheese, r wide, looking along z.
 const hole = (k, x, y, z, r) => k.at(x, y, z, 0, () => k.of('plain', 0x8a4310).turn(0, 0, 0, [[r, 0], [0, 0.002]], 7, { low: 1.25, high: 0.45 }), PI / 2);
 // A wedge of cheese lying on its side, cut face up, with holes in it.
 function wedge(k, x, y, z, r, h, ry, color = 0xffc64a) {
-  k.at(x, y, z, ry, () => k.at(0, 0, 0, 0, () => k.of('rind', color).cut([[0, 0], [r, -r * 0.36], [r * 1.07, 0], [r, r * 0.36]], 0, h, { c: 0.02 }), -PI / 2)); k.fine(() => { k.of('plain', 0xa8620f); for (const [u, v, q] of [[0.42, 0.02, 0.1], [0.74, 0.15, 0.13], [0.8, -0.14, 0.09]]) k.at(x, y + h + 0.004, z, ry, () => k.turn(u * r, 0, v * r, [[q * r, 0], [0, -0.012]], 7, { low: 1, high: 0.6 })); });
+  k.at(x, y, z, ry, () => k.at(0, 0, 0, 0, () => cutFace(k, color).cut([[0, 0], [r, -r * 0.36], [r * 1.07, 0], [r, r * 0.36]], 0, h, { c: 0.02 }), -PI / 2)); k.fine(() => { k.of('plain', 0xa8620f); for (const [u, v, q] of [[0.42, 0.02, 0.1], [0.74, 0.15, 0.13], [0.8, -0.14, 0.09]]) k.at(x, y + h + 0.004, z, ry, () => k.turn(u * r, 0, v * r, [[q * r, 0], [0, -0.012]], 7, { low: 1, high: 0.6 })); });
 }
 // A wheel of cheese with a piece cut out of it, toward the south, so that its pale inside shows. inside: the colour of that. blue: veined with mould.
 function cutWheel(k, x, y, z, r, h, { color = INK.gold, band = 0xd9601a, inside = 0xffe39a, open = 1.15, from = -0.5, blue = false } = {}) {
   const b = h * 0.18, to = from + open; k.of('rind').vary(color, 0.05).turn(x, y, z, [[r - b, 0], [r, b], [r, h - b], [r - b, h], [0, h + 0.003]], 11, { hard: 0.6, from: to, arc: PI * 2 - open, low: 0.8 }); k.of('wax', band); k.turn(x, y, z, [[r + 0.007, h * 0.34], [r + 0.01, h * 0.66]], 11, { from: to, arc: PI * 2 - open });
-  for (const [a, s] of [[from, 1], [to, -1]]) k.at(x, y, z, a + s * PI / 2, () => { const e = -s; k.of('rind', inside).flat([0, 0, 0], [e * r, 0, 0], [e * r, h, 0], [0, h, 0], [0, 0, 1]); for (const [u, v, q] of blue ? [[0.3, 0.3, 0.05], [0.6, 0.62, 0.06], [0.8, 0.3, 0.045], [0.45, 0.75, 0.04]] : [[0.34, 0.4, 0.09], [0.7, 0.62, 0.12], [0.78, 0.24, 0.07]]) { if (blue) k.of('plain', 0x3f6f9c).star(e * u * r, v * h, 0.004, 4, q * r * 0.6, q * r * 1.5, 0.001); else hole(k, e * u * r, v * h, 0.004, q * r); } });
+  for (const [a, s] of [[from, 1], [to, -1]]) k.at(x, y, z, a + s * PI / 2, () => { const e = -s; cutFace(k, inside).flat([0, 0, 0], [e * r, 0, 0], [e * r, h, 0], [0, h, 0], [0, 0, 1]); for (const [u, v, q] of blue ? [[0.3, 0.3, 0.05], [0.6, 0.62, 0.06], [0.8, 0.3, 0.045], [0.45, 0.75, 0.04]] : [[0.34, 0.4, 0.09], [0.7, 0.62, 0.12], [0.78, 0.24, 0.07]]) { if (blue) k.of('plain', 0x3f6f9c).star(e * u * r, v * h, 0.004, 4, q * r * 0.6, q * r * 1.5, 0.001); else hole(k, e * u * r, v * h, 0.004, q * r); } });
 }
 // Small round cheeses in wax, piled up: three and one on top.
 const pile = (k, x, y, z, r, colors) => { for (const [i, [u, v, w]] of [[-0.95, 0, 0.5], [0.95, 0, 0.5], [0, 0, -0.9], [0, 1.45, 0.05]].entries()) k.of('wax', colors[i % colors.length]).turn(x + u * r, y + v * r, z + w * r, [[r * 0.45, 0], [r, r * 0.75], [r * 0.8, r * 1.5], [r * 0.12, r * 1.85], [0, r * 2.05]], 7, { hard: -1 }); };

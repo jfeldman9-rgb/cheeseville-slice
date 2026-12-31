@@ -317,9 +317,12 @@ export class Bakes {
     this.open = new T.WebGLRenderTarget(BOX.w * 15, BOX.d * 15, { depthBuffer: false, format: T.RGFormat, generateMipmaps: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter }); LIGHT.tStone.value = this.stone.texture; LIGHT.tOpen.value = this.open.texture;
   }
   pass(frag, uniforms, to) { const r = this.renderer, m = new T.ShaderMaterial({ vertexShader: QUAD_V, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false }), q = new T.Mesh(new T.PlaneGeometry(2, 2), m), s = new T.Scene(); q.frustumCulled = false; s.add(q); r.setRenderTarget(to); r.render(s, new T.Camera()); m.dispose(); q.geometry.dispose(); }
+  retireStone() {
+    this.stone.dispose(); this.stone = null; LIGHT.tStone.value = null;
+  }
   // Needs the graphics chip, so it runs again if the browser ever takes that away. still(object) says what is part of the town for good.
   run(scene, still) {
-    const r = this.renderer, was = r.getRenderTarget(); this.pass(STONES(this.size), {}, this.stone);
+    const r = this.renderer, was = r.getRenderTarget(); if (this.stone) this.pass(STONES(this.size), {}, this.stone);
     const high = new T.WebGLRenderTarget(this.open.width, this.open.height, { generateMipmaps: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter }), cam = new T.OrthographicCamera(-BOX.x0, -BOX.x0 - BOX.w, BOX.z0 + BOX.d, BOX.z0, 0, 60), hidden = [];
     // Seen from above and mirrored, so that the picture lies the way the maps do: x to the right, z upward.
     cam.position.set(0, 50, 0); cam.up.set(0, 0, 1); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
@@ -328,5 +331,5 @@ export class Bakes {
     const back = scene.background, fog = scene.fog, shadows = r.shadowMap.enabled; scene.background = null; scene.overrideMaterial = height; r.shadowMap.autoUpdate = false; r.setRenderTarget(high); r.setClearColor(0, 1); r.clear(); r.render(scene, cam); scene.overrideMaterial = null; scene.background = back; scene.fog = fog; r.shadowMap.autoUpdate = shadows; for (const o of hidden) o.visible = true;
     this.pass(OPEN, { tFrom: { value: high.texture }, uSide: { value: new T.Vector2(BOX.w, BOX.d) } }, this.open); high.dispose(); height.dispose(); r.setRenderTarget(was);
   }
-  bytes() { return this.size ** 2 * 4 * 1.33 + this.open.width * this.open.height * 2 + 128 * 128 * 4 * 1.33 + 128 * 64 * 4 * 1.33; }
+  bytes() { return (this.stone ? this.size ** 2 * 4 * 1.33 : 0) + this.open.width * this.open.height * 2 + 128 * 128 * 4 * 1.33 + 128 * 64 * 4 * 1.33; }
 }

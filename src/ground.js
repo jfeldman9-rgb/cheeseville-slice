@@ -1,6 +1,7 @@
 // Everything flat that you walk on, except the court: the paved streets, the road out of town, the cellar's boards, drains and the kerb round the court.
 import * as T from 'three';
 import { Builder, G, GAP } from './geom.js';
+import { surfaces } from './pbr.js';
 import { maps } from './ktx.js';
 import { street } from './paint.js';
 import { PAVING } from './mat-street.js';
@@ -32,6 +33,7 @@ const DRAINS = [[-2.09, 11.3], [2.09, 10.5], [-2.09, -12.3], [2.09, -9.7], [-12.
 
 export class Ground {
   constructor(scene) {
+    this.surfaces = [];
     this.textures = Object.keys(PICTURES).map(k => PAVING[k].value = texture(...PLAIN[k])); PAVING.uPackedStreet.value = 0; PAVING.tLamps.value = lamps();
     // The town, and the road that leads away from its gate.
     const g = new T.BufferGeometry(), pos = [], idx = []; for (const [x0, x1, z0, z1] of [[-18, 18, -18.9, 22.1], [-2.9, 2.9, -51, -18.9]]) { const n = pos.length / 3; pos.push(x0, 0, z0, x0, 0, z1, x1, 0, z1, x1, 0, z0); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); }
@@ -48,7 +50,13 @@ export class Ground {
   }
 
   get dressed() { return this.start(); }
-  start(renderer) { return this.loading ||= this.load(renderer); }
+  start(renderer, bakes) {
+    return this.loading ||= Promise.all([this.load(renderer), surfaces(renderer).then(maps => {
+      this.surfaces = maps;
+      // The first layer takes the place of the temporary wall relief.
+      if (maps.length) bakes?.retireStone();
+    })]);
+  }
   async load(renderer) {
     const files = Object.values(PICTURES), packed = await maps(renderer, files);
     if (packed) {

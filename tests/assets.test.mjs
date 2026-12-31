@@ -91,3 +91,38 @@ test('exact mip storage including narrow images and the unsupported-device fallb
   assert.equal(textureBytes(c), 80);
   assert.equal(await maps(null, ['fx/sheet']), null);
 });
+
+test('four independent material layers have real relief, pigment, roughness and cavity shading', () => {
+  const dye = decode('env/albedo', 1024, true, 4), finish = decode('env/finish', 1024, false, 4);
+  assert.equal(dye.bytes + finish.bytes, 8388768);
+  assert.ok(dye.download + finish.download < 1500000);
+  for (let layer = 0; layer < 4; layer++) {
+    // Check all texels, including each channel the material uses. A failed
+    // offline noise call can turn into a perfectly decodable flat KTX2.
+    const a = dye.rgba[layer], n = finish.rgba[layer], means = [], spread = [];
+    for (const [data, channels] of [[a, 4], [n, 3]]) for (let c = 0; c < channels; c++) {
+      let sum = 0, squares = 0;
+      for (let i = c; i < data.length; i += 4) { sum += data[i]; squares += data[i] ** 2; }
+      const count = data.length / 4;
+      means.push(sum / count); spread.push(Math.sqrt(squares / count - (sum / count) ** 2));
+    }
+    const [r, g, b, open, x, y, rough] = means;
+    assert.ok(spread.every(d => d > 4), 'a constant channel in layer ' + layer);
+    assert.ok(Math.abs(x - 127.5) < 2 && Math.abs(y - 127.5) < 2, 'biased normals');
+    assert.ok(open > 205 && open < 254 && rough > 100 && rough < 205);
+    assert.ok([b > r && b > g, r > 110 && r < 155, r > 155 && r < 200, r > 205 && g > 120][layer],
+      'expected slate, oak, tiles and cheese in this order');
+  }
+});
+
+test('street and town use the same two material samplers without extra passes', async () => {
+  const { PBR } = await import('../src/pbr.js');
+  const { street } = await import('../src/mat-street.js'), { town } = await import('../src/mat-town.js');
+  for (const m of [street({}, 'paved'), street({}, 'court'), street({}, 'laid'), town()]) {
+    const shader = { uniforms: {} };
+    m.onBeforeCompile(shader);
+    for (const key of Object.keys(PBR)) assert.equal(shader.uniforms[key], PBR[key]);
+    assert.match(shader.fragmentShader, /highp sampler2DArray tAlbedo, tFinish/);
+    assert.ok(shader.fragmentShader.includes('sampleSurface('));
+  }
+});
