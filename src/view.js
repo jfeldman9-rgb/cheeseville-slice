@@ -7,7 +7,7 @@ import { LIGHT } from './paint.js';
 import { Effects, MAP_W, MAP_H } from './fx.js';
 import { REACT } from './react.js';
 import { nightMix } from './sky.js';
-import { SPOT, SPOTS, NODES, HOME, HOUSES, DAZE_TIME, BEAT_STEPS, NET_REARM } from './config.js';
+import { SPOT, SPOTS, NODES, HOME, HOUSES, DAZE_TIME, BEAT_STEPS, NET_REARM, ARC_R, ARC_HALF } from './config.js';
 import { nightShot, nightView, lowShot, lowView, column, Skyline, LOW_TURN, LENS, CROWD, THIN, beside } from './frame.js';
 import { heading } from './radar.js';
 import { MoveFx, RIDE_R } from './movefx.js';
@@ -30,6 +30,14 @@ import { highUp } from './kit.js';
 const { sin, cos, min, max, abs, PI, hypot, atan2, floor, round, exp } = Math;
 const PLAN_FOV = 14;               // a long lens keeps rooftops from leaning over the map
 const lerp = (a, b, k) => a + (b - a) * k, ease = t => t * t * (3 - 2 * t), clamp01 = v => min(1, max(0, v));
+// Only friends can cross a closed brass gate on foot. Lift them over
+// the actual rail, including during a turn, at their interpolated XZ.
+function gateHop(p, court) {
+  const r = hypot(p.x, p.z), d = abs(r - ARC_R);
+  if (d > 1.15) return 0;
+  const along = (p.x * cos(court.angle) + p.z * sin(court.angle)) / r;
+  return (1 - (d / 1.15) ** 2) * ease(clamp01((along - cos(ARC_HALF + .12)) * 14));
+}
 // Everyone is drawn a little larger than life, and Bella most of all, so faces still read with the camera back.
 const SIZE = { bella: 1.57, indy: 1.2, pom: 1, grunt: 1.06, zoomie: 1, chonk: 1.85 };
 const OUTLINE_R = 15;              // cats further than this from the middle of the view go without an outline
@@ -477,7 +485,7 @@ export class View {
   }
   drawFriends(dt, sim, at, t) {
     const R = this.troupes, b = sim.bella, bt = this.beat, turnY = this.turnY; let p = at(b); b.vx = p.x; b.vz = p.z;
-    const r = { x: p.x, z: p.z, yaw: turnY(b, dt, 20), scale: SIZE.bella, flash: 0 }, hurt = b.hurt > 0 && sin(t * 40) > 0 ? 0xff9aa8 : 0xffffff;     this.fx.keep('bella', true, p.x, p.z, 1.08, 0xffd95a, 0.62);
+    const r = { x: p.x, z: p.z, y: gateHop(p, sim.court), yaw: turnY(b, dt, 20), scale: SIZE.bella, flash: 0 }, hurt = b.hurt > 0 && sin(t * 40) > 0 ? 0xff9aa8 : 0xffffff;     this.fx.keep('bella', true, p.x, p.z, 1.08, 0xffd95a, 0.62);
     // Rolling, she hops onto a wheel of cheese. It goes to crumbs when the roll ends, and she drops back down.
     const rolling = b.roll > 0 && b.curl <= 0; this.up = (this.up || 0) + ((rolling ? 1 : 0) - (this.up || 0)) * (1 - Math.exp(-dt * 26)); if (this.up < 0.01) this.up = 0;
     this.moves.warm(this.renderer, this.camera, this.scene); this.moves.follow(p.x, p.z, r.yaw, rolling ? this.up : 0, dt);
@@ -485,13 +493,13 @@ export class View {
     if (this.rode && !rolling) this.fx.burst({ x: p.x, z: p.z }, 'crumb', 12, 0xffc53d, { v: 4, up: 3, y: 0.7, size: 0.14 }); this.rode = rolling;
     if (b.curl > 0) { r.sq = 0.6 + sin(t * 3) * 0.03; R.bella.push(r, poseOf('dizzy', t * 0.4)); } else if (rolling) { r.y += Math.abs(sin(t * 24)) * 0.06; r.roll = sin(t * 15) * 0.1; r.pitch = 0.12; R.bella.push(r, poseOf('ride', t)); } else if (b.strike > 0) {
       this.strikePose(b, r, t, hurt);
-    } else if (b.barkCool > 1.1) { const f = (1.4 - b.barkCool) / 0.3; r.sq = 1 + 0.2 * sin(f * PI); r.way = b.face; r.lean = -0.25 * sin(f * PI); R.bella.push(r, poseOf('bark', t), hurt); } else if (b.moving) { r.y = abs(sin(bt * PI * 2)) * 0.1; r.way = b.face; r.lean = 0.12; R.bella.push(r, poseOf('march', bt), hurt); } else R.bella.push(r, poseOf('idle', t), hurt);
-    const i = sim.indy; p = at(i);
-    this.shadows.blob(r.x, r.z, 0.62, r.y); this.shadows.blob(p.x, p.z, 0.46);
-    R.indy.push({ x: p.x, z: p.z, yaw: turnY(i, dt), scale: SIZE.indy, y: i.moving ? abs(sin(bt * PI * 2)) * 0.09 : 0 }, i.slash > 0 ? poseOf('slash', t, 1 - i.slash / 0.3) : sim.court.phase === 'rumble' && sim.court.shout ? poseOf('up', t) : i.moving ? poseOf('march', bt) : poseOf('idle', t + 1));
+    } else if (b.barkCool > 1.1) { const f = (1.4 - b.barkCool) / 0.3; r.sq = 1 + 0.2 * sin(f * PI); r.way = b.face; r.lean = -0.25 * sin(f * PI); R.bella.push(r, poseOf('bark', t), hurt); } else if (b.moving) { r.y += abs(sin(bt * PI * 2)) * 0.1; r.way = b.face; r.lean = 0.12; R.bella.push(r, poseOf('march', bt), hurt); } else R.bella.push(r, poseOf('idle', t), hurt);
+    const i = sim.indy; p = at(i); const hop = gateHop(p, sim.court);
+    this.shadows.blob(r.x, r.z, 0.62, r.y); this.shadows.blob(p.x, p.z, 0.46, hop);
+    R.indy.push({ x: p.x, z: p.z, yaw: turnY(i, dt), scale: SIZE.indy, y: hop + (i.moving ? abs(sin(bt * PI * 2)) * 0.09 : 0) }, i.slash > 0 ? poseOf('slash', t, 1 - i.slash / 0.3) : sim.court.phase === 'rumble' && sim.court.shout ? poseOf('up', t) : i.moving ? poseOf('march', bt) : poseOf('idle', t + 1));
     for (const m of sim.poms) {
-      p = at(m); const lick = this.licking > 0 && m.dizzy <= 0 && !m.moving, k = m.dizzy > 0 ? 'dizzy' : lick ? 'lick' : m.tug ? 'reach' : m.moving ? 'march' : 'idle';
-      this.shadows.blob(p.x, p.z, 0.42); R.pom.push({ x: p.x, z: p.z, yaw: turnY(m, dt), scale: SIZE.pom, sq: m.dizzy > 0 ? 0.7 : lick ? 0.85 : 1, y: m.moving ? abs(sin(bt * PI * 2)) * 0.1 : 0 }, poseOf(k, k === 'march' ? bt : t + m.i * 0.7));
+      p = at(m); const lift = gateHop(p, sim.court), lick = this.licking > 0 && m.dizzy <= 0 && !m.moving, k = m.dizzy > 0 ? 'dizzy' : lick ? 'lick' : m.tug ? 'reach' : m.moving ? 'march' : 'idle';
+      this.shadows.blob(p.x, p.z, 0.42, lift); R.pom.push({ x: p.x, z: p.z, yaw: turnY(m, dt), scale: SIZE.pom, sq: m.dizzy > 0 ? 0.7 : lick ? 0.85 : 1, y: lift + (m.moving ? abs(sin(bt * PI * 2)) * 0.1 : 0) }, poseOf(k, k === 'march' ? bt : t + m.i * 0.7));
     }
   }
   turnY(e, dt, k = 14) { e.vy_ = e.vy_ === undefined ? e.face : e.vy_ + atan2(sin(e.face - e.vy_), cos(e.face - e.vy_)) * min(1, dt * k); return e.vy_; }

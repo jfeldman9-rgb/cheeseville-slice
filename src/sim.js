@@ -5,12 +5,13 @@ import {
   SPOT, postAt, CATS, NET_HOLD, NET_REARM, NET_RADIUS, GUN_RANGE, trapRadius, GUN_REARM, SWISS_STUN, RETURN_AFTER, DAZE_TIME, WHEEL_EVERY, STREET_CAP, LAST_LIGHT, SUNRISE, HAUL_EACH, HAUL_MOST,
   BEAT_STEPS, EIGHTH_STEPS, SNAP_TIME, LAMPS, SNUFF_R, RELIGHT_R, LAMP_HOLD,
 } from './config.js';
+import { Navigation } from './nav.js';
 
 export const STEP = 1 / 60;
 const { hypot, atan2, sin, cos, min, max, abs, PI } = Math;
 const clamp = (v, a, b) => min(b, max(a, v));
 const angDiff = (a, b) => atan2(sin(a - b), cos(a - b));
-const dist = (a, b) => hypot(a.x - b.x, a.z - b.z);
+const dist = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.z - b.z) ** 2);
 const isNet = it => it.type === 'net';
 const openNet = it => isNet(it) && !it.fuse;
 const floorTrap = it => isNet(it) || it.type === 'swiss';
@@ -24,6 +25,12 @@ export const BARK_REACH = 6.5, BARK_HALF = 0.8;      // metres, and half the con
 const PARRY_TIME = 0.35;         // the last 21 steps of a visible windup
 const GUARD_R = 5.5;            // Bella this close to the Great Wheel keeps the cats from starting to haul it
 const ACTIVE = new Set(['walk', 'chew', 'sniff', 'vault', 'grab', 'flee', 'haul', 'hole']);
+const streets = Object.keys(NODES);
+const links = Object.fromEntries(streets.map(k => [k, []]));
+for (const [a, b, need] of EDGES) {
+  const length = hypot(NODES[a][0] - NODES[b][0], NODES[a][1] - NODES[b][1]);
+  links[a].push({ next: b, need, length }); links[b].push({ next: a, need, length });
+}
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -68,6 +75,7 @@ export class Sim {
       ...it, spot, x: SPOT[spot].x, z: SPOT[spot].z, w: SPOT[spot].w, side: !!SPOT[spot].side,
       spent: false, cool: 0, maxHp: it.hp, aim: 0, crewed: false, fuse: 0,
     }));
+    this.nav = new Navigation(this.items);
     this.lamps = LAMPS.map(([x, z]) => ({ x, z, lit: true, hold: 0, near: 0 }));
     this.court = { pos: court, phase: 'idle', t: 0, angle: court === 'main' ? 0 : PI / 2, charges: 1, rewound: false, rewind: 0, n: 0, snap: 0, volley: null, shout: false, moved: false };
     this.great = { x: HOME[0], z: HOME[1], s: 0, pull: 0 };
@@ -88,6 +96,7 @@ export class Sim {
     this.poms = [0, 1, 2, 3].map(i => ({
       i, x: p.x + (i % 2 ? 1 : -1) * (beside ? i > 1 ? 2.9 : 1.75 : 0.9), z: p.z + (beside ? i > 1 ? -0.8 : 0.15 : i > 1 ? 0.8 : -0.8), face: PI, dizzy: 0, press: 0, cool: 0, moving: false, tug: false,
     }));
+    for (const p of [this.indy, ...this.poms]) this.settle(p, .35, true);
     this.shots = [];
     this.blocks = [];                // rolling chunks from a broken Vintage wall
     this.calls = {};
@@ -107,7 +116,7 @@ export class Sim {
 
   // ---------- ground ----------
   walkable(x, z, r, friend) {
-    let ok = hypot(x, z) <= COURT_R - r * 0.5;
+    let ok = x * x + z * z <= (COURT_R - r * .5) ** 2;
     if (!ok) for (const a of AREAS)
       if (x >= a.x0 + r && x <= a.x1 - r && z >= a.z0 + r && z <= a.z1 - r) { ok = true; break; }
     if (!ok) return false;
@@ -115,29 +124,36 @@ export class Sim {
     return !this.onArc(x, z);
   }
   onArc(x, z) {
-    const d = hypot(x, z);
-    return d > 5.2 && d < 6.7 && abs(angDiff(atan2(z, x), this.court.angle)) < ARC_HALF;
+    const d = x * x + z * z;
+    return d > 5.2 ** 2 && d < 6.7 ** 2 && abs(angDiff(atan2(z, x), this.court.angle)) < ARC_HALF;
+  }
+  room(e, x, z, r, friend) {
+    return this.walkable(x, z, r, friend) && (e === this.bella || !this.nav.blocked(x, z, friend));
   }
   moveBy(e, dx, dz, r, friend) {
     const n = Math.ceil(hypot(dx, dz) / 0.3) || 1;
     let hit = false;
     for (let i = 0; i < n; i++) {
       const nx = e.x + dx / n, nz = e.z + dz / n;
-      if (this.walkable(nx, nz, r, friend)) { e.x = nx; e.z = nz; }
-      else if (this.walkable(nx, e.z, r, friend)) { e.x = nx; hit = 'z'; }
-      else if (this.walkable(e.x, nz, r, friend)) { e.z = nz; hit = 'x'; }
+      if (this.room(e, nx, nz, r, friend)) { e.x = nx; e.z = nz; }
+      else if (this.room(e, nx, e.z, r, friend)) { e.x = nx; hit = 'z'; }
+      else if (this.room(e, e.x, nz, r, friend)) { e.z = nz; hit = 'x'; }
       else { hit = 'both'; break; }
     }
     return hit;
   }
   settle(e, r, friend) {             // put something back on walkable ground
-    if (this.walkable(e.x, e.z, r, friend)) return;
+    if (this.room(e, e.x, e.z, r, friend)) return;
     let best = null, bd = Infinity;
     const test = (x, z) => {
       const d = hypot(x - e.x, z - e.z);
-      if (d < bd && this.walkable(x, z, r, friend)) { bd = d; best = [x, z]; }
+      if (d < bd && this.room(e, x, z, r, friend)) { bd = d; best = [x, z]; }
     };
     for (const a of AREAS) test(clamp(e.x, a.x0 + r + 0.01, a.x1 - r - 0.01), clamp(e.z, a.z0 + r + 0.01, a.z1 - r - 0.01));
+    for (const { cat, pom } of this.nav.solids) {
+      const b = friend ? pom : cat;
+      test(b.x0, e.z); test(b.x1, e.z); test(e.x, b.z0); test(e.x, b.z1);
+    }
     const d = hypot(e.x, e.z) || 1;
     test(e.x / d * min(d, 5), e.z / d * min(d, 5));
     if (best) [e.x, e.z] = best; else { e.x = 0; e.z = 0; }
@@ -161,48 +177,59 @@ export class Sim {
       const first = this.path(from, via);
       return first.concat(this.path({ x: NODES[via][0], z: NODES[via][1] }, goal).slice(1));
     }
-    const cost = {}, prev = {}, open = new Set(Object.keys(NODES));
-    for (const k of open) {
-      const [x, z] = NODES[k], d = hypot(x - from.x, z - from.z);
-      cost[k] = d < 14 && this.clearLine(from.x, from.z, x, z) ? d : Infinity;
-    }
-    if (!Object.values(cost).some(isFinite)) {
-      const near = [...open].sort((a, b) => hypot(NODES[a][0] - from.x, NODES[a][1] - from.z) - hypot(NODES[b][0] - from.x, NODES[b][1] - from.z))[0];
-      cost[near] = 0;
-    }
-    while (open.size) {
-      let k = null;
-      for (const n of open) if (k === null || cost[n] < cost[k]) k = n;
-      open.delete(k);
-      if (k === goal || cost[k] === Infinity) break;
-      for (const [a, b, need] of EDGES) {
-        const n = a === k ? b : b === k ? a : null;
-        if (!n || !open.has(n) || (need && need !== this.court.pos && !(need === 'main' && this.vaulting()))) continue;
-        const c = cost[k] + hypot(NODES[n][0] - NODES[k][0], NODES[n][1] - NODES[k][1]);
-        if (c < cost[n]) { cost[n] = c; prev[n] = k; }
+    // Several destinations may be compared from one point. Share that
+    // search until the origin or the Court changes.
+    const { x, z } = from, { angle, pos } = this.court, vault = this.vaulting();
+    let tree = this.routes;
+    if (!tree || tree.x !== x || tree.z !== z || tree.angle !== angle || tree.pos !== pos || tree.vault !== vault) {
+      const cost = {}, prev = {};
+      let near, best = Infinity, seen = false;
+      for (const k of streets) {
+        const [u, v] = NODES[k], d = hypot(u - x, v - z);
+        if (d < best) { near = k; best = d; }
+        if (d < 14 && this.clearLine(x, z, u, v)) { cost[k] = d; seen = true; }
+        else cost[k] = Infinity;
       }
+      if (!seen) cost[near] = 0;
+      for (;;) {
+        let k, minCost = Infinity;
+        for (const n of streets) if (cost[n] >= 0 && cost[n] < minCost) { k = n; minCost = cost[n]; }
+        if (!k) break;
+        cost[k] = -1;
+        for (const { next, need, length } of links[k]) {
+          if (need && need !== pos && !vault) continue;
+          const d = minCost + length;
+          if (d < cost[next]) { cost[next] = d; prev[next] = k; }
+        }
+      }
+      tree = this.routes = { x, z, angle, pos, vault, cost, prev };
     }
     const out = [];
-    if (cost[goal] < Infinity) for (let k = goal; k; k = prev[k]) out.unshift(NODES[k]);
+    if (tree.cost[goal] < Infinity) for (let k = goal; k; k = tree.prev[k]) out.unshift(NODES[k]);
     return out;
   }
   // Word is out that the cellar is empty, so they climb the court wall. Nobody climbs a wall that has moved tonight.
   vaulting() { return this.fooled >= 3 && this.court.pos === 'cellar' && !this.court.moved; }
   route(c) {
-    c.pi = 0;
-    if (c.state === 'flee' || c.state === 'scram') { c.path = this.path(c, 'out'); return; }
-    if (c.state !== 'walk') return;
+    c.pi = 0; c.plan = null;
     const north = c.z < -4 || hypot(c.x, c.z) < 6;
-    if (c.route === 'alley' && c.z < -8) c.path = this.path(c, 'sq', 'alleyN');
+    if (c.state === 'flee' || c.state === 'scram') c.path = this.path(c, 'out');
+    else if (c.state !== 'walk') return;
+    else if (c.route === 'alley' && c.z < -8) c.path = this.path(c, 'sq', 'alleyN');
     else if (this.court.pos === 'cellar' && north && c.x > -9 && !c.knows && this.fooled < 3) c.path = this.path(c, 'cellar');
     else c.path = this.path(c, 'sq');
+    // Caught behind a closing gate, investigate the cellar until it opens.
+    if (!c.path.length && c.state === 'walk' && c.x > 6 && abs(c.z) < 3) { c.state = 'sniff'; c.t = 0; }
+    if (this.nav.solids.some(b => b.it.spot === 'yard')) c.path = c.path.filter(p => p !== NODES.yard);
   }
 
   // ---------- main step ----------
   step(input) {
     if (this.outcome) return;
     const dt = STEP;
-    for (const e of [this.bella, this.indy, ...this.poms, ...this.cats, this.great, ...this.shots, ...this.blocks]) { e.px = e.x; e.pz = e.z; }
+    for (const e of [this.bella, this.indy, this.great]) { e.px = e.x; e.pz = e.z; }
+    for (const group of [this.poms, this.cats, this.shots, this.blocks, this.dropped])
+      for (const e of group) { e.px = e.x; e.pz = e.z; }
     this.time += dt; this.tick++;
     this.spawnWaves();
     this.stepCourt(dt);
@@ -242,6 +269,7 @@ export class Sim {
       hp: def.hp, r: def.r, state: 'walk', t: 0, stun: 0, tug: 0, air: 0, airT: 1, vx: 0, vz: 0, kx: 0, kz: 0,
       carry: false, knows: false, seen: 0, attack: 0, cool: 1 + this.rand(), zig: this.rand() * 6, lane: (this.rand() - 0.5) * 2.4,
       sit: 0, wary: false, launched: 0, bonk: 0, bare: !!back, daze: 0, home: false, stop: 0, bag: null, out: null,
+      px: 0, pz: 0, mx: 0, mz: 0, plan: null, pi: 0, path: null, block: 0, sideStep: 0,
     };
     // Every third cat has been warned about the trap you used most last night.
     c.wary = back ? back.wary : !!(this.memory && this.memory.trap && this.spawned % 3 === 2);
@@ -529,16 +557,15 @@ export class Sim {
 
   // ---------- friends ----------
   toward(e, x, z, speed, dt, stop = 0.15) {
-    if (!this.walkable(x, z, 0.35, true)) { const t = { x, z }; this.settle(t, 0.35, true); x = t.x; z = t.z; }
-    const dx = x - e.x, dz = z - e.z, d = hypot(dx, dz);
-    if (d < stop) { e.moving = false; return true; }
+    const goal = this.nav.aim(e, x, min(21, max(-17.6, z)), this.nav.mesh(null, true), this.tick);
+    if (!goal) { e.moving = false; return false; }
+    const dx = goal.x - e.x, dz = goal.z - e.z, d = hypot(dx, dz);
+    if (d < .001 || d < stop && e.plan.i === e.plan.path.length - 1) { e.moving = false; return true; }
     const v = min(speed * dt, d);
-    const ox = e.x, oz = e.z;
-    this.moveBy(e, dx / d * v, dz / d * v, 0.35, true);
-    e.face = atan2(dx, dz); e.moving = true;
-    // A friend boxed in by a corner hops over it rather than getting lost.
-    e.stuck = hypot(e.x - ox, e.z - oz) < v * 0.3 ? (e.stuck || 0) + dt : 0;
-    if (e.stuck > 0.6) { e.x = x; e.z = z; e.px = x; e.pz = z; this.settle(e, 0.35, true); e.stuck = 0; this.emit('puff', { x: e.x, z: e.z }); }
+    const dir = this.nav.steer(this, e, dx / d, dz / d, speed, true);
+    const hit = this.moveBy(e, dir.x * v, dir.z * v, 0.35, true);
+    e.face = atan2(dir.x, dir.z); e.moving = hit !== 'both';
+    if (hit) e.plan = null;
     return false;
   }
   stepIndy(dt) {
@@ -715,7 +742,7 @@ export class Sim {
       if (this.court.pos === 'cellar' && c.x > 12 && abs(c.z) < 3 && !c.knows) { c.state = 'sniff'; c.t = 0; return; }
       if (done || c.z > 13.2) this.chooseCheese(c);
     } else if (c.state === 'sniff') {
-      if (c.t > 5) {
+      if (c.t > 5 && this.court.pos === 'cellar') {
         c.knows = true; c.state = 'walk'; this.route(c); this.emit('deadend', { id: c.id, x: c.x, z: c.z, cat: c.type });
         // An empty cellar only fools the first few. After that, word gets round and they climb over the court wall instead.
         if (!this.items.some(i => i.side && !i.spent) && ++this.fooled === 3) this.emit('call', this.vaulting() ? { text: 'They know the cellar is empty! They are climbing the gate!', x: 0, z: 5 } : { text: 'They know the cellar is empty, Bella!', x: c.x, z: c.z });
@@ -739,23 +766,27 @@ export class Sim {
     }
   }
   go(c, x, z, speed, dt) {
-    const dx = x - c.x, dz = z - c.z, d = hypot(dx, dz) || 1, v = min(d, speed * dt);
-    c.face = atan2(dx, dz);
-    return this.moveBy(c, dx / d * v, dz / d * v, min(c.r, 0.5));
+    const mesh = this.nav.mesh(this.vaulting() ? 'vault' : this.court.pos, false);
+    const goal = this.nav.aim(c, x, z, mesh, this.tick);
+    if (!goal) return 'both';
+    const dx = goal.x - c.x, dz = goal.z - c.z, d = hypot(dx, dz) || 1, v = min(d, speed * dt);
+    const dir = this.nav.steer(this, c, dx / d, dz / d, speed, false);
+    c.face = atan2(dir.x, dir.z);
+    if (c.type === 'zoomie' && c.state === 'walk') c.face += sin(c.t * 5 + c.zig) * 1.05;
+    const hit = this.moveBy(c, sin(c.face) * v, cos(c.face) * v, min(c.r, 0.5));
+    if (hit) c.plan = null;
+    return hit;
   }
   follow(c, speed, dt) {
     const p = c.path;
-    if (!p || c.pi >= p.length) return true;
+    if (!p?.length) return false;
+    if (c.pi >= p.length) return true;
     let [x, z] = p[c.pi];
     // Spread cats across the street instead of a single file.
     if (c.pi < p.length - 1 || c.state === 'walk') { const n = p[min(c.pi + 1, p.length - 1)], o = c.lane * (c.type === 'chonk' ? 0.3 : 1); if (abs(n[1] - z) >= abs(n[0] - x)) x += o; else z += o * 0.8; }
     if (hypot(x - c.x, z - c.z) < 0.9) { c.pi++; c.block = 0; return c.pi >= p.length; }
-    let tx = x, tz = z;
-    if (c.type === 'zoomie' && c.state === 'walk') {
-      const a = atan2(x - c.x, z - c.z) + sin(c.t * 5 + c.zig) * 1.05; tx = c.x + sin(a) * 2; tz = c.z + cos(a) * 2;
-    }
     const ox = c.x, oz = c.z;
-    this.go(c, tx, tz, speed, dt);
+    this.go(c, x, z, speed, dt);
     if (hypot(c.x - ox, c.z - oz) < speed * dt * 0.25) {
       c.block = (c.block || 0) + dt;
       if (c.block > 0.7) { c.block = 0; c.lane *= 0.4; this.settle(c, min(c.r, 0.5)); this.route(c); }
@@ -783,7 +814,7 @@ export class Sim {
   }
   wallAhead(c) {
     for (const it of this.items) {
-      if (it.type !== 'wall' || it.spent) continue;
+      if (it.type !== 'wall' || it.spent || it.spot === 'yard') continue;
       const along = it.side ? it.x - c.x : it.z - c.z, across = it.side ? it.z - c.z : it.x - c.x;
       if (abs(across) > it.w / 2 + 0.2 || abs(along) > c.r + 0.65) continue;
       const t = c.path && c.path[c.pi];
@@ -812,6 +843,7 @@ export class Sim {
   }
   breakWall(w, by) {
     w.spent = true;
+    this.nav.rebuild();
     this.emit('wallbreak', { x: w.x, z: w.z, spot: w.spot, age: w.age, side: w.side });
     if (w.age < 2) return;
     // A Vintage wall goes down fighting: its blocks roll back at whoever broke it.
@@ -846,15 +878,24 @@ export class Sim {
     if (c.hold > 1.3) { this.wheels--; c.carry = true; c.state = 'flee'; c.t = 0; this.route(c); this.emit('grab', { id: c.id, x: c.x, z: c.z }); }
   }
   separate() {
-    const l = this.cats;
+    // Resolve the last bit of overlap after steering. Big Chonk gives
+    // less ground, but even two Chonks can't stand in the same place.
+    const l = this.cats.filter(c => this.canTrap(c));
+    const friends = l.length;
+    l.push(...this.poms, this.indy);
     for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
-      const a = l[i], b = l[j];
-      if (!this.active(a) || !this.active(b) || a.air > 0 || b.air > 0 || a.state === 'hole' || b.state === 'hole') continue;
-      const dx = b.x - a.x, dz = b.z - a.z, d = hypot(dx, dz), m = (a.r + b.r) * 0.95;
-      if (d >= m) continue;
-      const nx = d > 0.01 ? dx / d : 1, nz = d > 0.01 ? dz / d : 0, k = (m - d) * 0.3;
-      if (a.type !== 'chonk') this.moveBy(a, -nx * k, -nz * k, min(a.r, 0.5));
-      if (b.type !== 'chonk') this.moveBy(b, nx * k, nz * k, min(b.r, 0.5));
+      const a = l[i], b = l[j], ar = a.r ?? .41, br = b.r ?? .41;
+      const dx = b.x - a.x, dz = b.z - a.z, dd = dx * dx + dz * dz, m = (ar + br) * .96;
+      if (dd >= m * m) continue;
+      const d = Math.sqrt(dd), nx = d > .001 ? dx / d : 1, nz = d > .001 ? dz / d : 0;
+      const u = a.stop > 0 || a.dizzy > 0 ? 0 : a.type === 'chonk' ? .23 : 1;
+      const v = b.stop > 0 || b.dizzy > 0 ? 0 : b.type === 'chonk' ? .23 : 1;
+      const k = min(.16, (m - d) * .78) / (u + v || 1);
+      if (u) this.moveBy(a, -nx * k * u, -nz * k * u, min(ar, .5), i >= friends);
+      if (v) this.moveBy(b, nx * k * v, nz * k * v, min(br, .5), j >= friends);
+    }
+    for (const e of l) {
+      e.mx = clamp((e.x - e.px) / STEP, -8, 8); e.mz = clamp((e.z - e.pz) / STEP, -8, 8);
     }
   }
 
@@ -863,10 +904,14 @@ export class Sim {
   trapUnder(c) {
     if (c.air > 0) return false;
     for (const it of this.items) {
-      if (it.spent || it.cool > 0 || (it.type !== 'net' && it.type !== 'swiss') || dist(it, c) > trapRadius(c.r)) continue;
-      if (c.wary && c.launched <= 0 && c.stun <= 0 && this.memory.trap === it.type) {
+      if (it.spent || it.cool > 0 || !floorTrap(it)) continue;
+      const d = dist(it, c), reach = trapRadius(c.r);
+      // Spending Daisy's warning also counts when there was just enough
+      // room to run along the outside edge without stepping on a trigger.
+      if (c.wary && d <= reach + .25 && c.launched <= 0 && c.stun <= 0 && this.memory.trap === it.type) {
         c.wary = false; c.dodge = it.spot; this.emit('dodge', { id: c.id, x: c.x, z: c.z, cat: c.type });
       }
+      if (d > reach) continue;
       if (c.dodge === it.spot && c.launched <= 0 && c.stun <= 0) continue;
       if (it.type === 'net') {       // a short fuse lets the rest of the group step in; it always goes off on an eighth note
         if (!it.fuse && !this.moving()) { it.fuse = this.nearEighth(c.launched > 0 ? 0.12 : 0.4); this.emit('creak', { x: it.x, z: it.z }); }

@@ -51,3 +51,77 @@ test('a yard wall has two detours, a full Cheddar barrier can cut off a street, 
   it.spent = true;
   assert.ok(new GateMesh([it], 'cellar').path(start, ...HOME));
 });
+
+const quiet = [{ t: 999, type: 'grunt', n: 1, gap: 1, route: 'main' }];
+const district = (items, court = 'main') => new Sim({ items, court, waves: quiet });
+
+test('a cat goes around the yard barricade, but stops and chews a full barrier', () => {
+  const s = district({ yard: wall('yard'), throat: wall('throat') });
+  const c = s.spawn('grunt', 'main');
+  let outside = false;
+  for (let i = 0; i < 720 && c.state === 'walk'; i++) {
+    s.step({});
+    if (Math.abs(c.z - SPOT.yard.z) < .5) outside ||= Math.abs(c.x) > 2.9;
+    assert.ok(!s.nav.blocked(c.x, c.z));
+  }
+  assert.ok(outside);
+  assert.equal(c.state, 'chew');
+  assert.equal(c.wall.spot, 'throat');
+  assert.equal(s.items[0].hp, 55);
+  const before = s.nav.mesh('main', false);
+  s.breakWall(c.wall, c);
+  assert.notEqual(before, s.nav.mesh('main', false));
+  for (let i = 0; i < 90; i++) s.step({});
+  assert.ok(c.z > SPOT.throat.z);
+});
+
+test('friends round the block to reach Bella without warping through it or a placed wall', () => {
+  const s = district({ street: wall('street') }, 'cellar');
+  Object.assign(s.bella, { x: -12.8, z: -12.5 });
+  let alley = false;
+  for (let i = 0; i < 720; i++) {
+    s.step({});
+    for (const p of s.poms) {
+      assert.ok(Math.hypot(p.x - p.px, p.z - p.pz) < .35);
+      assert.ok(s.walkable(p.x, p.z, .35, true) && !s.nav.blocked(p.x, p.z, true));
+      if (p.x < -10 && Math.abs(p.z) < 2) alley = true;
+    }
+  }
+  assert.ok(alley);
+  assert.ok(s.poms.every(p => Math.hypot(p.x - s.bella.x, p.z - s.bella.z) < 3.5));
+  assert.ok(!s.drain().some(e => e.type === 'puff'));
+});
+
+test('Daisy’s warning buys one detour, while an ordinary cat still springs the same net', () => {
+  for (const warned of [false, true]) {
+    const s = district({ street: { type: 'net', age: 0 } });
+    s.memory = { trap: 'net' };
+    s.poms.length = 0;
+    Object.assign(s.bella, { x: -13, z: 0 }); Object.assign(s.indy, { x: -13, z: -1 });
+    const c = s.spawn('grunt', 'main');
+    Object.assign(c, { x: 0, z: 4, lane: 0, wary: warned }); s.route(c);
+    let closest = 10;
+    for (let i = 0; i < 180; i++) {
+      s.step({});
+      closest = Math.min(closest, Math.hypot(c.x, c.z - 9));
+    }
+    assert.equal(s.stats.netted, warned ? 0 : 1);
+    assert.equal(s.drain().filter(e => e.type === 'dodge').length, warned ? 1 : 0);
+    if (warned) { assert.ok(closest > 1.68); assert.ok(c.z > 11); assert.equal(c.wary, false); }
+  }
+});
+
+test('a packed queue at a live wall cannot push the front row through; two Chonks make room too', () => {
+  const s = district({ alleyM: wall('alleyM') });
+  for (let i = 0; i < 10; i++) {
+    const c = s.spawn(i < 2 ? 'chonk' : 'grunt', 'alley');
+    Object.assign(c, { x: -12.8, z: -.2 - Math.floor(i / 2) }); s.route(c);
+  }
+  for (let tick = 0; tick < 50; tick++) {
+    s.step({});
+    for (const c of s.cats) assert.ok(c.z <= SPOT.alleyM.z - .88);
+  }
+  const [a, b] = s.cats;
+  assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 1.65);
+  assert.ok(!s.items[0].spent);
+});
