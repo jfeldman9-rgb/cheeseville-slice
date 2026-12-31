@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, STEP } from '../src/sim.js';
 import { HOME, NODES, SPOT, SPOTS, STORES, TURN_TIME } from '../src/config.js';
-import { GateMesh, onMesh } from '../src/navmesh.js';
+import { GateMesh, inside, onMesh } from '../src/navmesh.js';
 
 const wall = spot => ({ ...SPOT[spot], spot, type: 'wall', hp: 55, age: 0 });
 const point = ([x, z]) => ({ x, z });
@@ -50,6 +50,34 @@ test('a yard wall has two detours, a full Cheddar barrier can cut off a street, 
   assert.ok(new GateMesh([it], 'cellar', true).path(start, ...HOME), 'cats can plan to chew through');
   it.spent = true;
   assert.ok(new GateMesh([it], 'cellar').path(start, ...HOME));
+});
+
+test('all wall layouts and cannon posts agree with the open streets and Court exit', () => {
+  const floors = SPOTS.filter(s => s.kind === 'floor');
+  const guns = SPOTS.filter(s => s.kind === 'cannon').map(s => ({ ...s, spot: s.id, type: 'gouda' }));
+  for (const court of ['main', 'cellar']) {
+    const s = new Sim({ items: {}, waves: [], court });
+    for (let mask = 0; mask < 2 ** floors.length; mask++) {
+      const walls = floors.filter((_, i) => mask & (1 << i)).map(s => wall(s.id));
+      const open = (...spots) => !walls.some(w => spots.includes(w.spot));
+      const alley = open('alleyN', 'alleyM', 'alleyS');
+      const street = court === 'main' && open('throat', 'street');
+      const cellar = court === 'cellar' && open('cellarA', 'cellarB');
+      for (const gun of [null, ...guns]) {
+        const mesh = new GateMesh(gun ? [...walls, gun] : walls, court);
+        const check = (from, to, reachable) => {
+          const route = mesh.path(point(from), ...to);
+          assert.equal(!!route, reachable, `${court}, walls ${mask}, ${gun?.spot}, to ${to}`);
+          if (route) sample(point(from), route, (x, z) => {
+            assert.ok(onMesh(x, z) && s.walkable(x, z, .5));
+            assert.ok(!mesh.boxes.some(b => inside(b, x, z)));
+          });
+        };
+        check(NODES.out, HOME, street || alley);
+        check(NODES.court, [16, 0], cellar);
+      }
+    }
+  }
 });
 
 const quiet = [{ t: 999, type: 'grunt', n: 1, gap: 1, route: 'main' }];
