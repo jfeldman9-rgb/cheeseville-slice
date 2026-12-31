@@ -95,13 +95,13 @@ function crosses(box, a, b) {
 }
 
 export class GateMesh {
-  constructor(items, exit, chew = false) {
+  constructor(items, exit, chew = false, clearance = .56) {
     // A Cheddar wall across the entire lane is a chew target for cats.
     // Even then physical contact stops motion. In the yard go around it.
     this.boxes = [];
     for (const it of items) {
       if (it.spent || it.type !== 'gouda' && (it.type !== 'wall' || chew && it.spot !== 'yard')) continue;
-      this.boxes.push(barrier(it, .56));
+      this.boxes.push(barrier(it, clearance));
     }
     if (exit === 'main') this.boxes.push({ x0: 4.6, x1: 6.8, z0: -3.3, z1: 3.3 });
     if (exit === 'cellar') this.boxes.push({ z0: 4.6, z1: 6.8, x0: -3.3, x1: 3.3 });

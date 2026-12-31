@@ -68,9 +68,9 @@ test('a cat goes around the yard barricade, but stops and chews a full barrier',
   assert.equal(c.state, 'chew');
   assert.equal(c.wall.spot, 'throat');
   assert.equal(s.items[0].hp, 55);
-  const before = s.nav.mesh('main', false);
+  const before = s.nav.mesh('main');
   s.breakWall(c.wall, c);
-  assert.notEqual(before, s.nav.mesh('main', false));
+  assert.notEqual(before, s.nav.mesh('main'));
   for (let i = 0; i < 90; i++) s.step({});
   assert.ok(c.z > SPOT.throat.z);
 });
@@ -83,7 +83,7 @@ test('friends round the block to reach Bella without warping through it or a pla
     s.step({});
     for (const p of s.poms) {
       assert.ok(Math.hypot(p.x - p.px, p.z - p.pz) < .35);
-      assert.ok(s.walkable(p.x, p.z, .35, true) && !s.nav.blocked(p.x, p.z, true));
+      assert.ok(s.walkable(p.x, p.z, .35, true) && !s.nav.blocked(p.x, p.z, 'pom'));
       if (p.x < -10 && Math.abs(p.z) < 2) alley = true;
     }
   }
@@ -124,4 +124,17 @@ test('a packed queue at a live wall cannot push the front row through; two Chonk
   const [a, b] = s.cats;
   assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 1.65);
   assert.ok(!s.items[0].spent);
+});
+
+test('Big Chonk leaves shoulder room at live defenses, including the cannon pedestal', () => {
+  const s = district({ yard: wall('yard'), gunYard: { type: 'gouda', age: 0 } });
+  const start = point(NODES.out);
+  for (const actor of ['cat', 'chonk']) {
+    const route = s.nav.mesh('main', actor).path(start, 0, -9);
+    sample(start, route, (x, z) => assert.ok(!s.nav.blocked(x, z, actor)));
+  }
+  for (const [x, z] of [[3.2, -13.4], [5, -11]]) {
+    assert.ok(s.nav.blocked(x, z, 'chonk'));
+    assert.ok(!s.nav.blocked(x, z, 'cat'));
+  }
 });

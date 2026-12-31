@@ -1,7 +1,7 @@
 // Local navigation. Daisy's orders still choose a street, and the Court
 // can still throw riders. Here we decide how to reach the next order.
 import { GateMesh, barrier, inside } from './navmesh.js';
-import { trapRadius } from './config.js';
+import { CATS, trapRadius } from './config.js';
 
 const { abs, min, max } = Math;
 const clamp = (x, a, b) => min(b, max(a, x));
@@ -14,17 +14,18 @@ export class Navigation {
   }
   rebuild() {
     this.solids = this.items.filter(i => !i.spent && (i.type === 'wall' || i.type === 'gouda'))
-      .map(it => ({ it, cat: barrier(it, .43), pom: barrier(it, .35) }));
+      .map(it => ({ it, cat: barrier(it, .43), pom: barrier(it, .35), chonk: barrier(it, CATS.chonk.r) }));
     this.meshes = new Map();
   }
-  mesh(exit, friend) {
+  mesh(exit, actor = 'cat') {
     // Friends vault the rotating gate. They cannot phase through cheese.
-    const key = friend ? 'friend' : exit;
-    if (!this.meshes.has(key)) this.meshes.set(key, new GateMesh(this.items, key, !friend));
+    const friend = actor === 'pom', big = actor === 'chonk';
+    const key = friend ? 'friend' : big ? exit + 'Big' : exit;
+    if (!this.meshes.has(key)) this.meshes.set(key, new GateMesh(this.items, exit, !friend, big ? CATS.chonk.r + .12 : .56));
     return this.meshes.get(key);
   }
-  blocked(x, z, friend) {
-    for (const b of this.solids) if (inside(friend ? b.pom : b.cat, x, z)) return true;
+  blocked(x, z, actor = 'cat', ignore) {
+    for (const b of this.solids) if (b.it !== ignore && inside(b[actor], x, z)) return true;
     return false;
   }
 

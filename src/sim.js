@@ -6,6 +6,7 @@ import {
   BEAT_STEPS, EIGHTH_STEPS, SNAP_TIME, LAMPS, SNUFF_R, RELIGHT_R, LAMP_HOLD,
 } from './config.js';
 import { Navigation } from './nav.js';
+import { roller, rollStep, rollDrop, bank, turnAxle } from './physics.js';
 
 export const STEP = 1 / 60;
 const { hypot, atan2, sin, cos, min, max, abs, PI } = Math;
@@ -14,6 +15,7 @@ const angDiff = (a, b) => atan2(sin(a - b), cos(a - b));
 const dist = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.z - b.z) ** 2);
 const isNet = it => it.type === 'net';
 const openNet = it => isNet(it) && !it.fuse;
+const profile = (e, friend) => friend ? 'pom' : e.type === 'chonk' ? 'chonk' : 'cat';
 const floorTrap = it => isNet(it) || it.type === 'swiss';
 const swipeReach = c => c.type === 'chonk' ? 2.3 : 1.7;
 const steps = t => Math.round(t / STEP);
@@ -78,7 +80,7 @@ export class Sim {
     this.nav = new Navigation(this.items);
     this.lamps = LAMPS.map(([x, z]) => ({ x, z, lit: true, hold: 0, near: 0 }));
     this.court = { pos: court, phase: 'idle', t: 0, angle: court === 'main' ? 0 : PI / 2, charges: 1, rewound: false, rewind: 0, n: 0, snap: 0, volley: null, shout: false, moved: false };
-    this.great = { x: HOME[0], z: HOME[1], s: 0, pull: 0 };
+    this.great = { x: HOME[0], z: HOME[1], s: 0, pull: 0, yaw: .6, spin: 0, omega: 0 };
     this.haulLen = [0];
     for (let i = 1; i < HAUL_PATH.length; i++)
       this.haulLen.push(this.haulLen[i - 1] + hypot(HAUL_PATH[i][0] - HAUL_PATH[i - 1][0], HAUL_PATH[i][1] - HAUL_PATH[i - 1][1]));
@@ -128,7 +130,7 @@ export class Sim {
     return d > 5.2 ** 2 && d < 6.7 ** 2 && abs(angDiff(atan2(z, x), this.court.angle)) < ARC_HALF;
   }
   room(e, x, z, r, friend) {
-    return this.walkable(x, z, r, friend) && (e === this.bella || !this.nav.blocked(x, z, friend));
+    return this.walkable(x, z, r, friend) && (e === this.bella || !this.nav.blocked(x, z, profile(e, friend)));
   }
   moveBy(e, dx, dz, r, friend) {
     const n = Math.ceil(hypot(dx, dz) / 0.3) || 1;
@@ -150,8 +152,8 @@ export class Sim {
       if (d < bd && this.room(e, x, z, r, friend)) { bd = d; best = [x, z]; }
     };
     for (const a of AREAS) test(clamp(e.x, a.x0 + r + 0.01, a.x1 - r - 0.01), clamp(e.z, a.z0 + r + 0.01, a.z1 - r - 0.01));
-    for (const { cat, pom } of this.nav.solids) {
-      const b = friend ? pom : cat;
+    for (const solid of this.nav.solids) {
+      const b = solid[profile(e, friend)];
       test(b.x0, e.z); test(b.x1, e.z); test(e.x, b.z0); test(e.x, b.z1);
     }
     const d = hypot(e.x, e.z) || 1;
@@ -315,6 +317,9 @@ export class Sim {
       if (d > 6.3) return;
       const x = o.x * c - o.z * s; o.z = o.x * s + o.z * c; o.x = x;
       if ('face' in o) o.face -= da;
+      if (o.radius) {
+        const vx = o.vx * c - o.vz * s; o.vz = o.vx * s + o.vz * c; o.vx = vx; o.yaw -= da;
+      }
     };
     ride(this.bella); ride(this.indy); this.poms.forEach(ride); this.dropped.forEach(ride);
     for (const o of this.cats) if (o.state !== 'scram' && o.air <= 0) {
@@ -533,7 +538,8 @@ export class Sim {
       if (c.state === 'haul' || c.state === 'grab' || c.state === 'chew') { c.state = 'walk'; this.route(c); }
       if (c === incoming) { this.parry(c); continue; }
       if (this.toss(c, a)) continue;
-      if (c.type === 'chonk') { c.kx += sin(a) * 2; c.kz += cos(a) * 2; } else { c.kx += sin(a) * 9; c.kz += cos(a) * 9; c.stun = max(c.stun, 0.6); }
+      this.push(c, sin(a), cos(a), c.type === 'chonk' ? 2 : 9);
+      if (c.type !== 'chonk') c.stun = max(c.stun, 0.6);
       c.attack = 0;
     }
     this.emit('bark', { x: b.x, z: b.z, dx: sin(b.face), dz: cos(b.face), face: b.face, target: t && t.id, n, parried: !!incoming });
@@ -542,7 +548,7 @@ export class Sim {
     for (const c of this.cats) if (this.hittable(c) && dist(c, at) < r) {
       const d = dist(c, at) || 1;
       if (dmg) this.hit(c, dmg, 0, 0, 0, 'bella');
-      c.kx += (c.x - at.x) / d * 8; c.kz += (c.z - at.z) / d * 8; c.stun = max(c.stun, 1);
+      this.push(c, (c.x - at.x) / d, (c.z - at.z) / d, 8); c.stun = max(c.stun, 1);
     }
   }
   hurtBella(from) {
@@ -557,7 +563,7 @@ export class Sim {
 
   // ---------- friends ----------
   toward(e, x, z, speed, dt, stop = 0.15) {
-    const goal = this.nav.aim(e, x, min(21, max(-17.6, z)), this.nav.mesh(null, true), this.tick);
+    const goal = this.nav.aim(e, x, min(21, max(-17.6, z)), this.nav.mesh(null, 'pom'), this.tick);
     if (!goal) { e.moving = false; return false; }
     const dx = goal.x - e.x, dz = goal.z - e.z, d = hypot(dx, dz);
     if (d < .001 || d < stop && e.plan.i === e.plan.path.length - 1) { e.moving = false; return true; }
@@ -647,10 +653,15 @@ export class Sim {
   }
 
   // ---------- cats ----------
+  push(c, dx, dz, strength) {
+    if (!strength) return;
+    const x = dx * strength, z = dz * strength;
+    c.kx += x; c.kz += z; c.shove = { x, z, tick: this.tick };
+  }
   hit(c, dmg, dx, dz, push, by = 'trap') {
     if (c.sit > 0) dmg *= 2;
     c.hp -= dmg; c.bonk = 0.25; c.bonkX = dx; c.bonkZ = dz;
-    if (c.type !== 'chonk') { c.kx += dx * push; c.kz += dz * push; if (dmg >= 1) { c.stun = max(c.stun, 0.35); c.attack = 0; } }
+    if (c.type !== 'chonk') { this.push(c, dx, dz, push); if (dmg >= 1) { c.stun = max(c.stun, 0.35); c.attack = 0; } }
     if (dmg >= 1) this.dropWheel(c);
     if ((c.state === 'haul' || c.state === 'vault') && dmg >= 1 && c.type !== 'chonk') { c.state = 'walk'; c.t = 0; this.route(c); }
     this.emit('hit', { id: c.id, x: c.x, z: c.z, dx, dz, dmg, by, cat: c.type });
@@ -680,7 +691,9 @@ export class Sim {
   dropWheel(c) {
     if (!c.carry) return;
     c.carry = false;
-    this.dropped.push({ x: c.x, z: c.z, t: 0 });
+    const speed = hypot(c.kx, c.kz), a = speed > .5 ? atan2(c.kx, c.kz) : c.face;
+    const v = min(3, 1.45 + .23 * speed);
+    this.dropped.push(roller('drop', c.x, c.z, sin(a) * v, cos(a) * v));
     if (c.state === 'flee') { c.state = 'walk'; this.route(c); }
     this.emit('drop', { id: c.id, x: c.x, z: c.z });
   }
@@ -766,7 +779,7 @@ export class Sim {
     }
   }
   go(c, x, z, speed, dt) {
-    const mesh = this.nav.mesh(this.vaulting() ? 'vault' : this.court.pos, false);
+    const mesh = this.nav.mesh(this.vaulting() ? 'vault' : this.court.pos, profile(c));
     const goal = this.nav.aim(c, x, z, mesh, this.tick);
     if (!goal) return 'both';
     const dx = goal.x - c.x, dz = goal.z - c.z, d = hypot(dx, dz) || 1, v = min(d, speed * dt);
@@ -849,7 +862,8 @@ export class Sim {
     // A Vintage wall goes down fighting: its blocks roll back at whoever broke it.
     for (let i = -1; i <= 1; i++) {
       const s = by ? Math.sign(w.side ? by.x - w.x : by.z - w.z) || -1 : -1;
-      this.blocks.push({ x: w.x + (w.side ? s : i * 1.3), z: w.z + (w.side ? i * 1.3 : s), px: w.x, pz: w.z, vx: w.side ? s * 8 : i * 0.8, vz: w.side ? i * 0.8 : s * 8, t: 1.3, hit: new Set() });
+      this.blocks.push(roller('block', w.x + (w.side ? s : i * 1.3), w.z + (w.side ? i * 1.3 : s),
+        w.side ? s * 8 : i * .8, w.side ? i * .8 : s * 8));
     }
   }
   // Bella not guarding the Great Wheel and a few cats already round it:
@@ -981,20 +995,28 @@ export class Sim {
       it.aim += angDiff(a, it.aim) * min(1, dt * 8);
       if (it.cool > 1e-6 || abs(angDiff(a, it.aim)) > 0.15 || !this.onEighth()) continue;      // she only ever speaks on the beat
       it.cool = GUN_REARM[it.age]; this.used.gouda++;
-      this.shots.push({ x: it.x + sin(a), z: it.z + cos(a), px: it.x, pz: it.z, vx: sin(a) * 13, vz: cos(a) * 13, t: 1.5, age: 0, hit: new Set() });
+      this.shots.push(roller('shot', it.x + sin(a), it.z + cos(a), sin(a) * 13, cos(a) * 13, it));
       this.emit('shot', { x: it.x + sin(a) * 1.3, z: it.z + cos(a) * 1.3, dx: sin(a), dz: cos(a), spot: it.spot });
     }
   }
   stepShots(dt) {
     const roll = (s, dmg, r) => {
-      s.t -= dt; s.age = (s.age || 0) + dt;
+      s.t -= dt; s.age += dt;
+      // Only skip the pedestal while leaving the barrel. A block starts
+      // beside the broken wall and can hit a kerb on the very first step.
+      const muzzle = s.age <= .15 ? s.source : null;
+      const clear = (x, z) => this.walkable(x, z, .3, false) && !this.nav.blocked(x, z, 'cat', muzzle);
       const nx = s.x + s.vx * dt, nz = s.z + s.vz * dt;
-      if (s.age > 0.15 && !this.walkable(nx, nz, 0.3, false)) {
-        if (this.walkable(s.x, nz, 0.3, false)) s.vx *= -1; else if (this.walkable(nx, s.z, 0.3, false)) s.vz *= -1; else s.t = 0;
+      if (!clear(nx, nz)) {
+        if (clear(s.x, nz)) bank(s, 'x', 1);
+        else if (clear(nx, s.z)) bank(s, 'z', 1);
+        else if (clear(s.x, s.z)) bank(s, 'both', 1);
+        else s.t = 0;
         this.emit('bounce', { x: s.x, z: s.z, dx: s.vx / 13, dz: s.vz / 13, by: 'gun' });
       } else { s.x = nx; s.z = nz; }
+      rollStep(s, dt);
       for (const c of this.cats) if (this.hittable(c) && c.air <= 0 && !s.hit.has(c.id) && dist(c, s) < r + c.r) {
-        s.hit.add(c.id);
+        s.hit.add(c.id); s.vy = max(s.vy, 2.35);
         const v = hypot(s.vx, s.vz);
         this.hit(c, dmg, s.vx / v, s.vz / v, 5, 'gun');
       }
@@ -1018,10 +1040,10 @@ export class Sim {
   lampsLit() { return this.lamps.filter(l => l.lit).length; }
 
   // ---------- cheese ----------
-  stepDropped() {
+  stepDropped(dt = STEP) {
     const friends = [this.bella, this.indy, ...this.poms];
     this.dropped = this.dropped.filter(w => {
-      w.t += STEP;
+      w.t += dt; rollDrop(this, w, dt);
       if (w.t > 0.4 && friends.some(f => !(f.dizzy > 0) && dist(f, w) < 1.3)) { this.wheels++; this.stats.recovered++; this.emit('saved', { x: w.x, z: w.z }); return false; }
       if (w.t > 1.5) for (const c of this.cats) if (c.state === 'walk' && !c.carry && c.stun <= 0 && c.air <= 0 && c.type !== 'chonk' && dist(c, w) < 1) {
         c.carry = true; c.state = 'flee'; c.t = 0; this.route(c); this.emit('grab', { id: c.id, x: c.x, z: c.z }); return false;
@@ -1030,7 +1052,7 @@ export class Sim {
     });
   }
   stepGreat(dt) {
-    const g = this.great, end = this.haulLen[this.haulLen.length - 1];
+    const g = this.great, end = this.haulLen[this.haulLen.length - 1], x = g.x, z = g.z;
     const wall = this.items.find(i => i.type === 'wall' && !i.spent && dist(i, g) < 1.9);
     if (g.pull >= 1) {
       if (wall) wall.hp -= dt * 5 * g.pull;
@@ -1043,6 +1065,7 @@ export class Sim {
     const f = (g.s - this.haulLen[i - 1]) / (this.haulLen[i] - this.haulLen[i - 1]);
     g.x = HAUL_PATH[i - 1][0] + (HAUL_PATH[i][0] - HAUL_PATH[i - 1][0]) * f;
     g.z = HAUL_PATH[i - 1][1] + (HAUL_PATH[i][1] - HAUL_PATH[i - 1][1]) * f;
+    turnAxle(g, g.x - x, g.z - z, dt);
     g.frac = g.s / end; this.stats.haul = max(this.stats.haul, g.frac);
     if (g.s >= end) { this.outcome = 'lost'; this.emit('lost', { x: g.x, z: g.z }); }
   }
