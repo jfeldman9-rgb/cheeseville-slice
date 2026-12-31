@@ -603,7 +603,10 @@ export class View {
     // Rolling, she hops onto a wheel of cheese. It goes to crumbs when the roll ends, and she drops back down.
     const rolling = b.roll > 0 && b.curl <= 0; this.up = (this.up || 0) + ((rolling ? 1 : 0) - (this.up || 0)) * (1 - Math.exp(-dt * 26)); if (this.up < 0.01) this.up = 0;
     this.moves.warm(this.renderer, this.camera, this.scene); this.moves.follow(p.x, p.z, r.yaw, rolling ? this.up : 0, dt);
-    if (rolling) r.y = this.up * (RIDE_R * 2 - 0.05);
+    if (rolling) {
+      this.moves.ride.position.y += r.y;   // carry the wheel over the moving rail with her
+      r.y += this.up * (RIDE_R * 2 - 0.05);
+    }
     if (this.rode && !rolling) this.fx.burst({ x: p.x, z: p.z }, 'crumb', 12, 0xffc53d, { v: 4, up: 3, y: 0.7, size: 0.14 }); this.rode = rolling;
     if (b.curl > 0) { r.sq = 0.6 + sin(t * 3) * 0.03; R.bella.push(r, poseOf('dizzy', t * 0.4)); } else if (rolling) { r.y += Math.abs(sin(t * 24)) * 0.06; r.roll = sin(t * 15) * 0.1; r.pitch = 0.12; R.bella.push(r, poseOf('ride', t)); } else if (b.strike > 0) {
       this.strikePose(b, r, t, hurt);
@@ -621,6 +624,9 @@ export class View {
   drawCat(c, dt, t, at) {
     const p = at(c), sc = SIZE[c.type], big = c.type === 'chonk', a = this.anim.get(c.id), stop = c.stop > 0; c.vt = (c.vt ?? c.id * 1.7) + (stop ? 0 : dt); const v = c.vt;
     const o = this.co ||= {}; Object.assign(o, { x: p.x, z: p.z, yaw: this.turnY(c, stop ? 0 : dt, 12), scale: sc, y: 0, sq: 1, pitch: 0, roll: 0, way: 0, lean: 0, long: 1, flash: 0, bare: c.bare });
+    const body = this.physics?.props.get(c);
+    if (body) this.poseBody(body);
+    const lift = body ? max(0, this.v.y - c.r) : 0;
     let k = 'march', tt = this.beat * (c.type === 'zoomie' ? 2 : 1), heavy = big ? 1 : 0;
     if (c.air > 0) {
       // In the air he stretches along the way he is going, and tumbles.
@@ -633,7 +639,7 @@ export class View {
       if (c.t < 0) { o.y = 0.28 + sin(v * 30) * 0.03; o.sq = 1.08; k = 'treading'; } else { if (c.t > 0.34) return null; o.y = 0.28 - c.t * c.t * 26; o.sq = 1.35; k = 'up'; } tt = v;
     } else if (c.daze > 0) {        // sat down, seeing stars; he shakes his head just before he gets up
       const last = c.daze < 1.1; o.sq = 0.78; k = 'dizzy'; tt = v * (last ? 2.6 : 1); if (last) o.yaw += sin(t * 34) * 0.22;
-      for (let i = 0, m = Math.ceil(c.daze / DAZE_TIME * 3); i < m && this.starN < 90; i++) { const an = t * 3.4 + i * 6.283 / m + c.id; this.stars.setMatrixAt(this.starN++, this.mat.compose(this.v.set(p.x + sin(an) * 0.5 * sc, (1.12 + sin(an * 2) * 0.05) * sc, p.z + cos(an) * 0.5 * sc), this.camera.quaternion, this.one.setScalar(1.15 * sc))); }
+      for (let i = 0, m = Math.ceil(c.daze / DAZE_TIME * 3); i < m && this.starN < 90; i++) { const an = t * 3.4 + i * 6.283 / m + c.id; this.stars.setMatrixAt(this.starN++, this.mat.compose(this.v.set(p.x + sin(an) * 0.5 * sc, lift + (1.12 + sin(an * 2) * 0.05) * sc, p.z + cos(an) * 0.5 * sc), this.camera.quaternion, this.one.setScalar(1.15 * sc))); }
     } else if (c.sit > 0) { o.sq = 0.75; k = c.stun > 0 ? 'dizzy' : 'idle'; tt = v; } else if (c.state === 'vault') { k = 'wiggle'; o.sq = 0.9; o.yaw += sin(v * 18) * 0.16; tt = v; } else if (c.stun > 0) { k = a && a.age < 0.28 ? 'flail' : 'dizzy'; tt = v; } else if (c.attack > 0) { k = 'up'; o.sq = 1 + 0.12 * sin(v * 22); tt = v; } else if (c.state === 'scram') { k = 'flail'; o.y = abs(sin(v * 16)) * 0.3; o.way = o.yaw; o.lean = 0.3; o.long = 1.12; tt = v; } else if (c.state === 'chew' || c.state === 'haul' || c.state === 'grab' && c.hold > 0) { k = 'reach'; tt = v; if (c.state === 'chew') o.lean = 0.12 * exp(-(this.beat * 2 % 1) * 5), o.way = o.yaw; } else if (c.state === 'sniff') { k = 'idle'; tt = v; }
     if (k === 'march') { const f = tt - floor(tt); o.y = heavy ? abs(sin(tt * PI)) * 0.1 : abs(sin(tt * PI * 2)) * 0.1; o.sq = 1 - (heavy ? 0.1 : 0.06) * exp(-f * 7); }
     // What the last blow did: squashed and white while everything is stopped, then he springs back past his own shape.
@@ -642,10 +648,7 @@ export class View {
       if (a.age < 0.7) { const w = a.k * exp(-a.age * 8); o.sq *= 1 - 0.4 * w * cos(a.age * 26); if (stop || a.age < 0.09) o.flash = stop ? 1 : 1 - a.age / 0.09; if (!(c.air > 0) && c.state !== 'netted') { o.way = a.way; o.lean = 0.55 * w; o.long = max(o.long, 1 + 0.3 * w * (a.age < 0.04 ? 0 : 1)); } }
       if (a.thump < 0.6) o.sq *= 1 - 0.5 * exp(-a.thump * 9) * cos(a.thump * 22);
     }
-    const body = this.physics?.props.get(c);
     if (body) {
-      this.poseBody(body);
-      const lift = max(0, this.v.y - c.r);
       o.y += lift;
       // Keep the face readable. Only lean into the impulse while airborne.
       o.way = atan2(c.shove.x, c.shove.z);
