@@ -837,11 +837,14 @@ export class Sim {
     this.emit('warn', { x: c.x, z: c.z, r: chonk ? 2.6 : 1.5, t: c.attack, id: c.id });
     return true;
   }
+  withinBite(c, w, slack = 0) {
+    const x = abs(c.x - w.x), z = abs(c.z - w.z);
+    return (w.side ? x : z) <= c.r + .65 + slack && (w.side ? z : x) <= w.w / 2 + .2;
+  }
   wallAhead(c) {
     for (const it of this.items) {
-      if (it.type !== 'wall' || it.spent || it.spot === 'yard') continue;
-      const along = it.side ? it.x - c.x : it.z - c.z, across = it.side ? it.z - c.z : it.x - c.x;
-      if (abs(across) > it.w / 2 + 0.2 || abs(along) > c.r + 0.65) continue;
+      if (it.type !== 'wall' || it.spent || it.spot === 'yard' || !this.withinBite(c, it)) continue;
+      const along = it.side ? it.x - c.x : it.z - c.z;
       const t = c.path && c.path[c.pi];
       if (!t) continue;
       const want = it.side ? t[0] - c.x : t[1] - c.z;
@@ -864,6 +867,11 @@ export class Sim {
     return false;
   }
   chew(c, dt) {
+    // Let neighbours jostle at the wall. A real shove breaks contact,
+    // so the next bite (or smash) has to be earned by walking back.
+    if (!this.withinBite(c, c.wall, .4)) {
+      c.state = 'walk'; c.smash = c.t = 0; this.route(c); return;
+    }
     if (this.chewWall(c, c.wall, dt)) { c.state = 'walk'; c.t = 0; if (!c.path) this.route(c); }
   }
   breakWall(w, by) {

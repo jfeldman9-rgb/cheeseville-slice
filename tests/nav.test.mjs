@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Sim } from '../src/sim.js';
+import { Sim, STEP } from '../src/sim.js';
 import { HOME, NODES, SPOT, SPOTS, STORES } from '../src/config.js';
 import { GateMesh, onMesh } from '../src/navmesh.js';
 
@@ -137,4 +137,17 @@ test('Big Chonk leaves shoulder room at live defenses, including the cannon pede
     assert.ok(s.nav.blocked(x, z, 'chonk'));
     assert.ok(!s.nav.blocked(x, z, 'cat'));
   }
+});
+
+test('after knockback the front row has to return to the wall before it can bite again', () => {
+  const s = district({ alleyM: wall('alleyM') }), w = s.items[0];
+  const c = Object.assign(s.spawn('grunt', 'alley'), { x: w.x, z: w.z - 1, lane: 0 });
+  s.route(c); s.stepCat(c, STEP);
+  assert.equal(c.state, 'chew');
+  s.hit(c, 1, 0, -1, 7, 'gun');
+  for (let i = 0; i < 30; i++) s.stepCat(c, STEP);
+  assert.equal(w.hp, w.maxHp);
+  assert.equal(c.state, 'walk');
+  for (let i = 0; i < 60; i++) s.stepCat(c, STEP);
+  assert.ok(w.hp < w.maxHp && c.state === 'chew');
 });
