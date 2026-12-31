@@ -51,6 +51,23 @@ test('a wheel on its narrow rim can just miss the cat beside its line', () => {
   assert.ok(shot.hit.has(front.id) && !shot.hit.has(side.id));
 });
 
+function bowlThroughCrowd(physics) {
+  const s = district(), shot = roller('shot', 0, -28, 0, 13);
+  s.shots.push(shot);
+  for (let i = 0; i < 24; i++)
+    Object.assign(s.spawn('grunt', 'main'), { x: i % 2 ? .4 : -.4, z: -26 + i * .7 });
+  let high = 0;
+  for (let i = 0; i < 89; i++) {
+    next(s);
+    physics?.advance(s, []);
+    high = Math.max(high, physics ? physics.props.get(shot).now[1] : shot.y);
+  }
+  assert.equal(shot.hit.size, 24);
+  assert.ok(high > 1.15 && high <= 1.4);
+}
+
+test('a succession of hits pops the wheel up but keeps it at bowling height', () => bowlThroughCrowd());
+
 test('the brass gate banks shots from the very first step and opens with the Court', () => {
   const fire = angle => {
     const s = district();
@@ -156,6 +173,9 @@ if (process.env.JOLT_SMOKE === '1') test('Jolt rebounds, applies impulses and re
   const wasm = await readFile(new URL('../vendor/jolt/jolt.wasm', import.meta.url));
   const physics = new Physics(await init({ locateFile: () => 'data:application/wasm;base64,' + wasm.toString('base64') }));
   t.after(() => physics.dispose());
+
+  bowlThroughCrowd(physics);
+  physics.clear();
 
   const s = district({ street: wall(2) }), g = s.great;
   const c = Object.assign(s.spawn('grunt', 'main'), { x: 0, px: 0, z: 0, pz: 0 });

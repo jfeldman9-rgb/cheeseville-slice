@@ -2,6 +2,7 @@
 // The game supplies fixed-tick targets. Jolt owns the rigid bodies, ground
 // contacts, angular momentum and all six axes of motion of loose props.
 import { gateRail, streetWalls } from './physics-street.js';
+import { riseLimit } from './physics.js';
 import { STEP } from './sim.js';
 import { SPOT } from './config.js';
 
@@ -141,7 +142,7 @@ export class Physics {
   // on a hit or a bank shot upset the axle, then friction grips again.
   rolling(o, kind) {
     const block = kind === 'block', shot = kind === 'shot';
-    const mass = block ? 3 : shot ? 2 : 1, radius = shot ? .567 : .42;
+    const mass = block ? 3 : shot ? 2 : 1, radius = o.radius;
     let b = this.props.get(o);
     if (!b) {
       const yaw = atan2(o.vx, o.vz);
@@ -156,11 +157,12 @@ export class Physics {
     }
     b.seen = this.tick;
     const a = b.now, vx = (o.x - a[0]) / STEP, vz = (o.z - a[2]) / STEP;
-    this.j._velocity(b.id, clamp(vx, 16), a[8], clamp(vz, 16), a[10], a[11], a[12]);
+    const limit = riseLimit(o, a[1]), vy = min(a[8], limit);
+    this.j._velocity(b.id, clamp(vx, 16), vy, clamp(vz, 16), a[10], a[11], a[12]);
     const hits = o.hit?.size || 0, banks = o.banks || 0;
     if (hits > b.hits || banks > b.banks) {
       const lift = banks > b.banks ? 3.5 : 2.35, sign = (hits + banks) % 2 ? 1 : -1;
-      this.j._impulse(b.id, 0, mass * max(0, lift - a[8]), 0, .08 * o.vz, .25 * sign, -.08 * o.vx);
+      this.j._impulse(b.id, 0, mass * max(0, min(lift, limit) - vy), 0, .08 * o.vz, .25 * sign, -.08 * o.vx);
       b.hits = hits; b.banks = banks;
     }
   }
