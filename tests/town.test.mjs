@@ -59,6 +59,54 @@ test('what is left out of a picture for being out of sight really is out of sigh
     }
   }
 });
+test('the phone keeps every front face and swaying leaf, in order, as the eye moves and houses fade', () => {
+  const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), toward = new T.Vector3();
+  let tested = 0, skipped = 0;
+  function check(camera, mesh) {
+    const g = mesh.geometry, ix = g.index, all = ix.array, { position, look } = g.attributes;
+    mesh.onBeforeRender(null, D.scene, camera, g, mesh.material);
+    const front = ix.array, at = g.drawRange.start, end = at + g.drawRange.count;
+    mesh.onAfterRender();
+    assert.equal(ix.array, all);
+    const { start, count } = g.drawRange;
+    let q = at;
+    for (let i = start; i < start + count; i += 3) {
+      const x = all[i], y = all[i + 1], z = all[i + 2];
+      if (x === 0 && y === 0 && z === 0) continue; // hidden house
+      tested++;
+      if (q < end && front[q] === x && front[q + 1] === y && front[q + 2] === z) { q += 3; continue; }
+      a.fromBufferAttribute(position, x);
+      const normal = b.fromBufferAttribute(position, y).sub(a).cross(c.fromBufferAttribute(position, z).sub(a));
+      assert.ok(normal.dot(toward.subVectors(camera.position, a)) < 0, camera.name);
+      assert.ok(look.array[4 * x] !== SKIN.leaf && look.array[4 * y] !== SKIN.leaf && look.array[4 * z] !== SKIN.leaf);
+      skipped++;
+    }
+    assert.equal(q, end);
+  }
+  for (const camera of VIEWS.filter(v => !/map|1280/.test(v.name))) {
+    STILL.look(camera);
+    for (const m of STILL.parts) if (m.layers.test(camera.layers)) check(camera, m);
+  }
+  assert.ok(skipped > tested * .25, `${skipped} of ${tested}`);
+  const camera = VIEWS.find(v => v.name.includes('844x390')).clone();
+  const m = STILL.mesh;
+  check(camera, m);
+  const version = m.geometry.index.version;
+  camera.position.x += 1.2; camera.updateMatrixWorld(); check(camera, m);
+  assert.equal(m.geometry.index.version, version, 'reuse the list inside the camera margin');
+  try {
+    STILL.show(0, false);
+    for (const mesh of STILL.parts) check(camera, mesh);
+  } finally { STILL.show(0, true); }
+  for (const mesh of STILL.parts) {
+    check(camera, mesh);
+    const { index } = mesh.geometry, source = index.array;
+    mesh.onBeforeRender(null, D.scene, new T.OrthographicCamera(), mesh.geometry, mesh.material);
+    assert.equal(index.array, source, 'full winding for the overhead bake');
+    mesh.onAfterRender();
+  }
+});
+
 test('nothing stands higher than the camera expects', () => {
   // view.js keeps the camera clear of these: the clock tower, the Gate, and each house with its eaves. Anything else stays under 4.6 m. It does not know the
   // clock house on top of the Gate, the third one here; the next test shows that no camera comes near it.
