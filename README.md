@@ -130,3 +130,7 @@ Pick a card to see the legal spots in gold. A plus marks an empty spot. The outl
     node --test tests/*.mjs
 
 Run the longer paired-seed balance check with `node tools/check-balance.mjs`. To check a single case, use e.g. `node tools/check-balance.mjs kid wall`. The players are `kid`, `idle` and `good`. The responses are `untouched`, `net` and `wall`. Each run carries its own Night One results through dawn, then starts Night Two with the next seed. The shipped pair is reported separately.
+
+## Credits
+
+Open-source libraries and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
