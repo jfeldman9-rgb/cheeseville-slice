@@ -26,9 +26,24 @@ function look(scene, cam) {
     if (o.castShadow) add(); if (o.layers.test(cam.layers) && (!o.frustumCulled || o.intersectsFrustum(seen))) add();
   }); return out;
 }
+// Read back the indexed corners as the vertex shader does. Only the short
+// layout uses a piece header for colour.
+function uploaded(m) {
+  const skin = m.skin.value.image.data;
+  if (!m.full) return skin;
+  const result = new Float32Array(m.used * m.step * 4);
+  for (let p = 0; p < m.used; p++) for (let c = 0; c < PIECE * 3; c++) {
+    const o = skin[p * PIECE * 3 + c] * 4;
+    assert.ok(o >= m.used * PIECE * 3 && o + 12 <= skin.length);
+    const at = (p * m.step + 1) * 4 + 12 * c;
+    for (let k = 0; k < 12; k++) result[at + k] = skin[o + k];
+  }
+  return result;
+}
+
 // Where the shader puts every corner of a Medley, worked out from the buffers it reads. Corners of triangles with no size are left out.
 function corners(m, stage) {
-  const { piece } = m.mesh.geometry.attributes, skin = m.skin.value.image.data, rig = stage.rig.value.image.data, out = [], n = m.mesh.geometry.instanceCount, w = m.full ? 12 : 4;
+  const { piece } = m.mesh.geometry.attributes, skin = uploaded(m), rig = stage.rig.value.image.data, out = [], n = m.mesh.geometry.instanceCount, w = m.full ? 12 : 4;
   for (let i = 0; i < n; i++) for (let c = 0; c < PIECE * 3; c++) {
     const from = piece.getX(i) * 4, o = from + 4 + c * w, tri = o - c % 3 * w, j = (piece.getY(i) + skin[o + 3]) * 16; if ([0, 1, 2].every(a => skin[tri + a] === skin[tri + w + a] && skin[tri + a] === skin[tri + 2 * w + a])) continue;
     const v = { p: [0, 1, 2].map(r => rig[j + r * 4] * skin[o] + rig[j + r * 4 + 1] * skin[o + 1] + rig[j + r * 4 + 2] * skin[o + 2] + rig[j + r * 4 + 3]), joint: j / 16, copy: piece.getY(i) };
@@ -78,7 +93,23 @@ test('more than there was room for is still all drawn, and a steady picture make
   const g = m.mesh.geometry, a = g.attributes.piece, part = a.updateRanges[0], skin = m.skin.value, v = skin.version; n = 3; look(scene, eye()); a.clearUpdateRanges(); assert.deepEqual([m.mesh.geometry === g, a.updateRanges.length, a.updateRanges[0] === part, part.count, g.instanceCount], [true, 1, true, 6, 3]); assert.deepEqual([m.skin.value === skin, skin.version], [true, v]);
   n = 0; look(scene, eye()); assert.ok(!m.mesh.visible); assert.ok(m.mesh.geometry.attributes.normal && m.mesh.geometry.boundingSphere);
   // A shape that comes later joins the others without disturbing them.
-  const old = new Float32Array(skin.image.data), late = m.shape([{ geo: new Builder().add(G.ball, 0xff0000).build() }]); assert.ok(late.first >= s.first + s.n); look(scene, eye()); const now = m.skin.value.image.data; for (let i = 0; i < old.length && i < late.first * m.step * 4; i++) assert.equal(now[i], old[i]);
+  const old = uploaded(m), late = m.shape([{ geo: new Builder().add(G.ball, 0xff0000).build() }]); assert.ok(late.first >= s.first + s.n); look(scene, eye()); const now = uploaded(m); assert.deepEqual(now.slice(0, old.length), old);
+});
+
+test('indexed cast textures keep every joint, normal, colour and material byte at both distances', () => {
+  const scene = new T.Scene(), stage = Stage.of(scene);
+  stage.ink = false; stage.dot = 24 / 1024;
+  for (const name of CAST) new Troupe(scene, name).prepareDistance?.();
+  look(scene, eye());
+  let raw = 0, packed = 0;
+  for (const m of Object.values(stage.paints)) {
+    const out = uploaded(m);
+    assert.deepEqual(out, m.data.subarray(0, out.length), m.name);
+    raw += m.data.byteLength;
+    packed += m.skin.value.image.data.byteLength;
+  }
+  assert.ok(packed < raw / 3, `${packed} bytes of ${raw}`);
+  assert.equal(stage.bytes(), stage.rig.value.image.data.byteLength + stage.medleys.reduce((n, m) => n + (m.skin.value?.image.data.byteLength || 0), 0));
 });
 
 test('any material that can draw an InstancedMesh can draw a Medley', () => {
