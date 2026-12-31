@@ -41,6 +41,16 @@ test('a Gouda shot bowls through two cats, banks off cheddar and cannot score tw
   assert.ok(second.z > 10 && !second.banks);
 });
 
+test('a wheel on its narrow rim can just miss the cat beside its line', () => {
+  const s = district();
+  const front = Object.assign(s.spawn('grunt', 'main'), { x: .8, z: -12 });
+  const side = Object.assign(s.spawn('grunt', 'main'), { x: -.98, z: -12 });
+  const shot = roller('shot', 0, -14, 0, 13);
+  s.shots.push(shot);
+  for (let i = 0; i < 16; i++) next(s);
+  assert.ok(shot.hit.has(front.id) && !shot.hit.has(side.id));
+});
+
 test('the brass gate banks shots from the very first step and opens with the Court', () => {
   const fire = angle => {
     const s = district();

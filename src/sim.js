@@ -508,8 +508,9 @@ export class Sim {
   parry(c) {
     c.attack = 0;
     if (c.type === 'chonk') {
-      c.sit = 2;
-      this.emit('sit', { id: c.id, x: c.x, z: c.z, cat: c.type });
+      // The parry cancels his swing immediately. The heavy landing
+      // sounds with the next eighth, even when the bark was off-beat.
+      c.sit = 2; c.landing = true;
       return;
     }
     // A return lob can go over Bella's head. Leave a closing net alone.
@@ -703,6 +704,10 @@ export class Sim {
     this.emit('launch', { id: c.id, x: c.x, z: c.z, dx: c.vx / (hypot(c.vx, c.vz) || 1), dz: c.vz / (hypot(c.vx, c.vz) || 1), soft, cat: c.type });
   }
   stepCat(c, dt) {
+    if (c.landing && this.onEighth()) {
+      c.landing = false;
+      if (c.sit > 0 && this.canTrap(c)) this.emit('sit', { id: c.id, x: c.x, z: c.z, cat: c.type });
+    }
     if (c.stop > 0) { c.stop = max(0, c.stop - dt); return; }      // hit-stop: everything about this cat waits
     c.t += dt; c.bonk = max(0, c.bonk - dt); c.launched = max(0, c.launched - dt); c.sit = max(0, c.sit - dt);
     if (c.state === 'netted') { if (c.t > 2.6) { c.state = 'gone'; this.emit('puff', { id: c.id, x: c.x, z: c.z }); } return; }
@@ -1022,7 +1027,10 @@ export class Sim {
       }
       return s.t > 0;
     };
-    this.shots = this.shots.filter(s => roll(s, 1.5, 0.6));
+    // A Gouda wheel travels on its rim. Use a forgiving contact patch
+    // between the half-width (.23 m) and the full rolling radius (.567 m).
+    // Glancing passes can now miss. The tumbling wall blocks stay broad.
+    this.shots = this.shots.filter(s => roll(s, 1.5, .45));
     this.blocks = this.blocks.filter(s => roll(s, 3, 0.8));
   }
 

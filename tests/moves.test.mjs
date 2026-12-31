@@ -161,6 +161,18 @@ test('Big Chonk sits after a parry instead of smashing the Poms or flying into a
   assert.equal(s.bella.pluck, s.bella.maxPluck);
 });
 
+test('an off-beat parry stops Big Chonk at once and plays his landing on the eighth', () => {
+  const { s, c } = incoming('chonk');
+  watch(s, .66);
+  assert.equal(s.parryTarget(), c);
+  const first = watch(s, STEP, once('bark'));
+  assert.ok(c.sit > 0 && !c.attack && !s.onEighth());
+  assert.equal(of(first, 'sit').length, 0);
+  while (!s.onEighth()) s.step({});
+  assert.equal(of(s.drain(), 'sit').length, 1);
+  assert.equal(of(watch(s, .5), 'sit').length, 0);
+});
+
 test('a roll bowls each cat over once', () => {
   const seen = watch(court([0, -0.5], [0.3, -2.5], [6, 1.5]), 0.7, i => ({ z: -1, roll: i === 0 })), hits = of(seen, 'bowl');
   assert.equal(hits.length, 2); assert.ok(hits.every(e => landedBy(e) === 'roll'));
