@@ -34,9 +34,11 @@ function optimize(run) {
   const low = Math.min(...run), src = Uint32Array.from(run, i => i - low);
   const base16 = misses(src, 16), base32 = misses(src, 32);
   let best = { saving: 0, copies: 0 };
-  // Try strip and cache objectives, seeding the walk at different edges.
-  for (const strips of [false, true]) for (const start of [0, 1, 2, 3, 4, 5, 6, 7]) {
-    const offset = 3 * Math.floor(start * src.length / 24);
+  // Try strip and cache objectives. Large patches of mountains benefit
+  // from more starting edges than the small blocks of the town.
+  const triangles = src.length / 3, seeds = Math.min(triangles, 48);
+  for (const strips of [false, true]) for (let start = 0; start < seeds; start++) {
+    const offset = 3 * Math.floor(start * triangles / seeds);
     const dst = src.map((v, i) => src[(i + offset) % src.length]);
     const [remap] = MeshoptEncoder.reorderMesh(dst, true, strips);
     const a = base16 - misses(dst, 16), b = base32 - misses(dst, 32);
