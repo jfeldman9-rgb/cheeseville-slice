@@ -217,9 +217,30 @@ export function triangleRuns(ix, visit) {
   }
 }
 
+// The plan draws one unbroken list. Its inherited visibility slices split
+// neighbouring triangles across many metres of house fronts. Regroup them
+// by eight consecutive builder vertices, keeping meshopt order within a bin.
+function groupPlan(ix, vertices) {
+  const at = new Uint32Array(Math.ceil(vertices / 8)), from = ix.slice();
+  const bin = i => Math.min(from[i], from[i + 1], from[i + 2]) >> 3;
+  for (let i = 0; i < from.length; i += 3) at[bin(i)] += 3;
+  let start = 0;
+  for (let i = 0; i < at.length; i++) {
+    const size = at[i];
+    at[i] = start;
+    start += size;
+  }
+  for (let i = 0; i < from.length; i += 3) {
+    const b = bin(i), j = at[b];
+    ix[j] = from[i]; ix[j + 1] = from[i + 1]; ix[j + 2] = from[i + 2];
+    at[b] += 3;
+  }
+}
+
 // Only replay meshoptimizer's permutations of whole triangles. A new shape
 // needs no rebake to draw correctly, even in the event of a hash collision.
-export function cacheOrder(ix, orders = ORDERS) {
+export function cacheOrder(ix, planVertices = 0, orders = ORDERS) {
+  if (planVertices) return groupPlan(ix, planVertices);
   const temp = new Uint32Array(512 * 3);
   triangleRuns(ix, (key, run) => {
     const order = orders[key];

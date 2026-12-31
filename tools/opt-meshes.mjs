@@ -57,7 +57,7 @@ function optimize(run) {
   return { order, saving: best.saving, copies: 0 };
 }
 const patterns = new Map();
-const inspect = ix => triangleRuns(ix, (key, run) => {
+const inspect = (ix, planVertices) => !planVertices && triangleRuns(ix, (key, run) => {
   if (!patterns.has(key)) patterns.set(key, optimize(run));
   patterns.get(key).copies++;
 });
@@ -79,13 +79,13 @@ const before = build(inspect), orders = {};
 for (const [key, { order, saving, copies }] of patterns) {
   if (saving && saving * copies >= Math.max(100, order.length)) orders[key] = order;
 }
-const after = build(ix => cacheOrder(ix, orders));
+const after = build((ix, planVertices) => cacheOrder(ix, planVertices, orders));
 for (const [name, ix] of Object.entries(before)) {
   const count = a => [16, 32].map(n => misses(a, n));
   const a = count(ix), b = count(after[name]);
   console.log(name, ix.length / 3, 'triangles, FIFO 16/32', a, '->', b);
   assert.equal(ix.length, after[name].length);
-  assert.ok(b[0] + b[1] <= a[0] + a[1]);
+  assert.ok(b[0] < a[0] && b[1] <= a[1]);
 }
 const lines = Object.entries(orders).map(([key, order]) => '  ' + key + ': ' + JSON.stringify(order) + ',');
 const file = new URL('../assets/bake/mesh-orders.js', import.meta.url);

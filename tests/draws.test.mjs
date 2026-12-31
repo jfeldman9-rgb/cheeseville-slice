@@ -315,7 +315,8 @@ test('meshoptimizer orders preserve every triangle, including winding and duplic
   };
   function shapes(order) {
     const scene = new T.Scene(), { still } = new Town(scene, plain(), order);
-    return [still.full, still.cast.geometry.index.array, new Backdrop(scene, order).far.geometry.index.array];
+    return [still.full, still.cast.geometry.index.array, still.above.geometry.index.array,
+      new Backdrop(scene, order).far.geometry.index.array];
   }
   const before = shapes(() => {}), after = shapes(cacheOrder);
   for (const [i, ix] of before.entries()) {

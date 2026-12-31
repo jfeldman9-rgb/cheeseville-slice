@@ -532,6 +532,8 @@ export class Town {
     // The two sides of town, with the houses, are columns of their own: whoever walks up Main Street does not pay for the gardens behind them. The land shows in every picture.
     trim(still.build(scene, 'town', paint, order)); inSight(still, [...this.fade.map(f => [f.piece, 0]), [others + 1, -1], [others, 1]], { edges: [-8, 8], above: !Kit.rich });
     if (!Kit.rich) {
+      const plan = still.above.geometry;
+      order?.(plan.index.array, plan.attributes.position.count);
       for (const part of still.parts) frontFaces(part);
       frontFaces(still.cast, true);
     }
