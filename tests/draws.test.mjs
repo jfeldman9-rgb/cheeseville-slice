@@ -233,3 +233,49 @@ test('sky and mountains are only drawn when the camera looks up at them', () => 
   const { W, scene } = street(), B = W.backdrop, all = [B.far, B.moonDisc, B.stars, ...scene.children.filter(o => o.name === 'sky')], seen = c => { c.updateMatrixWorld(); const f = new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)); return all.map(o => o.intersectsFrustum(f)); };
   assert.equal(all.length, 4); assert.deepEqual(seen(eye(0, 6)), [false, false, false, false]); const up = new T.PerspectiveCamera(60, 1.8, 1, 420); up.position.set(0, 6, 4); up.lookAt(0, 20, -60); assert.deepEqual(seen(up), [true, true, true, true]);
 });
+
+test('meshoptimizer orders preserve every triangle, including winding and duplicates within a piece', async () => {
+  const { cacheOrder } = await import('../src/batch.js');
+  const { ORDERS } = await import('../assets/bake/mesh-orders.js');
+  const { Town } = await import('../src/town.js');
+  const { Backdrop } = await import('../src/backdrop.js');
+  for (const order of Object.values(ORDERS)) {
+    assert.deepEqual(order.toSorted((a, b) => a - b), Array.from(order.keys()));
+  }
+  const misses = (ix, size) => {
+    const cache = [];
+    let count = 0;
+    for (const n of ix) if (!cache.includes(n)) {
+      if (cache.length === size) cache.shift();
+      cache.push(n);
+      count++;
+    }
+    return count;
+  };
+  const triangles = ix => {
+    const counts = new Map();
+    for (let i = 0; i < ix.length; i += 3) {
+      const key = ix.subarray(i, i + 3).join();
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  };
+  function shapes(order) {
+    const scene = new T.Scene(), { still } = new Town(scene, plain(), order);
+    return [still.full, still.cast.geometry.index.array, new Backdrop(scene, order).far.geometry.index.array];
+  }
+  const before = shapes(() => {}), after = shapes(cacheOrder);
+  for (const [i, ix] of before.entries()) {
+    assert.deepEqual(triangles(after[i]), triangles(ix));
+    assert.ok(misses(after[i], 16) < misses(ix, 16));
+    assert.ok(misses(after[i], 32) <= misses(ix, 32));
+  }
+});
+
+test('fixed normals use six bytes per vertex and still face the same way', () => {
+  const b = new Builder().add(G.ball, 0x777777, 0, 1, 0, 1.3, 1.1, 1.8, .1, .2, .3);
+  const f = new Fixed(); f.add(b); f.build(new T.Scene(), 'round', plain());
+  const n = f.mesh.geometry.attributes.normal;
+  assert.ok(n.normalized && n.array instanceof Int16Array);
+  for (let i = 0; i < n.count; i++) for (let a = 0; a < 3; a++) near(n.getComponent(i, a), b.main.nor[i * 3 + a], 1 / 32767);
+});

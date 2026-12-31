@@ -6,7 +6,7 @@ import * as T from 'three';
 import { Builder, G } from './geom.js';
 import { town } from './paint.js';
 import { banner } from './mat-town.js';
-import { Fixed } from './batch.js';
+import { Fixed, cacheOrder } from './batch.js';
 import { Kit, INK, trim, inSight } from './kit.js';
 import { ivy, planting, fir, gnarl } from './foliage.js';
 import { createCharacter } from './characters.js';
@@ -454,13 +454,13 @@ function rest(b) {
 
 export class Town {
   // paint: the material for everything here.
-  constructor(scene, paint) {
+  constructor(scene, paint, order = cacheOrder) {
     const still = this.still = new Fixed();
     // What fadeFor() in world.js thins out: the box to test, the outline that shows instead, and the house on its own.
     this.fade = HOUSES.map((spec, i) => { const b = new Builder(), f = house(b, ...spec, i); f.piece = still.add(b); scene.add(f.edges); return f; });
     const others = still.add(rest(new Builder())), land = new Builder(); { const k = new Kit(land).of('wild', 0x26493c); for (const [x0, x1, z0, z1] of [[-350, 350, -270, -150], [-350, -150, -150, 150], [150, 350, -150, 150]]) k.flat([x0, -0.06, z1], [x1, -0.06, z1], [x1, -0.06, z0], [x0, -0.06, z0], [0, 1, 0]); } still.add(land, { casts: false });      // the land further out than the meadow of backdrop.js
     // The two sides of town, with the houses, are columns of their own: whoever walks up Main Street does not pay for the gardens behind them. The land shows in every picture.
-    trim(still.build(scene, 'town', paint)); inSight(still, [...this.fade.map(f => [f.piece, 0]), [others + 1, -1], [others, 1]], { edges: [-8, 8], above: !Kit.rich });
+    trim(still.build(scene, 'town', paint, order)); inSight(still, [...this.fade.map(f => [f.piece, 0]), [others + 1, -1], [others, 1]], { edges: [-8, 8], above: !Kit.rich });
     this.fade.forEach((f, i) => { const mat = town(), m = f.ghost = new T.Mesh(still.piece(f.piece), mat); f.mats = [mat]; m.name = `house ${i}, see-through`; m.receiveShadow = true; m.visible = false; scene.add(m); });
     this.banners = banners(); this.textures = [this.banners.material.map]; scene.add(this.banners);
   }

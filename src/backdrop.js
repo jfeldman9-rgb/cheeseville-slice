@@ -5,6 +5,7 @@ import * as T from 'three';
 import { hour } from './paint.js';
 import { LIGHT } from './light.js';
 import { AIR } from './sky.js';
+import { cacheOrder } from './batch.js';
 
 const { min, max, sin, cos, floor, PI } = Math, ray = new T.Vector3();
 const HOURS = Object.keys(AIR);
@@ -184,7 +185,7 @@ function range() {
 }
 
 export class Backdrop {
-  constructor(scene) {
+  constructor(scene, order = cacheOrder) {
     this.scene = scene; const add = (name, m, order = 0) => { m.name = name; m.renderOrder = order; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); return m; }, u = this.u = { uDawn: { value: 0 }, uFade: { value: 1 }, uMoonAt: { value: MOON.clone().sub(new T.Vector3(0, 7.5, 17)).normalize() } };
     for (const k of ['uTop', 'uLow', 'uGlow', 'uCloud']) u[k] = { value: new T.Color() };
     const { tGrain, uTime, uHaze, uMist, uThick } = LIGHT, uniforms = { ...u, tGrain, uTime, uHaze, uMist, uThick }, paint = (fragmentShader, o = {}) => new T.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, fog: false, ...o });
@@ -210,6 +211,7 @@ export class Backdrop {
     mm.color = mm.uniforms.uColor.value = new T.Color(0.5, 0.43, 0.3); const moon = new T.Mesh(new T.PlaneGeometry(2, 2), mm); moon.position.copy(MOON); moon.scale.setScalar(MOON_R); this.moonDisc = add('moon', moon, -3); moon.updateMatrixWorld();
     boxed(moon, [new T.Box3().setFromObject(moon)]);
     this.far = add('mountains', new T.Mesh(range(), paint(ROCKS, { side: T.DoubleSide, vertexShader: 'attribute vec3 color; attribute float fall; varying vec3 vP, vK, vN; varying float vF; void main() { vP = position; vN = normal; vF = fall; vK = color * vec3(2., 1., 2.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }' })), -1); this.far.intersectsFrustum = skyward;
+    order(this.far.geometry.index.array);
     // One big flat picture under the town. It is drawn wherever the walls end, so no view ever looks into nothing. It goes last and leaves no depth behind: nothing lies under it, and seen edge on from
     // far away, flat ground would come out striped in the shade gtao.js works out from the depth on a desktop.
     boxed(this.field = add('meadow', new T.Mesh(new T.PlaneGeometry(300, 300).rotateX(-PI / 2).translate(0, -0.03, 0), paint(FIELD, { depthWrite: false })), 1), [block(-150, 150, -1, 0, -150, -18.8), block(-150, 150, -1, 0, 22, 150), block(-150, -17.9, -1, 0, -19, 22.2), block(17.9, 150, -1, 0, -19, 22.2)]);
