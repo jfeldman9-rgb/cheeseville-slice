@@ -6,6 +6,7 @@ import * as T from 'three';
 import { town, setHour, skyColor, hour, LIGHT, SEAM } from './paint.js';
 import { Stage, STILL_SHADE, MOVING_SHADE } from './batch.js';
 import { nightMix } from './sky.js';
+import { textureBytes } from './ktx.js';
 import { Ground } from './ground.js';
 import { Town } from './town.js';
 import { Court } from './court.js';
@@ -23,9 +24,13 @@ export class World {
     this.turntable = new Court(scene, stage); this.wheels = new Wheels(stage); this.greatWheel = new GreatWheel(scene, stage); this.traps = new Items(scene, stage);
     // What others reach for, under the names it has always had.
     const { flames, glass, halos } = this.lanterns, { skyMat, far, stars, moonDisc } = this.backdrop; Object.assign(this, { flames, glass, halos, skyMat, far, stars, moonDisc, court: this.turntable.group, wheelGeo: this.wheels.geo, great: this.greatWheel.group, items: this.traps.at });
-    this.textures = [...this.land.textures, ...this.town.textures]; this.fade = [...this.town.fade, this.greatWheel.fade];
+    this.textures = this.town.textures; this.fade = [...this.town.fade, this.greatWheel.fade];
     this.setNight({ dusk: 1 }, 1, 0);
   }
+  // View counts RGBA banners directly. Sprites starts the shared downloads
+  // once a renderer is available and accounts for their actual mip sizes.
+  dress(renderer) { return this.land.start(renderer); }
+  assetBytes() { return this.land.textures.reduce((n, t) => n + textureBytes(t), 0); }
   lights() {
     const s = this.scene;
     // One real light. Its brightness is fixed because paint.js only asks it "is this spot in the moon's shadow?"

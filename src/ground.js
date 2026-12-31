@@ -1,6 +1,7 @@
 // Everything flat that you walk on, except the court: the paved streets, the road out of town, the cellar's boards, drains and the kerb round the court.
 import * as T from 'three';
 import { Builder, G, GAP } from './geom.js';
+import { maps } from './ktx.js';
 import { street } from './paint.js';
 import { PAVING } from './mat-street.js';
 import { Fixed } from './batch.js';
@@ -12,7 +13,7 @@ import { LAMPS } from './config.js';
 // there. If one fails, the street stays plain: water without stones would look worse. Only uniforms change, so no shader is built for it. In Node there are no pictures.
 // Never `await` them out here: Safari before 27 can run a module that imports a waiting one too soon, and then there is no game at all.
 const picture = file => typeof Image === 'undefined' ? null : new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = new URL('../assets/' + file, import.meta.url).href; });
-const PICTURES = { tPlan: picture('bake/gate_plan.png'), tShade: picture('bake/gate_shade.png'), tFace: picture('env/ground/stone.png') };
+const PICTURES = { tPlan: 'bake/gate_plan', tShade: 'bake/gate_shade', tFace: 'env/ground/stone' };
 const PLAIN = { tPlan: [[200, 119, 0, 255], { two: true }], tShade: [[255, 40, 0, 255], {}], tFace: [[128, 128, 128, 255], { repeat: true }] };
 // For every metre of the town, where the nearest lantern hangs: that is the one a puddle there mirrors.
 function lamps() {
@@ -25,13 +26,13 @@ function texture(plain, { repeat = false, two = false } = {}) {
   const t = new T.DataTexture(new Uint8Array(two ? plain.slice(0, 2) : plain), 1, 1); if (two) t.format = T.RGFormat;
   t.flipY = false; t.unpackAlignment = 1; t.wrapS = t.wrapT = repeat ? T.RepeatWrapping : T.ClampToEdgeWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
 }
-// Puts a picture into a plain texture. It stays the same texture, because view.memory() counts the ones it was given at the start.
+// PNG fallback. Keep the original sampler and replace the plain pixel.
 function dress(t, image) { t.dispose(); t.isDataTexture = false; t.image = image; t.needsUpdate = true; }
 const DRAINS = [[-2.09, 11.3], [2.09, 10.5], [-2.09, -12.3], [2.09, -9.7], [-12.86, 3.2], [-12.74, -4.4]];
 
 export class Ground {
   constructor(scene) {
-    this.textures = Object.keys(PICTURES).map(k => PAVING[k].value = texture(...PLAIN[k])); this.dressed = Promise.all(Object.values(PICTURES)).then(all => all.every(Boolean) && all.forEach((image, i) => dress(this.textures[i], image))); PAVING.tLamps.value = lamps();
+    this.textures = Object.keys(PICTURES).map(k => PAVING[k].value = texture(...PLAIN[k])); PAVING.uPackedStreet.value = 0; PAVING.tLamps.value = lamps();
     // The town, and the road that leads away from its gate.
     const g = new T.BufferGeometry(), pos = [], idx = []; for (const [x0, x1, z0, z1] of [[-18, 18, -18.9, 22.1], [-2.9, 2.9, -51, -18.9]]) { const n = pos.length / 3; pos.push(x0, 0, z0, x0, 0, z1, x1, 0, z1, x1, 0, z0); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); }
     g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(pos.map((v, i) => i % 3 === 1 ? 1 : 0), 3)); g.setIndex(idx);
@@ -44,5 +45,24 @@ export class Ground {
       for (let i = 0; i < 6; i++) { const at = z - 0.25 + i * 0.1; block(b, [0.07, 0.058, 0.1], [[x - 0.15, at - 0.024], [x + 0.15, at - 0.024], [x + 0.15, at + 0.024], [x - 0.15, at + 0.024]], 0.01, 0, 0.028); }
     }
     kerb(b); const flat = new Fixed(); flat.add(b, { casts: false }); this.flat = flat.build(scene, 'boards, drains and kerb', street({ vertexColors: true }, 'laid'));
+  }
+
+  get dressed() { return this.start(); }
+  start(renderer) { return this.loading ||= this.load(renderer); }
+  async load(renderer) {
+    const files = Object.values(PICTURES), packed = await maps(renderer, files);
+    if (packed) {
+      packed[2].wrapS = packed[2].wrapT = T.RepeatWrapping;
+      Object.keys(PICTURES).forEach((key, i) => {
+        packed[i].anisotropy = 4;
+        this.textures[i].dispose();
+        PAVING[key].value = packed[i];
+      });
+      PAVING.uPackedStreet.value = 1;
+      this.textures = packed;
+    } else {
+      const images = await Promise.all(files.map(file => picture(file + '.png')));
+      if (images.every(Boolean)) images.forEach((image, i) => dress(this.textures[i], image));
+    }
   }
 }

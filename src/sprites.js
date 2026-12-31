@@ -5,14 +5,15 @@
 // view.js calls:  react(e) after its own reactions to an event   frame(dt, sim) before anything is drawn, sim is null outside a night
 //   quality(step) a step from tiers.js: counts only   newNight()   restore() the chip came back empty   bytes()
 import * as T from 'three';
+import { maps, textureBytes } from './ktx.js';
+import { BOOKS, SHEET, reach } from './ktx-sheet.js';
+import { EXTENT } from '../assets/fx/extent.js';
 import { LIGHT } from './paint.js';
 import { Stage } from './batch.js';
 import { BARK_REACH, BARK_HALF } from './sim.js';
+export { BOOKS, SHEET, reach };
 
 const { sin, cos, min, max, sign, PI, atan2, hypot, random, ceil, floor } = Math, between = (a, b) => a + random() * (b - a), C = new T.Color();
-// Where each flipbook starts on the sheet and how many frames it has. The same list as in tools/bake-flipbooks.mjs.
-export const BOOKS = { puff: [0, 16], hit: [16, 16], splash: [32, 16], shock: [48, 8], glow: [56, 1], spark: [57, 1], glint: [58, 1], star: [59, 1], crumb: [60, 1], drop: [61, 1], tuft: [62, 1], crown: [63, 1] };
-export const SHEET = 1024;
 export const QUAY = 21.6;            // the street ends under the low wall here (town.js); past it is water, and nothing may lie on that
 // One front for the air, ground, reflected light and dust. The first
 // twelve percent is the distance from Bella's centre to her muzzle.
@@ -95,7 +96,7 @@ void main() {
   if (way < 0.) { vUv = vec4(q, f, 0.); vBody = -1.; }
 }`;
 const FRAG = `
-uniform sampler2D tSheet; varying vec4 vUv, vC, vK; varying vec2 vUnder; varying float vMix, vHot, vLand, vBody;
+uniform float uSheetRA; uniform sampler2D tSheet; varying vec4 vUv, vC, vK; varying vec2 vUnder; varying float vMix, vHot, vLand, vBody;
 // Four long points and four short points, set free of the centre as
 // they fly apart. Fold into an octant to draw them all in one sprite.
 float pointOfStar(vec2 p, float start, float end, float width, float px) {
@@ -117,7 +118,8 @@ void main() {
     c = mix(vC.rgb, vec3(1.), .83 * (1. - smoothstep(start, start + .27, r))) * vHot;
     cover = .62;
   } else {
-    vec2 s = mix(texture2D(tSheet, vUv.xy).rg, texture2D(tSheet, vUv.zw).rg, vMix); a = smoothstep(vK.z, vK.z + vK.y, s.r) * vC.a;
+    vec4 tap = mix(texture2D(tSheet, vUv.xy), texture2D(tSheet, vUv.zw), vMix);
+    vec2 s = vec2(tap.r, mix(tap.g, tap.a, uSheetRA)); a = smoothstep(vK.z, vK.z + vK.y, s.r) * vC.a;
     // Heat runs through the colour's own family: deep orange, orange, yellow, and white only in the heart of something young.
     if (vBody > 1.5) {
       // The crown repeats Bella's ruby. A travelling glint follows its band.
@@ -166,17 +168,32 @@ export class Sprites {
     this.pool = new Pool(n, g, 6, view.scene, 7, () => this.time);
     // Paint first, light over it, and the stars last. Each part goes round in its own ring, so smoke never pushes out sparks.
     const open = n - STARS - EYES, half = floor(open * 0.42); this.rings = [{ from: 0, n: half, i: 0 }, { from: half, n: open - half, i: 0 }]; this.starAt = n - STARS; this.eyeAt = open; this.shining = 0; this.share = 1; this.rich = n > 512 ? 1.6 : 1; this.until = 0; this.time = 0;
-    this.u = { uTime: { value: 0 }, tSheet: { value: dots() }, uReach: { value: new Float32Array(64).fill(1) }, uFig: LIGHT.uFig, uFigMoon: LIGHT.uFigMoon, uLamp: LIGHT.uLamp, uLampK: LIGHT.uLampK, uBox: LIGHT.uBox, tGlow: LIGHT.tGlow };
+    this.u = { uTime: { value: 0 }, tSheet: { value: dots() }, uSheetRA: { value: 0 }, uReach: { value: new Float32Array(64).fill(1) }, uFig: LIGHT.uFig, uFigMoon: LIGHT.uFigMoon, uLamp: LIGHT.uLamp, uLampK: LIGHT.uLampK, uBox: LIGHT.uBox, tGlow: LIGHT.tGlow };
     const m = this.mesh = new T.Mesh(g, new T.ShaderMaterial({ name: 'sprites', vertexShader: VERT, fragmentShader: FRAG, uniforms: this.u, transparent: true, premultipliedAlpha: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true })); m.name = 'effect sprites'; m.frustumCulled = false; m.visible = false; m.renderOrder = 6; view.scene.add(m);
-    if (view.fx) view.fx.sprites = this; this.load();
+    if (view.fx) view.fx.sprites = this;
+    this.dressed = Promise.all([view.world?.dress?.(view.renderer), this.load()]);
   }
-  // Red and green are all the chip needs, so the sheet takes 2 bytes a pixel there instead of 4. Until it arrives, everything is a soft dot.
-  load() {
-    if (typeof Image === 'undefined') return; const img = new Image(); img.onload = () => {
-      const c = document.createElement('canvas'); c.width = c.height = SHEET; const p = c.getContext('2d', { willReadFrequently: true }); p.drawImage(img, 0, 0); const d = p.getImageData(0, 0, SHEET, SHEET).data, out = new Uint8Array(SHEET * SHEET * 2);
-      for (let i = 0, o = 0; i < d.length; i += 4) { out[o++] = d[i]; out[o++] = d[i + 1]; } this.u.tSheet.value.dispose(); this.u.tSheet.value = sheet(out, SHEET); this.u.uReach.value = reach(out); this.ready = true;
-      this.view.renderer?.initTexture?.(this.u.tSheet.value);                  // sent to the chip now, not in the middle of the first blow
-    }; img.src = new URL('../assets/fx/sheet.png', import.meta.url).href;
+  // Plain dots until either the compressed atlas or the two-channel fallback is ready.
+  async load() {
+    if (typeof Image === 'undefined') return;
+    const packed = await maps(this.view.renderer, ['fx/sheet']);
+    let texture, bounds;
+    if (packed) {
+      texture = packed[0]; bounds = new Float32Array(EXTENT); this.u.uSheetRA.value = 1;
+    } else {
+      const img = new Image();
+      img.src = new URL('../assets/fx/sheet.png', import.meta.url).href;
+      try { await img.decode(); } catch { return; }
+      const c = document.createElement('canvas'); c.width = c.height = SHEET;
+      const p = c.getContext('2d', { willReadFrequently: true });
+      p.drawImage(img, 0, 0);
+      const d = p.getImageData(0, 0, SHEET, SHEET).data, out = new Uint8Array(SHEET * SHEET * 2);
+      for (let i = 0, o = 0; i < d.length; i += 4) { out[o++] = d[i]; out[o++] = d[i + 1]; }
+      texture = sheet(out, SHEET); bounds = reach(out);
+    }
+    this.u.tSheet.value.dispose(); this.u.tSheet.value = texture; this.u.uReach.value = bounds;
+    this.view.renderer?.initTexture?.(texture);
+    this.ready = true;
   }
   // ---------- one sprite ----------
   // wait: seconds until it shows. angle: how it is turned. size is half its width in metres.
@@ -301,13 +318,7 @@ export class Sprites {
   quality(step) { this.share = step.sprites; for (const r of this.rings) r.i = 0; }
   newNight() { this.pool.clear(); this.hitAt = undefined; this.time = this.until = 0; this.starred = this.shining = 0; }
   restore() {}
-  bytes() { return SHEET * SHEET * 2 * 1.33; }
-}
-// How far every picture reaches from the middle of its frame. Sprites are eight-sided and cut to that, so that empty corners are never painted.
-export function reach(data) {
-  const raw = new Float32Array(64), out = new Float32Array(64), cell = SHEET / 8; for (let y = 0; y < SHEET; y++) for (let x = 0; x < SHEET; x++) if (data[(y * SHEET + x) * 2] > 6) { const a = Math.abs((x % cell + 0.5) / cell * 2 - 1), b = Math.abs((y % cell + 0.5) / cell * 2 - 1), n = floor(y / cell) * 8 + floor(x / cell); raw[n] = max(raw[n], a, b, (a + b) * Math.SQRT1_2); }
-  for (const [first, n] of Object.values(BOOKS)) for (let i = first; i < first + n; i++) out[i] = min(1, max(raw[i], raw[min(i + 1, first + n - 1)]) + 0.04);          // each frame melts into the next
-  return out;
+  bytes() { return textureBytes(this.u.tSheet.value) + (this.view.world?.assetBytes?.() || 0); }
 }
 function sheet(data, size) { const t = new T.DataTexture(data, size, size, T.RGFormat); t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }
 function dots() { const d = new Uint8Array(64 * 64 * 2); for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const k = max(0, 1 - hypot(x % 8 - 3.5, y % 8 - 3.5) / 3.6) * 255; d[(y * 64 + x) * 2] = d[(y * 64 + x) * 2 + 1] = k; } return sheet(d, 64); }

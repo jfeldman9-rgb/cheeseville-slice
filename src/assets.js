@@ -1,11 +1,13 @@
 // Finished models: what there is, how to load one, and what it has to pass before it may take a character's part.
-// Nothing here is fetched unless the page asks for it (?bella=glb), so everyone else downloads neither a model nor the decoders.
+// Only ?bella=glb fetches the model and mesh decoder. Her textures can use the street’s Basis worker.
 //
 // Two kinds of file work, and which one it is can be seen from the file itself:
 //   swatches   a small picture of flat colours on the first UV set, openness, roughness and metal packed in a second picture on the second one,
 //              and often an ink hull, which is left out unless the page asks for ink
 //   painted    one UV set with colour, the same packed picture and a normal map, up to 2048 pixels, and no hull
 // Joints may sit anywhere and the model may be any height: hero.js measures it and scales it to `tall`.
+
+import { withKTX2 } from './ktx.js';
 
 const FPS = 30;
 export const ASSET_MANIFEST = {
@@ -53,12 +55,14 @@ const { max } = Math;
 
 // Fetches, decodes and checks a model. Rejects if any of that fails or it takes longer than `patience` milliseconds.
 export async function loadModel(entry, { renderer, tier = 'phone', patience = 8000 }) {
-  let ktx2 = null, clock = 0; const late = new Promise((_, no) => { clock = setTimeout(() => no(Error(`not there after ${patience / 1000} s`)), patience); });
+  let clock = 0; const late = new Promise((_, no) => { clock = setTimeout(() => no(Error(`not there after ${patience / 1000} s`)), patience); });
   const work = async () => {
     // First the file itself: a whole GLB says how long it is. The loader would fill the console with a line for every picture it cannot find in half a file.
     const url = fileFor(entry, tier), got = await fetch(url); if (!got.ok) throw Error(`${url} is not there (${got.status})`); const data = await got.arrayBuffer(), head = new DataView(data); if (data.byteLength < 20 || head.getUint32(0, true) !== 0x46546c67 || head.getUint32(8, true) !== data.byteLength) throw Error(`${url} is not a whole model`);
-    const [{ GLTFLoader }, { KTX2Loader }, { MeshoptDecoder }] = await Promise.all([import('../vendor/addons/loaders/GLTFLoader.js'), import('../vendor/addons/loaders/KTX2Loader.js'), import('../vendor/addons/libs/meshopt_decoder.module.js')]);
-    ktx2 = new KTX2Loader().setWorkerLimit(2).detectSupport(renderer); const gltf = await new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder).parseAsync(data, ''), wrong = faults(gltf, entry); if (wrong.length) throw Error(wrong.join(', ')); return gltf;
+    const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import('../vendor/addons/loaders/GLTFLoader.js'), import('../vendor/addons/libs/meshopt_decoder.module.js')]);
+    const gltf = await withKTX2(renderer, loader => new GLTFLoader()
+      .setKTX2Loader(loader).setMeshoptDecoder(MeshoptDecoder).parseAsync(data, ''), patience);
+    const wrong = faults(gltf, entry); if (wrong.length) throw Error(wrong.join(', ')); return gltf;
   };
-  try { return await Promise.race([work(), late]); } finally { clearTimeout(clock); ktx2?.dispose(); }          // its workers are only needed once
+  try { return await Promise.race([work(), late]); } finally { clearTimeout(clock); }
 }

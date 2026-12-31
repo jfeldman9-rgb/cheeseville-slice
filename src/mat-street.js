@@ -13,7 +13,7 @@ const num = v => ({ value: v });
 //   sFlow: running clock   sWay: 0 Main Street, 1 the cellar   sGlow: strength   sBlaze: the whole court lights up   sMap: 1 on the planning map
 export const SEAM = { sFlow: num(0), sWay: num(0), sGlow: num(0), sBlaze: num(0), sMap: num(0) };
 // tPlan: how far each spot is from the edge of its stone, and which stone it is. tShade: sky, dirt, water. tFace: the hewn face of a stone. tLamps: for every metre of the town, where the nearest lantern hangs.
-export const PAVING = { tPlan: num(null), tShade: num(null), tFace: num(null), tLamps: num(null) };
+export const PAVING = { tPlan: num(null), uPackedStreet: num(0), tShade: num(null), tFace: num(null), tLamps: num(null) };
 export const TURN = num(0);
 // What the great moments do to the ground. fx.js moves these; at rest they are 0 and cost one test each.
 //   sForge   how hot the gap round the court is, how hard its cogs grind, how far a wave of gold has run through the joints, and how bright that wave is
@@ -90,7 +90,7 @@ vec3 boom(vec3 alb, vec3 n, vec3 v, vec3 p, float sm) {
 }
 `;
 const STONE = `
-uniform sampler2D tPlan, tShade, tFace; uniform highp sampler2D tLamps; const float LAMP_Y = ${LAMP_Y.toFixed(2)}, MOST = ${MOST.toFixed(2)};
+uniform float uPackedStreet; uniform sampler2D tPlan, tShade, tFace; uniform highp sampler2D tLamps; const float LAMP_Y = ${LAMP_Y.toFixed(2)}, MOST = ${MOST.toFixed(2)};
 // Each stone cuts its own piece out of the picture of hewn stone and turns it its own way, so no two look alike. xy: which way it leans there, z: height, -.5 to .5.
 // It is read a step softer than it could be: the broad dents stay, the scratches go, because those are what crawls behind a fight.
 vec3 faceOf(vec2 p, float own, float foot) {
@@ -124,11 +124,23 @@ vec2 ripple(vec2 p) { return (vec2(texture2D(tGrain, p * .21 + uTime * vec2(.009
 const PAVED = `
   // The pictures end 26 m north of the court. The road runs on into the dark, so out there it goes back and forth over its last stretch, and stays dry. The town dries too as the camera climbs to the planning map, where a puddle would be a blot.
   vec2 px = dFdx(p.xz), py = dFdy(p.xz), here = vec2(p.x, max(p.z, -25.8) + 6.6 - abs(mod(max(0., -25.8 - p.z), 13.2) - 6.6)), uv = (here - uBox.xy) * uBox.zw; float foot = max(length(px), length(py)), calm = 1. / (1. + foot * foot * 900.);
-  #define EDGE(q) (texture2D(tPlan, q).r * .25 - .03)
+  // KTX puts the wetness in independent alpha blocks. Red spends its
+  // full range on the bevel. The PNG fallback uses the original scale.
+  #define EDGE(q) (texture2D(tPlan, q).r * mix(.25, .125, uPackedStreet) - .03)
   // The joints are 3 cm deep, so what lies in them shifts against the stones as you move.
-  vec3 land = texture2D(tShade, uv).rgb; land.b *= smoothstep(-31., -25.8, p.z) * (1. - smoothstep(36., 70., cameraPosition.y)); float d = EDGE(uv), t = clamp(d / .058, 0., 1.); vec2 at = here - v.xz / max(v.y, .35) * .032 * (1. - t) * (1. - t); uv = (at - uBox.xy) * uBox.zw; d = EDGE(uv);
-  const float E = .023; vec2 down = vec2(d - EDGE(uv + vec2(E, 0.) * uBox.zw), d - EDGE(uv + vec2(0., E) * uBox.zw)) / E;
-  float id = floor(texelFetch(tPlan, ivec2(uv * vec2(textureSize(tPlan, 0))), 0).g * 255. + .5), tone = floor(id / 16.) / 15., own = fract(id * .618034);
+  vec4 shade = texture2D(tShade, uv); vec3 land = vec3(shade.rg, mix(shade.b, shade.a, uPackedStreet)); land.b *= smoothstep(-31., -25.8, p.z) * (1. - smoothstep(36., 70., cameraPosition.y)); float d = EDGE(uv), t = clamp(d / .058, 0., 1.); vec2 at = here - v.xz / max(v.y, .35) * .032 * (1. - t) * (1. - t); uv = (at - uBox.xy) * uBox.zw;
+  // Four centred taps reconstruct the bevel and both slopes. Averaging
+  // across the block boundary softens steps without washing out the grout.
+  vec2 e = vec2(.016, .021) * uBox.zw;
+  vec4 cuts = vec4(EDGE(uv - e), EDGE(uv + vec2(e.x, -e.y)), EDGE(uv + vec2(-e.x, e.y)), EDGE(uv + e));
+  d = dot(cuts, vec4(.25)) - .0035;
+  vec2 down = vec2(dot(cuts, vec4(1., -1., 1., -1.)), dot(cuts, vec4(1., 1., -1., -1.))) / vec2(.064, .084);
+  ivec2 planSize = textureSize(tPlan, 0);
+  // Read the ID just inside its stone, away from the neighbouring seed.
+  vec2 insideUV = uv - down * uBox.zw * .04 * uPackedStreet;
+  vec4 code = texelFetch(tPlan, clamp(ivec2(insideUV * vec2(planSize)), ivec2(0), planSize - 1), 0);
+  float id = mix(floor(code.g * 255. + .5), floor(code.a * (255. / 8.)) * 8. + 4., uPackedStreet);
+  float tone = floor(id / 16.) / 15., own = fract(id * .618034);
   vec3 f = faceOf(at, own, foot); vec4 slow = texture2D(tGrain, at * .047), g = texture2D(tGrain, at * .37);
   d += (f.z * .02 + (g.g - .5) * .004) * (1. - smoothstep(.015, .09, d));                                                  // chipped rims
   t = clamp(d / .058, 0., 1.); float rise = 1. - (1. - t) * (1. - t), stone = smoothstep(-.5 * foot - .003, .5 * foot + .003, d), high = stone * (.22 + .78 * rise) * (.6 + .4 * fract(own * 3.71)) + f.z * .05;

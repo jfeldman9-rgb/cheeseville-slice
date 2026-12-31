@@ -1,6 +1,7 @@
 // Draws the pictures the ground of the Gate district is made of. Node only, no packages. Run it again whenever the layout or the town changes:
 //   node tools/bake-gate.mjs             all three pictures and assets/bake/gate.json (about 20 seconds)
 //   node tools/bake-gate.mjs --check     says whether what is in assets/bake/ still fits the layout, and draws nothing
+// After changing the PNGs, run tools/opt-textures.mjs to refresh the compressed maps too.
 //
 //   assets/bake/gate_plan.png     every stone of the district, seen from above, 3.5 cm a pixel. Nothing in it repeats.
 //                                 r: how far it is to the edge of the stone, g: its tone (high four bits) and its own number (low four)
