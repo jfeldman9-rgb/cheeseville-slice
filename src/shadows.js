@@ -36,12 +36,14 @@ export class Shadows {
     this.sizes = sizes; this.pools = []; this.spare = []; this.reach = REACH_NEAR; this.was = new T.Vector3(1e3, 0, 0); this.sign = ''; this.age = 9; this.late = false; this.n = 0; this.movers = []; this.at = [new T.Vector3(), new T.Vector3(), new T.Vector3(), new T.Vector3()];
     this.blobs(scene); this.stage = Stage.of(scene); this.stage.falls = this.falls.bind(this); this.stage.dot = 2 * REACH_NEAR / sizes.figures;          // actors.js asks for both. dot: metres to a dot of the fighters' map
     // A resume can go straight from warm-up to a crowd with both maps due.
-    // By now the cast has submitted its pieces. Keep the cached town for
-    // one more picture if the fighters alone need over 12k shadow triangles.
-    // Never sample a map that hasn't been drawn in this context.
+    // By now the cast has submitted its pieces. Reserve 120k triangles for
+    // the rest of the scene including the town map. Above that budget,
+    // reuse the town for one picture, only if it exists in this context.
     this.stage.players.push({ draw: stage => {
-      if (moon.shadow.needsUpdate && near.shadow.needsUpdate && stage.shadows.moving.n * PIECE > 12000 &&
-          renderer.properties?.has(moon.shadow.map)) {
+      if (!moon.shadow.needsUpdate || !near.shadow.needsUpdate || !renderer.properties?.has(moon.shadow.map)) return;
+      let pieces = 0;
+      for (const m of stage.medleys) pieces += m.n;
+      if (pieces * PIECE > 60000) {
         moon.shadow.needsUpdate = false;
         this.was.setScalar(1e3);
       }

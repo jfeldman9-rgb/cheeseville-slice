@@ -196,8 +196,9 @@ test('resuming into a crowd only reuses a town map from the same WebGL context',
   const { Stage } = await import('../src/batch.js');
   const scene = new T.Scene(), moon = new T.DirectionalLight(), at = new T.Vector3();
   moon.position.set(20, 34, 7); scene.add(moon, moon.target);
-  const cast = Stage.of(scene), camera = new T.PerspectiveCamera();
-  cast.players.push({ draw: stage => { stage.shadows.moving.n = 300; } });
+  const cast = Stage.of(scene), camera = new T.PerspectiveCamera(), actors = cast.paint('crowd', () => new T.MeshBasicMaterial());
+  let count = 1000;
+  cast.players.push({ draw: stage => { stage.shadows.moving.n = 300; actors.n = count; } });
   const properties = new WeakMap();
   const s = new Shadows({ shadowMap: {}, properties }, scene, moon, { town: 1024, figures: 1024 });
   const tick = () => {
@@ -211,6 +212,9 @@ test('resuming into a crowd only reuses a town map from the same WebGL context',
   assert.deepEqual(tick(), [false, true], 'reuse the warm-up map');
   s.near.shadow.needsUpdate = false;
   assert.deepEqual(tick(), [true, false], 'refresh it on the next picture');
+  s.restore();
+  count = 100;
+  assert.deepEqual(tick(), [true, true], 'a quiet street can refresh both immediately');
 });
 
 test('only what shows is sent and drawn, in the order of its places, and nothing is sent twice', () => {
