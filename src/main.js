@@ -69,6 +69,7 @@ function edit(fn, sound = 'place') {
   ui.clearSelection(); audio.play(sound); refresh(); return true;
 }
 function startEvening() {
+  view.physics?.clear();
   sim = null; lastResult = null; undo = []; edited = false; reply = null; evening = P.copy(game); ui.clearSelection(); view.mood = 'dusk'; view.setMode('plan', 1.4); setState('plan'); refresh();
 }
 function ready() {
@@ -107,6 +108,9 @@ function startNight() {
   sim.isVisible = (x, z) => view.mode === 'night' && view.visible(x, z);
   if (params.has('stress')) for (let i = 0; i < 20; i++) { const c = sim.spawn('grunt', 'main'); c.x = (i % 5) - 2; c.z = -14 + Math.floor(i / 5) * 2; c.px = c.x; c.pz = c.z; sim.route(c); }
   view.newNight(); view.focus.set(sim.bella.x, 0, sim.bella.z); view.yaw = 0; view.mood = 'night'; view.setMode('night', 3.2); setState('drop');
+  // Warm the first visibility graph during the dive, before a crowded
+  // street can spend a gameplay frame building it for the first time.
+  sim.nav.mesh(sim.court.pos).build();
 }
 // Indy's tips. Short, one at a time, and each only once a night.
 const HINTS = [
@@ -235,7 +239,11 @@ function frame(t) {
     acc += dt * timeScale * (mapOpen ? 0.5 : 1);
     const m = input.move(), dir = view.stick(m.x, m.z); let once = input.take();
     if (acc < STEP) { Object.assign(input.once, once); once = {}; }
-    while (acc >= STEP && !sim.outcome) { sim.step({ ...dir, ...once, hold: input.hold }); once = {}; acc -= STEP; }
+    while (acc >= STEP && !sim.outcome) {
+      sim.step({ ...dir, ...once, hold: input.hold });
+      view.stepPhysics(sim);
+      once = {}; acc -= STEP;
+    }
     for (const e of sim.drain()) handle(e);
     lesson.tick(sim.time);
     if (lesson.on && !ui.urgentHint) ui.hintUntil = 0;
@@ -300,6 +308,6 @@ requestAnimationFrame(t => { last = t; frame(t); });
 if (params.get('bench') === '1') import('./bench.js').then(({ bench }) => bench({ view, params, copy: copyText, panel: (html, buttons) => ui.panel(html, buttons), stage() {
   start(); ready(); startNight(); view.blend = 1; setState('night');
   for (let i = 0; i < 24; i++) { const c = sim.spawn(i % 6 === 5 ? 'zoomie' : i % 11 === 10 ? 'chonk' : 'grunt', 'main'); if (!c) continue; const a = i * 2.4, r = 2 + (i % 5); c.x = c.px = Math.sin(a) * r; c.z = c.pz = 5 + Math.cos(a) * r * 0.8; sim.route(c); }
-  for (let i = 0; i < 40; i++) { sim.step({ hold: true, z: -1 }); for (const e of sim.drain()) view.react(e); view.frame(STEP, sim, 1, game, STEP); }
+  for (let i = 0; i < 40; i++) { sim.step({ hold: true, z: -1 }); view.stepPhysics(sim); for (const e of sim.drain()) view.react(e); view.frame(STEP, sim, 1, game, STEP); }
   frozen = true; return sim;
 } }));

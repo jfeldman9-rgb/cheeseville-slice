@@ -7,7 +7,8 @@ import { LIGHT } from './paint.js';
 import { Effects, MAP_W, MAP_H } from './fx.js';
 import { REACT } from './react.js';
 import { nightMix } from './sky.js';
-import { SPOT, SPOTS, NODES, HOME, HOUSES, DAZE_TIME, BEAT_STEPS, NET_REARM } from './config.js';
+import { STEP } from './sim.js';
+import { SPOT, SPOTS, NODES, HOME, HOUSES, DAZE_TIME, BEAT_STEPS, NET_REARM, ARC_R, ARC_HALF } from './config.js';
 import { nightShot, nightView, lowShot, lowView, column, Skyline, LOW_TURN, LENS, CROWD, THIN, beside } from './frame.js';
 import { heading } from './radar.js';
 import { MoveFx, RIDE_R } from './movefx.js';
@@ -25,11 +26,43 @@ import { Hero } from './hero.js';
 import { Desktop } from './desktop.js';
 import { Stage, PIECE } from './batch.js';
 import { createCharacter } from './characters.js';
-import { highUp } from './kit.js';
+import { highUp, Kit } from './kit.js';
 
 const { sin, cos, min, max, abs, PI, hypot, atan2, floor, round, exp } = Math;
 const PLAN_FOV = 14;               // a long lens keeps rooftops from leaning over the map
 const lerp = (a, b, k) => a + (b - a) * k, ease = t => t * t * (3 - 2 * t), clamp01 = v => min(1, max(0, v));
+// Only friends can cross a closed brass gate on foot. Lift them over
+// the actual rail, including during a turn, at their interpolated XZ.
+function gateHop(p, court) {
+  const r = hypot(p.x, p.z), d = abs(r - ARC_R);
+  if (d > 1.15) return 0;
+  const along = (p.x * cos(court.angle) + p.z * sin(court.angle)) / r;
+  return (1 - (d / 1.15) ** 2) * ease(clamp01((along - cos(ARC_HALF + .12)) * 14));
+}
+// Broken cheddar uses the wall's wax cap and shares the wheels' colour
+// and shadow passes. Reserve the joints before uploading the batch.
+function cheddar(stage, paint) {
+  const b = new Builder(), k = new Kit(b), cap = 36;
+  k.of('rind', 0xffa21e).block(0, -.04, 0, .96, .64, .76, { c: .08 });
+  k.of('wax', 0xd0152f).block(0, .285, 0, .95, .15, .75, { c: .045 });
+  const shape = paint.shape([{ geo: b.build() }]);
+  // A single box is enough for the silhouette in the moving shadow map.
+  const dark = stage.shadows.moving.shape([{ geo: new T.BoxGeometry(.96, .72, .76) }]);
+  const first = stage.room(cap);
+  const chunks = {
+    count: 0,
+    put(m) { if (this.count < cap) stage.move(first + this.count++, m); },
+    draw(stage) {
+      for (let j = first; j < first + this.count; j++) {
+        const d = stage.data, o = j * 16;
+        if (stage.sees(d[o + 3], d[o + 7], d[o + 11], .8)) paint.put(shape, j);
+        stage.shadows.moving.put(dark, j);
+      }
+    },
+  };
+  stage.players.push(chunks);
+  return chunks;
+}
 // Everyone is drawn a little larger than life, and Bella most of all, so faces still read with the camera back.
 const SIZE = { bella: 1.57, indy: 1.2, pom: 1, grunt: 1.06, zoomie: 1, chonk: 1.85 };
 const OUTLINE_R = 15;              // cats further than this from the middle of the view go without an outline
@@ -128,7 +161,7 @@ export class View {
     this.mood = 'dusk'; this.tmp = new T.Vector3(); this.size = { w: 1, h: 1 }; this.beat = 0; this.beatN = 0; this.anim = new Map(); this.licking = 0; this.lensAt = -99; this.lensLeft = 2;
     this.effects(); if (!ink) this.dropInk(); this.brighten(); this.dressUp(this.scene);
     const W = this.world, still = o => !o.isInstancedMesh && !o.geometry.isInstancedBufferGeometry && /^(town|street)/.test(o.material.userData.kind || '') && !this.moving(o);
-    this.shadows = new Shadows(r, this.scene, W.moon, tier.maps); this.shadows.movers.push(W.court, W.great, this.moves.all, this.shotMesh, W.wheels); this.shadows.adopt();
+    this.shadows = new Shadows(r, this.scene, W.moon, tier.maps); this.shadows.movers.push(W.court, W.great, this.moves.all, W.wheels); this.shadows.adopt();
     this.bakes = new Bakes(r, tier.stone); this.bake = () => this.bakes.run(this.scene, still); this.bake();
     // Whatever later sessions add. Each looks after itself; the loops below keep them in step.
     this.parts = [this.fog = new Fog(this), this.sprites = new Sprites(this), this.trails = new Trails(this), this.foliage = new Foliage(this), this.hero = new Hero(this)];
@@ -245,14 +278,36 @@ export class View {
     const eyes = new Builder(), round = new T.CircleGeometry(1, 12);
     for (const x of [-0.19, 0.19]) { eyes.add(round, 0xffd84a, x, 0, 0, 0.14, 0.1, 1); eyes.add(round, 0x1a0b30, x, 0, 0.01, 0.028, 0.085, 1); }
     this.eyes = new T.InstancedMesh(eyes.build(), glow({ fog: false }), 24); this.eyes.frustumCulled = false; this.eyes.count = 0; s.add(this.eyes);
-    this.shotMesh = new T.InstancedMesh(this.world.wheelGeo, this.world.solid, 24); this.shotMesh.castShadow = true; this.shotMesh.frustumCulled = false; this.shotMesh.count = 0; s.add(this.shotMesh);
+    this.chunks = cheddar(this.world.stage, this.world.wheels.paint);
     // Daisy's routes, drawn in purple on the planning map
     this.arrows = new T.Group(); s.add(this.arrows); this.routePaint = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false }); this.scoutPaint = new T.MeshBasicMaterial({ color: 0xff7ac8, transparent: true, depthWrite: false });
   }
   animOf(id) { let a = this.anim.get(id); if (!a) { if (this.anim.size > 90) this.anim.clear(); this.anim.set(id, a = { age: 9, k: 0, way: 0, thump: 9 }); } return a; }
   // A clean street, two fresh blobs for the lens, and nobody mid-tumble.
-  newNight() { for (const p of this.parts) p.newNight(); this.fx.wipe(); this.splats.length = 0; this.fx.clear(); this.anim.clear(); this.helmets.length = 0; this.licking = 0; LIGHT.uLick.value = 0; this.lensLeft = 2; this.lensAt = this.clock - 20; this.recoil = new Recoil(this.calm); this.rig = null; for (const f of this.world.flames) f.lit = true; }
+  newNight() {
+    this.physics?.clear();
+    // Overlap the first download with the dive from the map. Nothing in
+    // the title, planning or fixed-tick game logic waits on WebAssembly.
+    if (typeof WebAssembly === 'object') this.loadingPhysics ||= import('./jolt.js')
+      .then(m => m.loadJolt()).then(world => { this.physics = world; })
+      .catch(e => this.withoutPhysics(e));
+    for (const p of this.parts) p.newNight(); this.fx.wipe(); this.splats.length = 0; this.fx.clear(); this.anim.clear(); this.helmets.length = 0; this.licking = 0; LIGHT.uLick.value = 0; this.lensLeft = 2; this.lensAt = this.clock - 20; this.recoil = new Recoil(this.calm); this.rig = null; for (const f of this.world.flames) f.lit = true;
+  }
+  withoutPhysics(error) {
+    this.physics = null;
+    this.loadingPhysics = null;   // try again on the next dive after a dropped connection
+    console.warn('Using fixed-tick motion without Jolt', error);
+  }
+  stepPhysics(sim) {
+    if (!this.physics) return;
+    try { this.physics.advance(sim, this.helmets); }
+    catch (error) { this.withoutPhysics(error); }
+  }
   react(e) {
+    if (e.type === 'wallbreak' && this.physics) {
+      try { this.physics.shatter(e); }
+      catch (error) { this.withoutPhysics(error); }
+    }
     if (e.type === 'swing') this.moves.swing(e); else if (e.type === 'strike' && e.third) this.moves.crown(e); else if (e.type === 'bark') this.moves.bark(e);
     const r = REACT[e.type]; if (r) { r.fx(this.fx, e); r.cam(this.recoil, e); }
     for (const p of this.parts) p.react(e);
@@ -411,6 +466,67 @@ export class View {
   // Up on the stick is always up the picture. The low camera asks where it really looks, so that holds in every turn it makes.
   stick(x, z) { const a = this.low ? heading(this) : this.yaw, s = sin(a), c = cos(a); return { x: x * c + z * s, z: -x * s + z * c }; }
 
+  // Project a pair of Jolt samples onto the very same frame as the
+  // characters. Free props use all three coordinates. For a pickup or a
+  // hit, trim any slip against the line used by the rules and the radar.
+  poseBody(body, at) {
+    const a = this.alpha, l = body.prev, r = body.now;
+    this.v.set(lerp(l[0], r[0], a), lerp(l[1], r[1], a), lerp(l[2], r[2], a));
+    if (at) {
+      this.v.x = max(at.x - .16, min(at.x + .16, this.v.x));
+      this.v.z = max(at.z - .16, min(at.z + .16, this.v.z));
+    }
+    this.q.fromArray(l, 3).slerp(this.toQ.fromArray(r, 3), a);
+  }
+  poseRoller(o, at, block = false) {
+    const body = this.physics?.props.get(o);
+    if (body) return this.poseBody(body, at);
+    const a = this.alpha, spin = lerp(o.prevSpin, o.spin, a);
+    this.v.set(at.x, lerp(o.py, o.y, a), at.z);
+    this.q.setFromEuler(this.e.set(spin, o.yaw, block ? spin * .28 : PI / 2, 'YXZ'));
+  }
+  drawCheese(sim, at) {
+    const { mat, v, q, one, world: W } = this, g = sim.great, p = at(g), body = this.physics?.props.get(g);
+    if (body) {
+      this.poseBody(body, p);
+      // The seal is already modelled on its edge, unlike a store wheel.
+      q.multiply(this.untilt ||= new T.Quaternion(0, 0, -Math.SQRT1_2, Math.SQRT1_2));
+    } else {
+      v.set(p.x, g.s ? 1.28 : 1.5, p.z);
+      q.setFromEuler(this.e.set(lerp(g.prevSpin ?? g.spin, g.spin, this.alpha), g.yaw, 0, 'YXZ'));
+    }
+    // Ease back up onto the plinth over the last half metre.
+    if (g.s && !g.moving && g.s < .5) {
+      const f = ease(1 - g.s * 2);
+      v.y = lerp(v.y, 1.5, f);
+      q.slerp(this.toQ.setFromEuler(this.e.set(g.spin, g.yaw, 0, 'YXZ')), f);
+    }
+    W.great.position.copy(v); W.great.quaternion.copy(q);
+    this.shadows.blob(v.x, v.z, 1.15, max(0, v.y - 1.28));
+
+    const chips = this.physics?.chips;
+    if (sim.blocks.length || chips?.length) {
+      const chunks = this.chunks;
+      for (const o of sim.blocks) {
+        this.poseRoller(o, at(o), true);
+        chunks.put(mat.compose(v, q, one.setScalar(min(1, o.t * 8))));
+        this.shadows.blob(v.x, v.z, .5, v.y);
+      }
+      if (chips) for (const o of chips) {
+        this.poseBody(this.physics.props.get(o));
+        chunks.put(mat.compose(v, q, one.setScalar(o.k * min(1, (1.8 - o.age) * 4))));
+      }
+    }
+    let n = 0;
+    for (const group of [sim.shots, sim.dropped]) for (const o of group) {
+      if (n >= 90) break;
+      this.poseRoller(o, at(o));
+      W.wheels.setMatrixAt(n++, mat.compose(v, q, one.setScalar(o.radius / .42)));
+      this.shadows.blob(v.x, v.z, o.radius, max(0, v.y - o.radius));
+    }
+    return n;
+  }
+
   // ---------- helmets ----------
   // A beaten cat's helmet flies off, bounces, and stays in the street until dawn.
   popHelmet(e) {
@@ -420,7 +536,16 @@ export class View {
   }
   drawHelmets(dt, sim, far) {
     for (const h of this.helmets) {
-      if (sim && !far && !h.still) {
+      const body = this.physics?.props.get(h);
+      if (body) {
+        if ((hypot(h.x - this.look.x, h.z - this.look.z) < OUTLINE_R) === !far) {
+          this.poseBody(body);
+          const { x, y, z } = this.e.setFromQuaternion(this.q, 'YXZ');
+          this.troupes[h.cat].helmet(this.v.x, this.v.y, this.v.z, x, y, z, h.k);
+        }
+        continue;
+      }
+      if (sim && !far && !h.still && !this.physics) {
         const low = 0.17 * h.k; h.vy -= 18 * dt; h.y += h.vy * dt;
         const nx = h.x + h.vx * dt, nz = h.z + h.vz * dt; if (sim.walkable(nx, nz, 0.35, false)) { h.x = nx; h.z = nz; } else { h.vx *= -0.6; h.vz *= -0.6; }
         h.rx += h.sx * dt; h.rz += h.sz * dt;
@@ -436,6 +561,8 @@ export class View {
   // ---------- frame ----------
   // camDt is real time: camera moves keep their length even when frames are slow.
   frame(dt, sim, alpha, plan, camDt = dt) {
+    this.alpha = sim ? alpha : 1;
+    this.chunks.count = 0;
     this.clock += dt; this.renderer.info.reset();           // counts cover every pass of the frame
     const t = this.clock, W = this.world, R = this.troupes;
     // One clock for everything: beats since the music's downbeat. Before the night starts it simply runs at the same 120 a minute.
@@ -477,28 +604,40 @@ export class View {
   }
   drawFriends(dt, sim, at, t) {
     const R = this.troupes, b = sim.bella, bt = this.beat, turnY = this.turnY; let p = at(b); b.vx = p.x; b.vz = p.z;
-    const r = { x: p.x, z: p.z, yaw: turnY(b, dt, 20), scale: SIZE.bella, flash: 0 }, hurt = b.hurt > 0 && sin(t * 40) > 0 ? 0xff9aa8 : 0xffffff;     this.fx.keep('bella', true, p.x, p.z, 1.08, 0xffd95a, 0.62);
+    const r = { x: p.x, z: p.z, y: gateHop(p, sim.court), yaw: turnY(b, dt, 20), scale: SIZE.bella, flash: 0 }, hurt = b.hurt > 0 && sin(t * 40) > 0 ? 0xff9aa8 : 0xffffff;     this.fx.keep('bella', true, p.x, p.z, 1.08, 0xffd95a, 0.62);
     // Rolling, she hops onto a wheel of cheese. It goes to crumbs when the roll ends, and she drops back down.
     const rolling = b.roll > 0 && b.curl <= 0; this.up = (this.up || 0) + ((rolling ? 1 : 0) - (this.up || 0)) * (1 - Math.exp(-dt * 26)); if (this.up < 0.01) this.up = 0;
     this.moves.warm(this.renderer, this.camera, this.scene); this.moves.follow(p.x, p.z, r.yaw, rolling ? this.up : 0, dt);
-    if (rolling) r.y = this.up * (RIDE_R * 2 - 0.05);
+    if (rolling) {
+      this.moves.ride.position.y += r.y;   // carry the wheel over the moving rail with her
+      r.y += this.up * (RIDE_R * 2 - 0.05);
+    }
     if (this.rode && !rolling) this.fx.burst({ x: p.x, z: p.z }, 'crumb', 12, 0xffc53d, { v: 4, up: 3, y: 0.7, size: 0.14 }); this.rode = rolling;
     if (b.curl > 0) { r.sq = 0.6 + sin(t * 3) * 0.03; R.bella.push(r, poseOf('dizzy', t * 0.4)); } else if (rolling) { r.y += Math.abs(sin(t * 24)) * 0.06; r.roll = sin(t * 15) * 0.1; r.pitch = 0.12; R.bella.push(r, poseOf('ride', t)); } else if (b.strike > 0) {
       this.strikePose(b, r, t, hurt);
-    } else if (b.barkCool > 1.1) { const f = (1.4 - b.barkCool) / 0.3; r.sq = 1 + 0.2 * sin(f * PI); r.way = b.face; r.lean = -0.25 * sin(f * PI); R.bella.push(r, poseOf('bark', t), hurt); } else if (b.moving) { r.y = abs(sin(bt * PI * 2)) * 0.1; r.way = b.face; r.lean = 0.12; R.bella.push(r, poseOf('march', bt), hurt); } else R.bella.push(r, poseOf('idle', t), hurt);
-    const i = sim.indy; p = at(i);
-    this.shadows.blob(r.x, r.z, 0.62, r.y); this.shadows.blob(p.x, p.z, 0.46);
-    R.indy.push({ x: p.x, z: p.z, yaw: turnY(i, dt), scale: SIZE.indy, y: i.moving ? abs(sin(bt * PI * 2)) * 0.09 : 0 }, i.slash > 0 ? poseOf('slash', t, 1 - i.slash / 0.3) : sim.court.phase === 'rumble' && sim.court.shout ? poseOf('up', t) : i.moving ? poseOf('march', bt) : poseOf('idle', t + 1));
+    } else if (b.barkCool > 1.1) { const f = (1.4 - b.barkCool) / 0.3; r.sq = 1 + 0.2 * sin(f * PI); r.way = b.face; r.lean = -0.25 * sin(f * PI); R.bella.push(r, poseOf('bark', t), hurt); } else if (b.moving) { r.y += abs(sin(bt * PI * 2)) * 0.1; r.way = b.face; r.lean = 0.12; R.bella.push(r, poseOf('march', bt), hurt); } else R.bella.push(r, poseOf('idle', t), hurt);
+    const i = sim.indy; p = at(i); const hop = gateHop(p, sim.court);
+    this.shadows.blob(r.x, r.z, 0.62, r.y); this.shadows.blob(p.x, p.z, 0.46, hop);
+    R.indy.push({ x: p.x, z: p.z, yaw: turnY(i, dt), scale: SIZE.indy, y: hop + (i.moving ? abs(sin(bt * PI * 2)) * 0.09 : 0) }, i.slash > 0 ? poseOf('slash', t, 1 - i.slash / 0.3) : sim.court.phase === 'rumble' && sim.court.shout ? poseOf('up', t) : i.moving ? poseOf('march', bt) : poseOf('idle', t + 1));
     for (const m of sim.poms) {
-      p = at(m); const lick = this.licking > 0 && m.dizzy <= 0 && !m.moving, k = m.dizzy > 0 ? 'dizzy' : lick ? 'lick' : m.tug ? 'reach' : m.moving ? 'march' : 'idle';
-      this.shadows.blob(p.x, p.z, 0.42); R.pom.push({ x: p.x, z: p.z, yaw: turnY(m, dt), scale: SIZE.pom, sq: m.dizzy > 0 ? 0.7 : lick ? 0.85 : 1, y: m.moving ? abs(sin(bt * PI * 2)) * 0.1 : 0 }, poseOf(k, k === 'march' ? bt : t + m.i * 0.7));
+      p = at(m); const lift = gateHop(p, sim.court), lick = this.licking > 0 && m.dizzy <= 0 && !m.moving, k = m.dizzy > 0 ? 'dizzy' : lick ? 'lick' : m.tug ? 'reach' : m.moving ? 'march' : 'idle';
+      this.shadows.blob(p.x, p.z, 0.42, lift); R.pom.push({ x: p.x, z: p.z, yaw: turnY(m, dt), scale: SIZE.pom, sq: m.dizzy > 0 ? 0.7 : lick ? 0.85 : 1, y: lift + (m.moving ? abs(sin(bt * PI * 2)) * 0.1 : 0) }, poseOf(k, k === 'march' ? bt : t + m.i * 0.7));
     }
   }
   turnY(e, dt, k = 14) { e.vy_ = e.vy_ === undefined ? e.face : e.vy_ + atan2(sin(e.face - e.vy_), cos(e.face - e.vy_)) * min(1, dt * k); return e.vy_; }
   // One cat: what he is doing, plus whatever has just been done to him. Returns his height, or null if he is out of sight.
-  drawCat(c, dt, t, at) {
+  drawCat(c, dt, t, at, tick) {
     const p = at(c), sc = SIZE[c.type], big = c.type === 'chonk', a = this.anim.get(c.id), stop = c.stop > 0; c.vt = (c.vt ?? c.id * 1.7) + (stop ? 0 : dt); const v = c.vt;
     const o = this.co ||= {}; Object.assign(o, { x: p.x, z: p.z, yaw: this.turnY(c, stop ? 0 : dt, 12), scale: sc, y: 0, sq: 1, pitch: 0, roll: 0, way: 0, lean: 0, long: 1, flash: 0, bare: c.bare });
+    const body = this.physics?.props.get(c), spring = c.shove?.up;
+    let lift = 0;
+    if (body) {
+      this.poseBody(body);
+      lift = max(0, this.v.y - c.r);
+    } else if (spring && c.state === 'walk' && !c.air && c.stun > 0) {
+      const age = (tick - c.shove.tick + this.alpha) * STEP;
+      lift = max(0, age * (spring - 9 * age));
+    }
     let k = 'march', tt = this.beat * (c.type === 'zoomie' ? 2 : 1), heavy = big ? 1 : 0;
     if (c.air > 0) {
       // In the air he stretches along the way he is going, and tumbles.
@@ -511,7 +650,7 @@ export class View {
       if (c.t < 0) { o.y = 0.28 + sin(v * 30) * 0.03; o.sq = 1.08; k = 'treading'; } else { if (c.t > 0.34) return null; o.y = 0.28 - c.t * c.t * 26; o.sq = 1.35; k = 'up'; } tt = v;
     } else if (c.daze > 0) {        // sat down, seeing stars; he shakes his head just before he gets up
       const last = c.daze < 1.1; o.sq = 0.78; k = 'dizzy'; tt = v * (last ? 2.6 : 1); if (last) o.yaw += sin(t * 34) * 0.22;
-      for (let i = 0, m = Math.ceil(c.daze / DAZE_TIME * 3); i < m && this.starN < 90; i++) { const an = t * 3.4 + i * 6.283 / m + c.id; this.stars.setMatrixAt(this.starN++, this.mat.compose(this.v.set(p.x + sin(an) * 0.5 * sc, (1.12 + sin(an * 2) * 0.05) * sc, p.z + cos(an) * 0.5 * sc), this.camera.quaternion, this.one.setScalar(1.15 * sc))); }
+      for (let i = 0, m = Math.ceil(c.daze / DAZE_TIME * 3); i < m && this.starN < 90; i++) { const an = t * 3.4 + i * 6.283 / m + c.id; this.stars.setMatrixAt(this.starN++, this.mat.compose(this.v.set(p.x + sin(an) * 0.5 * sc, lift + (1.12 + sin(an * 2) * 0.05) * sc, p.z + cos(an) * 0.5 * sc), this.camera.quaternion, this.one.setScalar(1.15 * sc))); }
     } else if (c.sit > 0) { o.sq = 0.75; k = c.stun > 0 ? 'dizzy' : 'idle'; tt = v; } else if (c.state === 'vault') { k = 'wiggle'; o.sq = 0.9; o.yaw += sin(v * 18) * 0.16; tt = v; } else if (c.stun > 0) { k = a && a.age < 0.28 ? 'flail' : 'dizzy'; tt = v; } else if (c.attack > 0) { k = 'up'; o.sq = 1 + 0.12 * sin(v * 22); tt = v; } else if (c.state === 'scram') { k = 'flail'; o.y = abs(sin(v * 16)) * 0.3; o.way = o.yaw; o.lean = 0.3; o.long = 1.12; tt = v; } else if (c.state === 'chew' || c.state === 'haul' || c.state === 'grab' && c.hold > 0) { k = 'reach'; tt = v; if (c.state === 'chew') o.lean = 0.12 * exp(-(this.beat * 2 % 1) * 5), o.way = o.yaw; } else if (c.state === 'sniff') { k = 'idle'; tt = v; }
     if (k === 'march') { const f = tt - floor(tt); o.y = heavy ? abs(sin(tt * PI)) * 0.1 : abs(sin(tt * PI * 2)) * 0.1; o.sq = 1 - (heavy ? 0.1 : 0.06) * exp(-f * 7); }
     // What the last blow did: squashed and white while everything is stopped, then he springs back past his own shape.
@@ -520,18 +659,26 @@ export class View {
       if (a.age < 0.7) { const w = a.k * exp(-a.age * 8); o.sq *= 1 - 0.4 * w * cos(a.age * 26); if (stop || a.age < 0.09) o.flash = stop ? 1 : 1 - a.age / 0.09; if (!(c.air > 0) && c.state !== 'netted') { o.way = a.way; o.lean = 0.55 * w; o.long = max(o.long, 1 + 0.3 * w * (a.age < 0.04 ? 0 : 1)); } }
       if (a.thump < 0.6) o.sq *= 1 - 0.5 * exp(-a.thump * 9) * cos(a.thump * 22);
     }
+    if (lift > .005) {
+      o.y += lift;
+      if (spring) { k = 'flail'; tt = v; }
+      else {
+        // Keep the face readable. Only lean into the impulse while airborne.
+        o.way = atan2(c.shove.x, c.shove.z);
+        o.lean += min(.48, lift * 1.4) * hypot(this.q.x, this.q.z);
+      }
+    }
     const ps = poseOf(k, tt, heavy); if (c.carry) { ps.armL[0] = ps.armR[0] = -2.8; ps.armL[2] = 0.2; ps.armR[2] = -0.2; }
     if (c.state !== 'hole') this.shadows.blob(o.x, o.z, big ? 1.05 : 0.44, o.y); this.troupes[c.type].push(o, ps); return o.y;
   }
   drawSim(dt, sim, at, t) {
     const W = this.world, R = this.troupes, b = sim.bella;
     W.turnCourt(-sim.court.angle); W.court.position.y = sim.court.phase === 'rumble' ? sin(t * 60) * 0.02 * this.calm : 0;
-    const M = this.mat ||= new T.Matrix4(), q = this.q ||= new T.Quaternion(), e = this.e ||= new T.Euler(), v = this.v ||= new T.Vector3(), one = this.one ||= new T.Vector3(1, 1, 1);
+    const M = this.mat ||= new T.Matrix4(), one = this.one ||= new T.Vector3(1, 1, 1);
+    this.q ||= new T.Quaternion(); this.toQ ||= new T.Quaternion(); this.e ||= new T.Euler(); this.v ||= new T.Vector3();
     this.drawFriends(dt, sim, at, t);
-    let nw = 0; const slot = this.slot ||= new T.Vector3();
-    const wheel = (x, y, z, rx = 0, ry = 0, rz = 0, k = 1) => { if (nw < 90) W.wheels.setMatrixAt(nw++, M.compose(v.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz, 'YXZ')), one.setScalar(k))); };
-    for (let k = 0; k < min(60, sim.wheels); k++) { W.storeSlot(k, slot); wheel(slot.x, slot.y, slot.z); }
-    for (const w of sim.dropped) this.shadows.blob(w.x, w.z, 0.5, 0.3), wheel(w.x, 0.5 + abs(sin(this.beat * PI)) * 0.25, w.z, PI / 2, t * 2);
+    let nw = this.drawCheese(sim, at); const slot = this.slot ||= new T.Vector3();
+    const wheel = (x, y, z) => { if (nw < 90) W.wheels.setMatrixAt(nw++, M.makeTranslation(x, y, z)); };
     // Near cats first, with outlines. Then the far ones without.
     const near = c => hypot(c.x - this.look.x, c.z - this.look.z) < OUTLINE_R; this.starN = 0;
     this.drawHelmets(dt, sim, false);
@@ -539,22 +686,17 @@ export class View {
       if (far) { for (const n of ['grunt', 'zoomie', 'chonk']) R[n].split(); this.drawHelmets(0, sim, true); }
       for (const c of sim.cats) {
         if (near(c) === far) continue;
-        const y = this.drawCat(c, dt, t, at); if (c.carry && y !== null) { const p = at(c); wheel(p.x, 1.55 * SIZE[c.type] + y, p.z); }
+        const y = this.drawCat(c, dt, t, at, sim.tick); if (c.carry && y !== null) { const p = at(c); wheel(p.x, 1.55 * SIZE[c.type] + y, p.z); }
         // The ground jumps a little every time Big Chonk puts a foot down.
         if (this.onBeat && c.type === 'chonk' && c.state === 'walk' && c.stun <= 0 && c.sit <= 0 && c.stop <= 0 && dt > 0) { this.fx.ringOf(c.x, c.z, 0.8, 'puff', 6, 0xc9b4d8, { v: 1.8, up: 0.7, size: 0.4 }); this.recoil.dip(0.07, c); }
       }
     }
     one.setScalar(1); this.drawEyes(sim, t);
     this.stars.count = this.starN; this.stars.visible = this.starN > 0; this.stars.instanceMatrix.needsUpdate = true;
+    for (let k = 0; k < min(60, sim.wheels) && nw < 90; k++) { W.storeSlot(k, slot); wheel(slot.x, slot.y, slot.z); }
     W.wheels.count = nw; W.wheels.instanceMatrix.needsUpdate = true;
     const mark = sim.barkTarget && sim.hittable(sim.barkTarget) && sim.items.some(z => z.type === 'gouda') ? sim.barkTarget : null;
     this.fx.keep('target', !!mark, mark?.x, mark?.z, mark && 0.85 + mark.r + sin(this.beat * PI) ** 2 * 0.14, 0xffffff, 0.85);
-
-    const p = at(sim.great), g = W.great; this.shadows.blob(p.x, p.z, 1.15, 0.1); g.position.x = p.x; g.position.z = p.z; g.position.y = sim.great.s > 0 ? 1.3 : 1.5;
-    const d = hypot(p.x - (this.gx ?? p.x), p.z - (this.gz ?? p.z)); if (d > 0.0005) { g.rotation.y = atan2(p.x - this.gx, p.z - this.gz); g.children.forEach(c => { c.rotation.x += d / 1.25; }); } else if (!sim.great.s) g.rotation.y = 0.6; this.gx = p.x; this.gz = p.z;
-
-    let ns = 0; for (const s of [...sim.shots, ...sim.blocks]) { if (ns >= 24) break; const w = at(s); this.shotMesh.setMatrixAt(ns++, M.compose(v.set(w.x, 0.55 + abs(sin(s.t * 9)) * 0.35, w.z), q.setFromEuler(e.set(t * 14, atan2(s.vx, s.vz), PI / 2, 'YXZ')), this.big ||= new T.Vector3(1.35, 1.35, 1.35))); }
-    this.shotMesh.count = ns; this.shotMesh.visible = ns > 0; this.shotMesh.instanceMatrix.needsUpdate = true;
 
     for (const it of sim.items) {
       const m = this.trap(it.spot, SPOT[it.spot], { type: it.type, age: it.age, spent: it.spent }); if (!m) continue;
@@ -583,13 +725,13 @@ export class View {
   }
   drawPlan(plan, t) {
     const W = this.world, R = this.troupes;
-    this.moves.hide(); this.rode = false; this.up = 0; this.stars.visible = this.eyes.visible = false; this.shotMesh.count = 0; this.fx.keep('bella', false); this.fx.keep('target', false); if (this.mode !== 'window') this.helmets.length = 0; else for (const far of [false, true]) this.drawHelmets(0, null, far);
+    this.moves.hide(); this.rode = false; this.up = 0; this.stars.visible = this.eyes.visible = false; this.fx.keep('bella', false); this.fx.keep('target', false); if (this.mode !== 'window') this.helmets.length = 0; else for (const far of [false, true]) this.drawHelmets(0, null, far);
     if (!plan) return;
     const goal = plan.court === 'main' ? 0 : -PI / 2, turn = W.courtAngle + (goal - W.courtAngle) * 0.12; W.turnCourt(abs(goal - turn) < 0.002 ? goal : turn); W.court.position.y = 0;
     const slot = this.slot ||= new T.Vector3(), M = this.mat ||= new T.Matrix4(); let n = 0;
     for (; n < min(60, plan.wheels); n++) { W.storeSlot(n, slot); W.wheels.setMatrixAt(n, M.makeTranslation(slot.x, slot.y, slot.z)); }
     W.wheels.count = n; W.wheels.instanceMatrix.needsUpdate = true;
-    W.great.position.set(HOME[0], 1.5, HOME[1]); W.great.rotation.y = 0.6; this.gx = undefined; this.gz = undefined;
+    W.great.position.set(HOME[0], 1.5, HOME[1]); W.great.rotation.set(0, .6, 0);
     // The map buttons carry Indy's outlines. Only built cheese stands in the street.
     for (const s of SPOTS) { const it = plan.items[s.id]; this.trap(s.id, s, it ? { type: it.type, age: it.age } : null); }
     if (this.mode === 'title') { this.v ||= new T.Vector3(); this.drawEyes(NOBODY, t); return; }        // the painted portraits stand where Bella would, and the eyes are already out there
