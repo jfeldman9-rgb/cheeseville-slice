@@ -167,4 +167,26 @@ if (process.env.JOLT_SMOKE === '1') test('Jolt rebounds, applies impulses and re
   assert.equal(physics.chips.length, 0);
   physics.clear();
   assert.equal(physics.props.size, 0);
+
+  // Reuse the same native world. Both helmets fall asleep before the
+  // surface under them moves. Only the one on the deck rides the turn.
+  const other = district({ street: wall(0) });
+  const deck = { x: 2, y: .19, z: 0, vx: 0, vy: 0, vz: 0, sx: 0, sz: 0, ry: 0, k: 1 };
+  const onWall = { ...deck, x: 1, y: 1.92, z: 9 };
+  const run = n => {
+    for (let i = 0; i < n; i++) {
+      other.tick++; other.stepCourt(STEP);
+      physics.advance(other, [deck, onWall]);
+    }
+  };
+  run(480);
+  assert.ok(deck.still && onWall.still && physics.idle);
+  other.court.phase = 'turn'; run(100);
+  near(deck.x, 0); near(deck.z, 2);
+  near(onWall.z, 9); near(onWall.y, 1.91, .01);
+  other.items[0].hp *= .25; run(210);
+  near(onWall.y, 1.72 * (.45 + .55 * .25) + .19, .01);
+  other.breakWall(other.items[0]); run(210);
+  near(onWall.y, .19, .01);
+  assert.equal(physics.defenses.size, 0);
 });

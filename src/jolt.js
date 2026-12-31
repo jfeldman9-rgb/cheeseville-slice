@@ -37,22 +37,52 @@ export class Physics {
   wall({ x, z, w, h, d, yaw }) {
     return this.j._create(BOX, STREET, x, h, z, ...flat(yaw), w, h, d, 0, .53, .42, 0);
   }
+  // The deck moves under resting props, including sleeping helmets.
+  // A piece in flight keeps its world-space momentum above the turn.
+  turn(da) {
+    const c = cos(da), s = sin(da), a = cos(da * .5), t = sin(da * .5);
+    for (const [o, b] of this.props) {
+      const p = b.now;
+      if (b.layer !== PROP || p[1] > o.k * .63 || p[0] ** 2 + p[2] ** 2 > 6.3 ** 2) continue;
+      this.j._place(b.id, c * p[0] - s * p[2], p[1], s * p[0] + c * p[2],
+        a * p[3] - t * p[5], a * p[4] - t * p[6], a * p[5] + t * p[3], a * p[6] + t * p[4]);
+      if (!o.still) this.j._velocity(b.id, c * p[7] - s * p[9], p[8], s * p[7] + c * p[9],
+        c * p[10] - s * p[12], p[11], s * p[10] + c * p[12]);
+    }
+  }
   scenery(s) {
+    let changed = false;
     if (this.angle !== s.court.angle) {
+      changed = true;
+      this.turn(s.court.angle - this.angle);
       this.angle = s.court.angle;
       gateRail(this.angle).forEach(({ x, h, z, yaw }, i) => this.j._place(this.rail[i], x, h, z, ...flat(yaw)));
     }
     for (const it of s.items) {
       if (it.type !== 'wall' && it.type !== 'gouda') continue;
-      const id = this.defenses.get(it);
-      if (it.spent && id !== undefined) {
-        this.j._drop(id); this.defenses.delete(it);
-      } else if (!it.spent && id === undefined) {
+      let piece = this.defenses.get(it);
+      if (!piece) {
+        if (it.spent) continue;
         const gun = it.type === 'gouda';
-        this.defenses.set(it, this.wall({ x: it.x, z: it.z, w: gun ? .75 : it.w / 2,
-          d: gun ? .8 : .45, h: gun ? .32 : .86, yaw: it.side ? Math.PI / 2 : 0 }));
+        const id = this.wall({ x: it.x, z: it.z, w: gun ? .75 : it.w / 2,
+          d: gun ? .8 : .45, h: gun ? .32 : .86, yaw: it.side ? Math.PI / 2 : 0 });
+        piece = { id, hp: it.maxHp };
+        this.defenses.set(it, piece);
       }
+      if (it.spent) {
+        this.j._drop(piece.id); this.defenses.delete(it);
+      } else if (it.type === 'wall' && it.hp !== piece.hp) {
+        // Lower the top by the same amount as the visible, bitten wall.
+        piece.hp = it.hp;
+        const y = .86 - 1.72 * .55 * (1 - max(0, it.hp / it.maxHp));
+        this.j._place(piece.id, it.x, y, it.z, ...flat(it.side ? Math.PI / 2 : 0));
+      } else continue;
+      changed = true;
+      // Release anything sleeping on the cheese as its support goes away.
+      for (const [o, b] of this.props) if (b.layer === PROP && o.still && o.y > .7 &&
+        hypot(o.x - it.x, o.z - it.z) < it.w / 2 + 1) this.j._impulse(b.id, 0, -.1, 0, 0, 0, 0);
     }
+    return changed;
   }
 
   // Pose layout shared with bridge.cpp: position, quaternion, velocity,
@@ -72,7 +102,7 @@ export class Physics {
   }
   clear() {
     for (const b of this.props.values()) this.j._drop(b.id);
-    for (const id of this.defenses.values()) this.j._drop(id);
+    for (const { id } of this.defenses.values()) this.j._drop(id);
     this.props.clear(); this.defenses.clear(); this.chips.length = 0;
   }
   dispose() {
@@ -176,7 +206,7 @@ export class Physics {
   // away or loaded late without a change in catches, hits, or wheel thefts.
   advance(s, helmets) {
     this.tick = s.tick;
-    this.scenery(s);
+    let awake = this.scenery(s);
     for (const h of helmets) this.helmet(h);
     for (const o of this.chips) if ((o.age += STEP) < 1.8) this.props.get(o).seen = s.tick;
     while (this.chips[0]?.age >= 1.8) this.chips.shift();
@@ -185,7 +215,16 @@ export class Physics {
     for (const o of s.dropped) this.rolling(o, 'drop');
     for (const c of s.cats) if (c.shove && s.canTrap(c)) this.kick(c);
     this.great(s.great);
-    for (const [o, b] of this.props) if (b.seen !== s.tick) this.remove(o);
+    for (const [o, b] of this.props) {
+      if (b.seen !== s.tick) this.remove(o);
+      else if (b.layer !== PROP || !o.still) awake = true;
+    }
+    if (!awake) {
+      if (!this.idle) for (const b of this.props.values()) b.prev.set(b.now);
+      this.idle = true;
+      return;
+    }
+    this.idle = false;
     if (!this.props.size) return;
     this.j._step(STEP);
     for (const [o, b] of this.props) {
