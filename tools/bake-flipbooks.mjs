@@ -1,5 +1,6 @@
 // Draws the effect sheet: every soft puff, hit burst, cheese splash, shockwave, spark and small shape the game throws about.
 //   node tools/bake-flipbooks.mjs [--preview=/tmp/look.png]        writes assets/fx/sheet.png
+// After changing the sheet, run tools/opt-textures.mjs for its KTX2 and sprite bounds.
 // Node only, no packages. The same dice every time, so the same file comes out. Replace a row when Game Art's own `fx_*` sheets arrive.
 //
 // One 1024 px picture, 8 x 8 frames of 128. Two channels carry the picture, blue is empty:

@@ -170,6 +170,53 @@ test('the two shadow maps are never redrawn for the same picture, once both are 
   }
 });
 
+test('skipped pictures cannot stack two warm shadow updates or lose a pending town change', async () => {
+  const { Shadows, REACH_NEAR } = await import('../src/shadows.js');
+  const scene = new T.Scene(), moon = new T.DirectionalLight(), at = new T.Vector3();
+  moon.position.set(20, 34, 7); scene.add(moon, moon.target);
+  const s = new Shadows({ shadowMap: {} }, scene, moon, { town: 1024, figures: 1024 });
+  const near = s.near.shadow, town = moon.shadow;
+  const tick = sign => s.frame(1 / 60, at, at, REACH_NEAR, sign, 0, 1);
+  tick('first');
+  assert.ok(town.needsUpdate && near.needsUpdate);
+  town.needsUpdate = near.needsUpdate = false;
+  tick('first');
+  for (let i = 0; i < 40; i++) tick('turned');
+  assert.ok(near.needsUpdate && !town.needsUpdate);
+  near.needsUpdate = false;
+  for (let i = 0; i < 10; i++) tick('turned');
+  assert.ok(town.needsUpdate && !near.needsUpdate);
+  town.needsUpdate = false;
+  tick('turned');
+  assert.ok(near.needsUpdate && !town.needsUpdate);
+});
+
+test('resuming into a crowd only reuses a town map from the same WebGL context', async () => {
+  const { Shadows, REACH_NEAR } = await import('../src/shadows.js');
+  const { Stage } = await import('../src/batch.js');
+  const scene = new T.Scene(), moon = new T.DirectionalLight(), at = new T.Vector3();
+  moon.position.set(20, 34, 7); scene.add(moon, moon.target);
+  const cast = Stage.of(scene), camera = new T.PerspectiveCamera(), actors = cast.paint('crowd', () => new T.MeshBasicMaterial());
+  let count = 1000;
+  cast.players.push({ draw: stage => { stage.shadows.moving.n = 300; actors.n = count; } });
+  const properties = new WeakMap();
+  const s = new Shadows({ shadowMap: {}, properties }, scene, moon, { town: 1024, figures: 1024 });
+  const tick = () => {
+    s.frame(1 / 60, at, at, REACH_NEAR, 'crowd', 0, 1);
+    cast.ready(camera);
+    return [moon.shadow.needsUpdate, s.near.shadow.needsUpdate];
+  };
+  assert.deepEqual(tick(), [true, true], 'first draw after losing the context');
+  properties.set(moon.shadow.map, {});
+  s.restore();
+  assert.deepEqual(tick(), [false, true], 'reuse the warm-up map');
+  s.near.shadow.needsUpdate = false;
+  assert.deepEqual(tick(), [true, false], 'refresh it on the next picture');
+  s.restore();
+  count = 100;
+  assert.deepEqual(tick(), [true, true], 'a quiet street can refresh both immediately');
+});
+
 test('only what shows is sent and drawn, in the order of its places, and nothing is sent twice', () => {
   const { view, fx, own, frame } = stage(), scene = view.scene, c = new T.PerspectiveCamera(), take = () => scene.onBeforeRender(null, scene, c, null), meshes = own().filter(o => o.geometry.userData.places); assert.equal(meshes.length, 3);
   take(); for (const { name, geometry: g } of meshes) { assert.equal(g.instanceCount, 1, `${name}: one that is over, so that the paint is ready`); assert.ok(g.attributes.a0.getW(0) < -1e6, name); }

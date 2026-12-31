@@ -5,6 +5,9 @@ import * as T from 'three';
 import { hour } from './paint.js';
 import { LIGHT } from './light.js';
 import { AIR } from './sky.js';
+import { cacheOrder } from './batch.js';
+import { maps } from './ktx.js';
+import { RIDGES } from '../assets/bake/ridges.js';
 
 const { min, max, sin, cos, floor, PI } = Math, ray = new T.Vector3();
 const HOURS = Object.keys(AIR);
@@ -31,8 +34,21 @@ const DOME_R = 330;
 // The moon hangs low over the pass. As the title shows it, it looks out from behind the clock house on the Gate, over the hat of the right-hand tower.
 const MOON = new T.Vector3(13, 20, -128), MOON_R = 6.4;
 
-const SKY = `varying vec3 vP; uniform vec3 uTop, uLow, uGlow, uCloud, uMoonAt; uniform float uDawn;
+// The baked cloud stores two light directions integrated through the volume.
+// Each is already weighted by coverage. Turn the brighter rim toward the moon.
+const ALPINE = `
+uniform float uAlpine;
+uniform sampler2D tCloudBank, tRidges;
+`;
+const SKY = ALPINE + `varying vec3 vP; uniform vec3 uTop, uLow, uGlow, uCloud, uMoonAt; uniform float uDawn;
 ${NOISE}
+vec3 cloudLayer(vec3 c, vec2 uv, float side, float by, float amount) {
+  vec4 cloud = texture2D(tCloudBank, uv);
+  vec3 base = uTop * .92 + uLow * .17;
+  vec3 scatter = uCloud * vec3(1.08, 1., 1.12) + uGlow * by * .59;
+  float light = mix(cloud.r, cloud.g, side) * (1.29 - .47 * cloud.a);
+  return c + amount * (cloud.a * (base - c) + scatter * light);
+}
 void main() {
   vec3 d = normalize(vP); float up = max(d.y, 0.), m = max(dot(d, uMoonAt), 0.), north = .5 - .5 * d.z / max(length(d.xz), .001);
   vec3 c = mix(uLow, uTop, 1. - exp(-up * 4.6)); c = mix(c, uTop * .55, smoothstep(.45, 1., up));
@@ -43,19 +59,30 @@ void main() {
   c += uGlow * (.18 + uDawn) * exp(-up * 11.) * north * north * .55;
   // The river of stars, from east to west overhead.
   float milk = dot(d, normalize(vec3(.35, -.5, .62))), dust = texture2D(tGrain, d.xz * .7 + d.y).r; c += vec3(.5, .55, 1.) * .032 * exp(-milk * milk * 26.) * (.25 + 1.5 * dust * dust) * (1. - uDawn) * smoothstep(.05, .4, up);
-  // Slender banks over the pass. Stretch the cloud field across the valley,
-  // and sample towards the moon for a bright, broken edge on each crest.
-  vec2 span = vec2(2.9, 6.7);
-  vec2 q = d.xz / (up + .235) * span;
-  q.y += .36 * sin(q.x * 1.21) + .18 * sin(q.x * 2.3 + .7);
-  vec2 way = normalize(uMoonAt.xz / (uMoonAt.y + .235) * span - q + .0001);
-  float n = puffs(q), rim = smoothstep(-.04, .13, n - puffs(q + way * .24));
-  float body = smoothstep(.45, .6, n) * smoothstep(.035, .144, d.y)
-    * (1. - .84 * smoothstep(.31, .62, up)) * smoothstep(3.7, 8., a);
-  float by = exp((m - 1.) * 12.);
-  vec3 silver = uCloud * vec3(.9, .88, 1.08) + uGlow * by * .78;
-  vec3 cl = mix(c * .68 + uLow * .26, silver, (.21 + rim * .65) * (.45 + .55 * by));
-  c = mix(c, cl, body * (.82 - .26 * uDawn));
+  if (uAlpine > .5) {
+    float angle = atan(d.x, -d.z) * .15915494;
+    float side = smoothstep(-.1, .1, d.x * uMoonAt.z - d.z * uMoonAt.x);
+    float by = exp((m - 1.) * 12.);
+    float amount = smoothstep(.025, .136, up) * smoothstep(3.5, 7.6, a) * (1. - .28 * uDawn);
+    float wisp = texture2D(tGrain, vec2(angle * 6., up * 1.32) + uTime * .0006).r;
+    float height = up + .014 * sin(angle * 37.699) + .011 * (wisp - .5);
+    c = cloudLayer(c, vec2(angle * 4. + .76 + .00043 * uTime, height * 3.9 - .24), side, by, .42 * amount);
+    c = cloudLayer(c, vec2(angle * 5. + .46 + .00083 * uTime, height * 3.18), side, by, .74 * amount);
+  } else {
+    // Slender banks over the pass. Stretch the cloud field across the valley,
+    // and sample towards the moon for a bright, broken edge on each crest.
+    vec2 span = vec2(2.9, 6.7);
+    vec2 q = d.xz / (up + .235) * span;
+    q.y += .36 * sin(q.x * 1.21) + .18 * sin(q.x * 2.3 + .7);
+    vec2 way = normalize(uMoonAt.xz / (uMoonAt.y + .235) * span - q + .0001);
+    float n = puffs(q), rim = smoothstep(-.04, .13, n - puffs(q + way * .24));
+    float body = smoothstep(.45, .6, n) * smoothstep(.035, .144, d.y)
+      * (1. - .84 * smoothstep(.31, .62, up)) * smoothstep(3.7, 8., a);
+    float by = exp((m - 1.) * 12.);
+    vec3 silver = uCloud * vec3(.9, .88, 1.08) + uGlow * by * .78;
+    vec3 cl = mix(c * .68 + uLow * .26, silver, (.21 + rim * .65) * (.45 + .55 * by));
+    c = mix(c, cl, body * (.82 - .26 * uDawn));
+  }
   // A trace of violet afterglow above the snow line.
   c += vec3(.042, .018, .072) * (1. - uDawn) * north * (1. - smoothstep(.12, .36, up));
   gl_FragColor = vec4(c, 1.);
@@ -85,7 +112,7 @@ void main() {
 }`;
 // Rock, snow, and the firs at the foot of them. The moon lights the ranges as a painter would have it: from a spot in front of them, so that every flank that looks
 // toward the moon shines and every other one is blue. Each range further off is paler and flatter, and all of them stand in mist.
-const ROCKS = `varying vec3 vP, vK, vN; varying float vF; uniform vec3 uTop, uLow, uGlow, uCloud, uHaze, uMist, uMoonAt; uniform float uDawn;
+const ROCKS = ALPINE + `varying vec3 vP, vK, vN; varying float vF; uniform vec3 uTop, uLow, uGlow, uCloud, uHaze, uMist, uMoonAt; uniform float uDawn;
 ${NOISE}
 // Big smooth lumps, worked out rather than read: a stretched picture shows its squares as soon as light falls across it.
 float bit(vec2 p) { vec3 q = fract(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -96,19 +123,44 @@ void main() {
   if (far_ > 2.5) {
     // A fir is one flat shape. Its rim toward the moon catches a little light, its foot is lost in the mist.
     float deep = far_ - 3., side = vF * sign(uMoonAt.x / max(-uMoonAt.z, .1) - vP.x / max(-vP.z, .1) + .001);
-    c = uTop * .5 + uLow * vec3(.1, .13, .15) + uMist * vec3(.05, .075, .07) * smoothstep(.1, 1., side) * (.4 + up); c = mix(c, veil, clamp(.06 + .5 * deep + (.55 + .45 * slow) * exp(-y * .34), 0., 1.));
+    // Wind-whipped boughs and a broken snow line within the same silhouette.
+    float frost = 0.;
+    if (uAlpine > .5) {
+      float fringe = texture2D(tRidges, vec2(abs(vF) * .21 + vK.y, up * .68)).b;
+      float tier = fract(up * (10. + vK.y * 4.) + abs(vF) * 1.2 + fringe * .51);
+      float width = 1. - up * .84;
+      if (abs(vF) > width * (.52 + .28 * (1. - tier) + .34 * fringe)) discard;
+      frost = smoothstep(.42, .99, tier) * smoothstep(.27, .73, fringe) * (.38 + .62 * up);
+    }
+    c = uTop * .5 + uLow * vec3(.1, .13, .15) + uMist * vec3(.05, .075, .07) * smoothstep(.1, 1., side) * (.4 + up); c += uMist * frost * (.14 + .12 * side); c = mix(c, veil, clamp(.06 + .5 * deep + (.55 + .45 * slow) * exp(-y * .34), 0., 1.));
   } else {
     vec3 n = cross(dFdx(vP), dFdy(vP)); n = normalize(n); n *= dot(n, way) > 0. ? -1. : 1.; n = normalize(n + normalize(vN) * 1.2);
     // Ribs and gullies run down from the summit and spread as they go. They tilt the light, or the big facets would look like folded paper.
-    vec2 q = vec2(vF * 5.6, y * .075 + vK.y * 60.); float big = lumps(q), open_ = smoothstep(.02, .4, 1. - up), sharp = 1. - far_ * .55; vec2 s = vec2(vF * 13. + big * 2.4, y * .19 + vK.y * 90.); float small = lumps(s), fine = lumps(vec2(vF * 31. + small * 2., y * .5 + vK.y * 30.));
-    vec3 along = normalize(vec3(-n.z, 0., n.x)); n = normalize(n - along * ((lumps(q + vec2(.3, 0.)) - big) * 1.7 * (.4 + .6 * open_) + (lumps(s + vec2(.3, 0.)) - small) * 1.25 * open_) * sharp);
+    float big, small, fine, slope, open_ = smoothstep(.02, .4, 1. - up), sharp = 1. - far_ * .55;
+    if (uAlpine > .5) {
+      vec2 q = vec2(vF * .26 + vK.y * 2.17, y * .021 + vK.y * .38);
+      vec3 face = texture2D(tRidges, q).rgb;
+      vec3 east = texture2D(tRidges, q + vec2(.006, 0.)).rgb;
+      big = face.r; small = face.g; fine = face.b;
+      slope = dot(east.rg - face.rg, vec2(1.44, .75 * open_));
+    } else {
+      vec2 q = vec2(vF * 5.6, y * .075 + vK.y * 60.); big = lumps(q);
+      vec2 s = vec2(vF * 13. + big * 2.4, y * .19 + vK.y * 90.);
+      small = lumps(s); fine = lumps(vec2(vF * 31. + small * 2., y * .5 + vK.y * 30.));
+      slope = (lumps(q + vec2(.3, 0.)) - big) * 1.7 * (.4 + .6 * open_) + (lumps(s + vec2(.3, 0.)) - small) * 1.25 * open_;
+    }
+    vec3 along = normalize(vec3(-n.z, 0., n.x)); n = normalize(n - along * slope * sharp);
     vec2 to = normalize(uMoonAt.xz); vec3 light = normalize(vec3(to.x * 58., 74., to.y * 58.) - vP); float d = dot(n, light), lit = smoothstep(.12, .98, d);
     // Snow holds on in the gullies and wherever it is not too steep. What the wind has cleared is dark rock with a pale edge.
     float hold = up - .53 + (big - .5) * .5 + ((small - .5) * .42 + (fine - .5) * .22) * open_ + (n.y - .5) * .75, snow = smoothstep(-.025, .04, hold), dust_ = smoothstep(-.3, .1, hold) * .26;
     vec3 rock = mix(uLow * .13 + uTop * .6, uHaze * .8 + uMist * .15, lit) * (.62 + .5 * small + .26 * fine), ice = mix(uLow * .42 + uHaze * .55 + uTop * .6, uMist * 1.22 + uCloud * .3, lit * (.8 + .34 * big)); ice *= .8 + .32 * smoothstep(.3, 1., up);
     c = mix(rock, ice, max(snow, dust_ * lit)); c = mix(c, veil * (.8 + .5 * lit * up), clamp(far_ * 1.05, 0., .86));
     // The valleys are full of mist, deeper before every range that stands further off; and thin banks of cloud lie across the slopes.
-    float foot = exp(-max(y - 1.5 - 9. * slow * (.5 + far_), 0.) * mix(.2, .11, min(far_, 1.))), at = (y - 11. - 9. * far_ - 5. * sin(round_ * 5. + vK.y * 6.)) / 4.5, bank = smoothstep(.46, .66, puffs(vec2(round_ * 5. + vK.y * 3., y * .13))) * exp(-at * at) * .55;
+    float foot = exp(-max(y - 1.5 - 9. * slow * (.5 + far_), 0.) * mix(.2, .11, min(far_, 1.))), at = (y - 11. - 9. * far_ - 5. * sin(round_ * 5. + vK.y * 6.)) / 4.5, bank;
+    if (uAlpine > .5) {
+      vec4 fog = texture2D(tCloudBank, vec2(round_ * .95493 + .57 + uTime * .00066, .41 + .13 * at));
+      bank = (.31 * fog.a + .13 * fog.r) * exp(-at * at * .46);
+    } else bank = smoothstep(.46, .66, puffs(vec2(round_ * 5. + vK.y * 3., y * .13))) * exp(-at * at) * .55;
     c = mix(c, veil, clamp(foot * .96 + bank, 0., 1.)); c += uGlow * by * (.05 + .1 * far_);
   }
   gl_FragColor = vec4(c, 1.);
@@ -136,10 +188,11 @@ const VERT = 'varying vec3 vP; void main() { vP = position; gl_Position = projec
 // The Gate mountains. Nobody ever gets behind them, so a massif is only the face it turns to the town: ribs that run down from the summit, gullies between them, and
 // two crests that go off to the left and the right, one long and one steep, with horns and shoulders on them. Those make the skyline.
 // [degrees from north, metres away, height, half-width, ribs, rows]. The low one in the middle is the pass, and the title shows the moon in it.
+const relief = (x, y) => RIDGES[(x & 63) + (y & 63) * 64] / 255 - .52;
 const HILLS = [
   [-10, 108, 18, 18, 4, 9], [12.6, 104, 27, 19, 4, 11], [-21, 98, 25, 23, 4, 10], [22.5, 100, 23, 21, 4, 9], [-34, 106, 37, 31, 5, 11], [35, 108, 35, 30, 5, 11], [-48, 98, 27, 25, 4, 9], [49, 100, 28, 26, 4, 9], [-63, 108, 37, 31, 4, 9], [64, 106, 34, 30, 4, 9],
   [-3.6, 128, 10, 19, 3, 6], [5, 132, 10.5, 18, 3, 6], [-15.5, 146, 35, 30, 4, 10], [16.5, 148, 33, 29, 4, 10], [-26.5, 152, 45, 33, 5, 10], [27.5, 150, 44, 33, 5, 10], [-42, 148, 41, 33, 4, 10], [42, 150, 45, 35, 4, 10], [-55, 150, 46, 36, 4, 9], [56, 146, 41, 34, 4, 9], [-71, 146, 43, 36, 4, 7], [72, 148, 44, 36, 4, 7],
-  ...Array.from({ length: 14 }, (_, i) => [88 + i * 14.1, 106 + (i * 37) % 38, 27 + (i * 17) % 17, 29 + (i * 7) % 8, 4, 10]),
+  ...Array.from({ length: 14 }, (_, i) => [88 + i * 14.1, 106 + (i * 37) % 38, 29 + 22 * relief(i * 5, 19), 29 + (i * 7) % 8, 4, 10]),
 ];
 // How a crest comes down from the summit: [how far along it, how high]. Second summits, cliffs and shoulders, so that no mountain is a cone and no two sides of one are alike.
 const CRESTS = [
@@ -160,7 +213,13 @@ function range() {
     const top = w * (i % 2 ? 0.03 + 0.04 * toss(i, 8) : 0.08 + 0.07 * toss(i, 8)), apex = 0.15 + 0.7 * toss(i, 9), high = (n, v) => { const o = rib[n]; if (o.line) return downhill(o.line, v); let y = (1 - v) ** o.sag; for (const [at, tall, wide] of o.horns) y += tall * max(0, 1 - Math.abs(v - at) / wide); return y; };
     for (let j = 0; j <= rows; j++) for (let c = 0; c <= cols; c++) {
       const q = c / K, k = min(ribs - 2, floor(q)), t = q - k, A = rib[k], B = rib[k + 1], mix = n => A[n] + (B[n] - A[n]) * t, crest = 1 - Math.abs(sin(t * PI)) ** 0.8, f = j / rows, edge = c === 0 || c === cols;
-      let y = (high(k, f) * (1 - t) + high(k + 1, f) * t) * (1 - 0.26 * (1 - crest) * sin(min(1, f * 1.4) * PI)) - (Math.abs(q / (ribs - 1) - apex) * (i % 2 ? 0.16 : 0.3) + 0.09 * toss(i * 17 + c, 60) * (1 - crest * 0.6)) * (1 - f) ** 4; if (j && j < rows) y += (toss(i * 91 + c, j) - 0.5) * (edge ? 0.05 : 0.04);
+      let y = (high(k, f) * (1 - t) + high(k + 1, f) * t) * (1 - 0.26 * (1 - crest) * sin(min(1, f * 1.4) * PI)) - (Math.abs(q / (ribs - 1) - apex) * (i % 2 ? 0.16 : 0.3) + 0.09 * toss(i * 17 + c, 60) * (1 - crest * 0.6)) * (1 - f) ** 4;
+      // Wind cuts furrows down each face and breaks the two outer crests.
+      // Leave the foot of the mountain and the moon pass fixed.
+      if (j < rows && rows >= 8) {
+        const cut = relief(i * 11 + c * 2, i * 7 + j * 3);
+        y += cut * (j ? (edge ? .25 : .19) : .082) + (toss(i * 91 + c, j) - .5) * .022;
+      }
       const an = (q / (ribs - 1) - 0.5) * 3.5 + mix('bend') * f + (j && !edge ? (toss(i * 53 + c, j + 40) - 0.5) * 0.12 : 0), out = w * f ** (0.9 + 0.25 * crest) * mix('long') * (0.86 + 0.24 * crest), side = sin(an) * out + lean * (1 - f) + top * (q / (ribs - 1) - 0.5) * 2 * (1 - f), fore = max(-0.2, cos(an)) * out * 0.8;
       put(cx + rx * side - rz * fore, h * y - 1.2, cz + rz * side + rx * fore, y, toss(i, 7), far, an);
       if (j && c) { const p = first + (j - 1) * (cols + 1) + c, q2 = p + cols + 1; idx.push(p - 1, q2, p, p - 1, q2 - 1, q2); }
@@ -184,8 +243,10 @@ function range() {
 }
 
 export class Backdrop {
-  constructor(scene) {
+  constructor(scene, order = cacheOrder) {
     this.scene = scene; const add = (name, m, order = 0) => { m.name = name; m.renderOrder = order; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); return m; }, u = this.u = { uDawn: { value: 0 }, uFade: { value: 1 }, uMoonAt: { value: MOON.clone().sub(new T.Vector3(0, 7.5, 17)).normalize() } };
+    this.textures = [];
+    u.uAlpine = { value: 0 }; u.tRidges = { value: null }; u.tCloudBank = { value: null };
     for (const k of ['uTop', 'uLow', 'uGlow', 'uCloud']) u[k] = { value: new T.Color() };
     const { tGrain, uTime, uHaze, uMist, uThick } = LIGHT, uniforms = { ...u, tGrain, uTime, uHaze, uMist, uThick }, paint = (fragmentShader, o = {}) => new T.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, fog: false, ...o });
     // The sky goes first and covers everything, all the way round.
@@ -210,9 +271,18 @@ export class Backdrop {
     mm.color = mm.uniforms.uColor.value = new T.Color(0.5, 0.43, 0.3); const moon = new T.Mesh(new T.PlaneGeometry(2, 2), mm); moon.position.copy(MOON); moon.scale.setScalar(MOON_R); this.moonDisc = add('moon', moon, -3); moon.updateMatrixWorld();
     boxed(moon, [new T.Box3().setFromObject(moon)]);
     this.far = add('mountains', new T.Mesh(range(), paint(ROCKS, { side: T.DoubleSide, vertexShader: 'attribute vec3 color; attribute float fall; varying vec3 vP, vK, vN; varying float vF; void main() { vP = position; vN = normal; vF = fall; vK = color * vec3(2., 1., 2.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }' })), -1); this.far.intersectsFrustum = skyward;
+    order(this.far.geometry.index.array);
     // One big flat picture under the town. It is drawn wherever the walls end, so no view ever looks into nothing. It goes last and leaves no depth behind: nothing lies under it, and seen edge on from
     // far away, flat ground would come out striped in the shade gtao.js works out from the depth on a desktop.
     boxed(this.field = add('meadow', new T.Mesh(new T.PlaneGeometry(300, 300).rotateX(-PI / 2).translate(0, -0.03, 0), paint(FIELD, { depthWrite: false })), 1), [block(-150, 150, -1, 0, -150, -18.8), block(-150, 150, -1, 0, 22, 150), block(-150, -17.9, -1, 0, -19, 22.2), block(17.9, 150, -1, 0, -19, 22.2)]);
+  }
+  async dress(renderer) {
+    const pair = await maps(renderer, ['env/ridges', 'env/clouds']);
+    if (!pair) return;
+    const [rock, cloud] = pair;
+    rock.wrapS = rock.wrapT = cloud.wrapS = T.RepeatWrapping;
+    this.u.tRidges.value = rock; this.u.tCloudBank.value = cloud;
+    this.u.uAlpine.value = 1; this.textures = pair;
   }
   // sky: the key's own colour of the hour. leak: how far the morning has come, 0 to 2. day: 0 to 1, how light it is.
   set(sky, leak, day) {

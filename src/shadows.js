@@ -5,7 +5,7 @@
 // switched off, because that would rebuild every shader in the middle of a fight.
 import * as T from 'three';
 import { LIGHT } from './light.js';
-import { Stage } from './batch.js';
+import { PIECE, Stage } from './batch.js';
 
 const { min, max, hypot, floor, abs } = Math, UP = new T.Vector3(0, 1, 0);
 const TOWN = 1, MOVERS = 2;         // layers that only the shadow cameras look at. batch.js calls them STILL_SHADE and MOVING_SHADE
@@ -35,6 +35,19 @@ export class Shadows {
     }
     this.sizes = sizes; this.pools = []; this.spare = []; this.reach = REACH_NEAR; this.was = new T.Vector3(1e3, 0, 0); this.sign = ''; this.age = 9; this.late = false; this.n = 0; this.movers = []; this.at = [new T.Vector3(), new T.Vector3(), new T.Vector3(), new T.Vector3()];
     this.blobs(scene); this.stage = Stage.of(scene); this.stage.falls = this.falls.bind(this); this.stage.dot = 2 * REACH_NEAR / sizes.figures;          // actors.js asks for both. dot: metres to a dot of the fighters' map
+    // A resume can go straight from warm-up to a crowd with both maps due.
+    // By now the cast has submitted its pieces. Reserve 120k triangles for
+    // the rest of the scene including the town map. Above that budget,
+    // reuse the town for one picture, only if it exists in this context.
+    this.stage.players.push({ draw: stage => {
+      if (!moon.shadow.needsUpdate || !near.shadow.needsUpdate || !renderer.properties?.has(moon.shadow.map)) return;
+      let pieces = 0;
+      for (const m of stage.medleys) pieces += m.n;
+      if (pieces * PIECE > 60000) {
+        moon.shadow.needsUpdate = false;
+        this.was.setScalar(1e3);
+      }
+    } });
   }
   // Whether the shadow of whoever is in this ball can be in the picture. It lies somewhere between him and where the moon throws it on the street, and only the fighters' map holds it, so
   // a cat round the corner need not be drawn into that. NEXT, in metres: on a low step the map is used for one more picture, and the camera has moved on by then.
@@ -52,13 +65,18 @@ export class Shadows {
   // look: what the camera looks at. eye: where it is. reach: metres the fighters' map covers. sign: changes whenever something still has moved.
   frame(dt, look, eye, reach, sign, count, every) {
     const m = this.moon, near = this.near, [dir, x, y, c] = this.at; dir.copy(m.position).normalize(); LIGHT.uMoonDir.value.copy(dir); this.age += dt;
-    const far = this.was.distanceTo(m.position); let town = false;
-    if (far > 3 || this.age > 0.5 && (far > 0.2 || sign !== this.sign)) { this.adopt(); this.was.copy(m.position); this.sign = sign; this.age = 0; m.shadow.needsUpdate = town = true; }
+    // A simulation step can pass without a render. Let a pending fighters'
+    // map finish before accepting a new town update. Keep the old position
+    // and sign until then so a missed update stays due.
+    const far = this.was.distanceTo(m.position);
+    if ((!near.shadow.needsUpdate || m.shadow.needsUpdate) && (far > 3 || this.age > 0.5 && (far > 0.2 || sign !== this.sign))) {
+      this.adopt(); this.was.copy(m.position); this.sign = sign; this.age = 0; m.shadow.needsUpdate = true;
+    }
     if (reach !== this.reach) { this.reach = reach; Object.assign(near.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach }); near.shadow.camera.updateProjectionMatrix(); }
     if (count % every && !this.late) return;
     // Never both maps for one picture: with a horde about, either is as much work as all the cats. So when the town's is redrawn, the fighters' waits for the next one. Only if there is none
     // yet does it not wait.
-    this.late = town && !near.shadow.needsUpdate; if (this.late) return;
+    this.late = m.shadow.needsUpdate && !near.shadow.needsUpdate; if (this.late) return;
     // Look a little past the middle of the picture, where the crowd is, and move in whole texels so that edges don't crawl.
     const fx = look.x - eye.x, fz = look.z - eye.z, l = hypot(fx, fz), k = l > 1 && reach < 20 ? 3 / l : 0, step = 2 * reach / this.sizes.figures; c.set(look.x + fx * k, 0, look.z + fz * k);
     x.crossVectors(UP, dir).normalize(); y.crossVectors(dir, x); const a = floor(c.dot(x) / step) * step, b = floor(c.dot(y) / step) * step, d = c.dot(dir); c.set(0, 0, 0).addScaledVector(x, a).addScaledVector(y, b).addScaledVector(dir, d);

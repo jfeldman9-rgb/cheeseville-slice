@@ -237,10 +237,13 @@ export class Troupe {
       if (this.prepareDistance) { this.prepareDistance(); this.prepareDistance = null; }
     }
     const far = phone && this.distant, l = stage.lens.elements;
-    // Project one local metre, allowing for the taller portrait frame. Two
-    // thresholds keep the shape steady while a cat bobs along the boundary.
+    // Project one local metre. In a wide frame a face of the same apparent
+    // height covers fewer pixels on the phone. Allow up to a twofold change
+    // on rotation. Keep the nearest five metres detailed even with a wide
+    // lens. The two thresholds below leave room for camera bob.
     const vertical = far && hypot(l[1], l[5], l[9]);
-    const unit = far && 0.5 * sqrt(vertical * max(vertical, hypot(l[0], l[4], l[8])));
+    const horizontal = far && hypot(l[0], l[4], l[8]);
+    const unit = far && max(.58, .5 * sqrt(vertical * max(vertical, horizontal)) * min(1, max(.5, horizontal / vertical)));
     for (let i = 0; i < this.n; i++) {
       const joint = this.first + i * this.step, o = i * 4, x = b[o], y = b[o + 1], z = b[o + 2], r = b[o + 3];
       const seen = stage.sees(x, y, z, r), me = this.last[i];

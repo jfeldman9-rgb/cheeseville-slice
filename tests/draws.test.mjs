@@ -26,9 +26,24 @@ function look(scene, cam) {
     if (o.castShadow) add(); if (o.layers.test(cam.layers) && (!o.frustumCulled || o.intersectsFrustum(seen))) add();
   }); return out;
 }
+// Read back the indexed corners as the vertex shader does. Only the short
+// layout uses a piece header for colour.
+function uploaded(m) {
+  const skin = m.skin.value.image.data;
+  if (!m.full) return skin;
+  const result = new Float32Array(m.used * m.step * 4);
+  for (let p = 0; p < m.used; p++) for (let c = 0; c < PIECE * 3; c++) {
+    const o = skin[p * PIECE * 3 + c] * 4;
+    assert.ok(o >= m.used * PIECE * 3 && o + 12 <= skin.length);
+    const at = (p * m.step + 1) * 4 + 12 * c;
+    for (let k = 0; k < 12; k++) result[at + k] = skin[o + k];
+  }
+  return result;
+}
+
 // Where the shader puts every corner of a Medley, worked out from the buffers it reads. Corners of triangles with no size are left out.
 function corners(m, stage) {
-  const { piece } = m.mesh.geometry.attributes, skin = m.skin.value.image.data, rig = stage.rig.value.image.data, out = [], n = m.mesh.geometry.instanceCount, w = m.full ? 12 : 4;
+  const { piece } = m.mesh.geometry.attributes, skin = uploaded(m), rig = stage.rig.value.image.data, out = [], n = m.mesh.geometry.instanceCount, w = m.full ? 12 : 4;
   for (let i = 0; i < n; i++) for (let c = 0; c < PIECE * 3; c++) {
     const from = piece.getX(i) * 4, o = from + 4 + c * w, tri = o - c % 3 * w, j = (piece.getY(i) + skin[o + 3]) * 16; if ([0, 1, 2].every(a => skin[tri + a] === skin[tri + w + a] && skin[tri + a] === skin[tri + 2 * w + a])) continue;
     const v = { p: [0, 1, 2].map(r => rig[j + r * 4] * skin[o] + rig[j + r * 4 + 1] * skin[o + 1] + rig[j + r * 4 + 2] * skin[o + 2] + rig[j + r * 4 + 3]), joint: j / 16, copy: piece.getY(i) };
@@ -78,7 +93,45 @@ test('more than there was room for is still all drawn, and a steady picture make
   const g = m.mesh.geometry, a = g.attributes.piece, part = a.updateRanges[0], skin = m.skin.value, v = skin.version; n = 3; look(scene, eye()); a.clearUpdateRanges(); assert.deepEqual([m.mesh.geometry === g, a.updateRanges.length, a.updateRanges[0] === part, part.count, g.instanceCount], [true, 1, true, 6, 3]); assert.deepEqual([m.skin.value === skin, skin.version], [true, v]);
   n = 0; look(scene, eye()); assert.ok(!m.mesh.visible); assert.ok(m.mesh.geometry.attributes.normal && m.mesh.geometry.boundingSphere);
   // A shape that comes later joins the others without disturbing them.
-  const old = new Float32Array(skin.image.data), late = m.shape([{ geo: new Builder().add(G.ball, 0xff0000).build() }]); assert.ok(late.first >= s.first + s.n); look(scene, eye()); const now = m.skin.value.image.data; for (let i = 0; i < old.length && i < late.first * m.step * 4; i++) assert.equal(now[i], old[i]);
+  const old = uploaded(m), late = m.shape([{ geo: new Builder().add(G.ball, 0xff0000).build() }]); assert.ok(late.first >= s.first + s.n); look(scene, eye()); const now = uploaded(m); assert.deepEqual(now.slice(0, old.length), old);
+});
+
+test('on rotation the wide phone uses the distant body and shadow together, outside the close five metres', () => {
+  const cats = new Troupe(new T.Scene(), 'grunt'), { stage, fill } = cats;
+  const camera = new T.PerspectiveCamera(54, 1, .1, 90);
+  stage.dot = 24 / 1024;
+  stage.ink = false;
+  function draw(aspect, depth) {
+    camera.position.set(0, .6, depth);
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    cats.begin(); cats.push({ x: 0, z: 0, yaw: 0 }, poseOf('idle', 0)); cats.end();
+    stage.ready(camera);
+    return [fill.n, stage.shadows.moving.n];
+  }
+  const near = draw(390 / 844, 7), far = draw(844 / 390, 7);
+  assert.ok(near[0] > far[0] && near[1] > far[1]);
+  assert.deepEqual(draw(844 / 390, 5), near);
+  assert.deepEqual(draw(1, 7), near);
+  stage.ink = true;
+  assert.deepEqual(draw(844 / 390, 7), near);
+});
+
+test('indexed cast textures keep every joint, normal, colour and material byte at both distances', () => {
+  const scene = new T.Scene(), stage = Stage.of(scene);
+  stage.ink = false; stage.dot = 24 / 1024;
+  for (const name of CAST) new Troupe(scene, name).prepareDistance?.();
+  look(scene, eye());
+  let raw = 0, packed = 0;
+  for (const m of Object.values(stage.paints)) {
+    const out = uploaded(m);
+    assert.deepEqual(out, m.data.subarray(0, out.length), m.name);
+    raw += m.data.byteLength;
+    packed += m.skin.value.image.data.byteLength;
+  }
+  assert.ok(packed < raw / 3, `${packed} bytes of ${raw}`);
+  assert.equal(stage.bytes(), stage.rig.value.image.data.byteLength + stage.medleys.reduce((n, m) => n + (m.skin.value?.image.data.byteLength || 0), 0));
 });
 
 test('any material that can draw an InstancedMesh can draw a Medley', () => {
@@ -232,4 +285,51 @@ test('a house in front of Bella turns see-through on its own and comes back', ()
 test('sky and mountains are only drawn when the camera looks up at them', () => {
   const { W, scene } = street(), B = W.backdrop, all = [B.far, B.moonDisc, B.stars, ...scene.children.filter(o => o.name === 'sky')], seen = c => { c.updateMatrixWorld(); const f = new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)); return all.map(o => o.intersectsFrustum(f)); };
   assert.equal(all.length, 4); assert.deepEqual(seen(eye(0, 6)), [false, false, false, false]); const up = new T.PerspectiveCamera(60, 1.8, 1, 420); up.position.set(0, 6, 4); up.lookAt(0, 20, -60); assert.deepEqual(seen(up), [true, true, true, true]);
+});
+
+test('meshoptimizer orders preserve every triangle, including winding and duplicates within a piece', async () => {
+  const { cacheOrder } = await import('../src/batch.js');
+  const { ORDERS } = await import('../assets/bake/mesh-orders.js');
+  const { Town } = await import('../src/town.js');
+  const { Backdrop } = await import('../src/backdrop.js');
+  for (const order of Object.values(ORDERS)) {
+    assert.deepEqual(order.toSorted((a, b) => a - b), Array.from(order.keys()));
+  }
+  const misses = (ix, size) => {
+    const cache = [];
+    let count = 0;
+    for (const n of ix) if (!cache.includes(n)) {
+      if (cache.length === size) cache.shift();
+      cache.push(n);
+      count++;
+    }
+    return count;
+  };
+  const triangles = ix => {
+    const counts = new Map();
+    for (let i = 0; i < ix.length; i += 3) {
+      const key = ix.subarray(i, i + 3).join();
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  };
+  function shapes(order) {
+    const scene = new T.Scene(), { still } = new Town(scene, plain(), order);
+    return [still.full, still.cast.geometry.index.array, still.above.geometry.index.array,
+      new Backdrop(scene, order).far.geometry.index.array];
+  }
+  const before = shapes(() => {}), after = shapes(cacheOrder);
+  for (const [i, ix] of before.entries()) {
+    assert.deepEqual(triangles(after[i]), triangles(ix));
+    assert.ok(misses(after[i], 16) < misses(ix, 16));
+    assert.ok(misses(after[i], 32) <= misses(ix, 32));
+  }
+});
+
+test('fixed normals use six bytes per vertex and still face the same way', () => {
+  const b = new Builder().add(G.ball, 0x777777, 0, 1, 0, 1.3, 1.1, 1.8, .1, .2, .3);
+  const f = new Fixed(); f.add(b); f.build(new T.Scene(), 'round', plain());
+  const n = f.mesh.geometry.attributes.normal;
+  assert.ok(n.normalized && n.array instanceof Int16Array);
+  for (let i = 0; i < n.count; i++) for (let a = 0; a < 3; a++) near(n.getComponent(i, a), b.main.nor[i * 3 + a], 1 / 32767);
 });

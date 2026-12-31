@@ -6,8 +6,8 @@ import * as T from 'three';
 import { Builder, G } from './geom.js';
 import { town } from './paint.js';
 import { banner } from './mat-town.js';
-import { Fixed } from './batch.js';
-import { Kit, INK, trim, inSight } from './kit.js';
+import { Fixed, cacheOrder } from './batch.js';
+import { Kit, SKIN, INK, trim, inSight } from './kit.js';
 import { ivy, planting, fir, gnarl } from './foliage.js';
 import { createCharacter } from './characters.js';
 import { DIALS, BRAZIERS } from './props.js';
@@ -326,16 +326,19 @@ function gate(k) {
 }
 
 // ---------- the market, the stores and the rest of the street furniture ----------
+// Keep rind shading but give fresh cut faces the cheese finish (smoothness
+// .50). The glazed clay pots and the outside of the wheel stay at .44.
+function cutFace(k, color) { k.of('cheese', color); k.skin = SKIN.rind; return k; }
 // A hole in a cut face of cheese, r wide, looking along z.
 const hole = (k, x, y, z, r) => k.at(x, y, z, 0, () => k.of('plain', 0x8a4310).turn(0, 0, 0, [[r, 0], [0, 0.002]], 7, { low: 1.25, high: 0.45 }), PI / 2);
 // A wedge of cheese lying on its side, cut face up, with holes in it.
 function wedge(k, x, y, z, r, h, ry, color = 0xffc64a) {
-  k.at(x, y, z, ry, () => k.at(0, 0, 0, 0, () => k.of('rind', color).cut([[0, 0], [r, -r * 0.36], [r * 1.07, 0], [r, r * 0.36]], 0, h, { c: 0.02 }), -PI / 2)); k.fine(() => { k.of('plain', 0xa8620f); for (const [u, v, q] of [[0.42, 0.02, 0.1], [0.74, 0.15, 0.13], [0.8, -0.14, 0.09]]) k.at(x, y + h + 0.004, z, ry, () => k.turn(u * r, 0, v * r, [[q * r, 0], [0, -0.012]], 7, { low: 1, high: 0.6 })); });
+  k.at(x, y, z, ry, () => k.at(0, 0, 0, 0, () => cutFace(k, color).cut([[0, 0], [r, -r * 0.36], [r * 1.07, 0], [r, r * 0.36]], 0, h, { c: 0.02 }), -PI / 2)); k.fine(() => { k.of('plain', 0xa8620f); for (const [u, v, q] of [[0.42, 0.02, 0.1], [0.74, 0.15, 0.13], [0.8, -0.14, 0.09]]) k.at(x, y + h + 0.004, z, ry, () => k.turn(u * r, 0, v * r, [[q * r, 0], [0, -0.012]], 7, { low: 1, high: 0.6 })); });
 }
 // A wheel of cheese with a piece cut out of it, toward the south, so that its pale inside shows. inside: the colour of that. blue: veined with mould.
 function cutWheel(k, x, y, z, r, h, { color = INK.gold, band = 0xd9601a, inside = 0xffe39a, open = 1.15, from = -0.5, blue = false } = {}) {
   const b = h * 0.18, to = from + open; k.of('rind').vary(color, 0.05).turn(x, y, z, [[r - b, 0], [r, b], [r, h - b], [r - b, h], [0, h + 0.003]], 11, { hard: 0.6, from: to, arc: PI * 2 - open, low: 0.8 }); k.of('wax', band); k.turn(x, y, z, [[r + 0.007, h * 0.34], [r + 0.01, h * 0.66]], 11, { from: to, arc: PI * 2 - open });
-  for (const [a, s] of [[from, 1], [to, -1]]) k.at(x, y, z, a + s * PI / 2, () => { const e = -s; k.of('rind', inside).flat([0, 0, 0], [e * r, 0, 0], [e * r, h, 0], [0, h, 0], [0, 0, 1]); for (const [u, v, q] of blue ? [[0.3, 0.3, 0.05], [0.6, 0.62, 0.06], [0.8, 0.3, 0.045], [0.45, 0.75, 0.04]] : [[0.34, 0.4, 0.09], [0.7, 0.62, 0.12], [0.78, 0.24, 0.07]]) { if (blue) k.of('plain', 0x3f6f9c).star(e * u * r, v * h, 0.004, 4, q * r * 0.6, q * r * 1.5, 0.001); else hole(k, e * u * r, v * h, 0.004, q * r); } });
+  for (const [a, s] of [[from, 1], [to, -1]]) k.at(x, y, z, a + s * PI / 2, () => { const e = -s; cutFace(k, inside).flat([0, 0, 0], [e * r, 0, 0], [e * r, h, 0], [0, h, 0], [0, 0, 1]); for (const [u, v, q] of blue ? [[0.3, 0.3, 0.05], [0.6, 0.62, 0.06], [0.8, 0.3, 0.045], [0.45, 0.75, 0.04]] : [[0.34, 0.4, 0.09], [0.7, 0.62, 0.12], [0.78, 0.24, 0.07]]) { if (blue) k.of('plain', 0x3f6f9c).star(e * u * r, v * h, 0.004, 4, q * r * 0.6, q * r * 1.5, 0.001); else hole(k, e * u * r, v * h, 0.004, q * r); } });
 }
 // Small round cheeses in wax, piled up: three and one on top.
 const pile = (k, x, y, z, r, colors) => { for (const [i, [u, v, w]] of [[-0.95, 0, 0.5], [0.95, 0, 0.5], [0, 0, -0.9], [0, 1.45, 0.05]].entries()) k.of('wax', colors[i % colors.length]).turn(x + u * r, y + v * r, z + w * r, [[r * 0.45, 0], [r, r * 0.75], [r * 0.8, r * 1.5], [r * 0.12, r * 1.85], [0, r * 2.05]], 7, { hard: -1 }); };
@@ -452,15 +455,88 @@ function rest(b) {
   { const out = new Kit(b, 77); out.fine(() => pass(out)); } return b;
 }
 
+// The phone's wide view can see all three columns at once. Compact each
+// column's index in its original order, omitting faces turned away from every
+// eye within a small radius. The slice ranges and house offsets stay valid
+// in the original list. A swaying leaf can change its winding, so keep both sides.
+// The shadow camera is orthographic. It draws back faces, tested against the
+// direction of the moonlight instead of the position of the eye.
+function frontFaces(mesh, shadow = false) {
+  const g = mesh.geometry, ix = g.index, source = ix.array, front = source.slice();
+  const { position, look } = g.attributes;
+  const room = shadow ? .005 : 1.25;
+  const planes = new Float32Array(source.length / 3 * 4), prefix = new Uint32Array(source.length / 3 + 1);
+  const a = new T.Vector3(), u = new T.Vector3(), v = new T.Vector3();
+  for (let i = 0, k = 0; i < source.length; i += 3, k += 4) {
+    const x = source[i], y = source[i + 1], z = source[i + 2];
+    if (look && (look.array[4 * x] === SKIN.leaf || look.array[4 * y] === SKIN.leaf || look.array[4 * z] === SKIN.leaf)) continue;
+    a.fromBufferAttribute(position, x);
+    u.fromBufferAttribute(position, y).sub(a).cross(v.fromBufferAttribute(position, z).sub(a)).normalize();
+    u.toArray(planes, k);
+    planes[k + 3] = room + .001 - (shadow ? 0 : a.dot(u));
+  }
+  const range = mesh.onBeforeRender, eye = new T.Vector3(), last = new T.Vector3();
+  let sent = -1, first = 0, size = 0;
+  ix.setUsage(T.DynamicDrawUsage);
+  function compact() {
+    // show() also marks the source dirty whenever a house starts or stops fading.
+    if (sent !== ix.version || last.distanceToSquared(eye) > room * room) {
+      last.copy(eye);
+      let n = 0;
+      for (let i = 0, k = 0; i < source.length; i += 3, k += 4) {
+        // A hidden house has a run of zero indices in the source.
+        if (source[i] !== source[i + 1] && planes[k] * eye.x + planes[k + 1] * eye.y + planes[k + 2] * eye.z + planes[k + 3] >= 0) {
+          front[n++] = source[i]; front[n++] = source[i + 1]; front[n++] = source[i + 2];
+        }
+        prefix[i / 3 + 1] = n;
+      }
+      ix.clearUpdateRanges(); ix.addUpdateRange(0, n); ix.needsUpdate = true; sent = ix.version;
+    }
+    // Bind one buffer of constant size. Only its live prefix needs uploading.
+    const { start, count } = g.drawRange, from = prefix[start / 3];
+    first = start; size = count;
+    ix.array = front;
+    g.setDrawRange(from, prefix[min(source.length, start + count) / 3] - from);
+  }
+  function restore() {
+    if (ix.array === front) { ix.array = source; g.setDrawRange(first, size); }
+  }
+  function full() {
+    if (sent >= 0) { ix.clearUpdateRanges(); ix.needsUpdate = true; sent = -1; }
+  }
+  if (shadow) {
+    mesh.onBeforeShadow = (r, m, c, light, geometry, depth) => {
+      if (depth.side !== T.BackSide || !light.isOrthographicCamera) return full();
+      light.getWorldDirection(eye);
+      compact();
+    };
+    mesh.onAfterShadow = restore;
+  } else {
+    mesh.onBeforeRender = (renderer, scene, camera, geometry, material) => {
+      range(renderer, scene, camera);
+      if (!camera.isPerspectiveCamera || material?.side !== T.FrontSide) return full();
+      eye.setFromMatrixPosition(camera.matrixWorld);
+      compact();
+    };
+    mesh.onAfterRender = restore;
+  }
+}
+
 export class Town {
   // paint: the material for everything here.
-  constructor(scene, paint) {
+  constructor(scene, paint, order = cacheOrder) {
     const still = this.still = new Fixed();
     // What fadeFor() in world.js thins out: the box to test, the outline that shows instead, and the house on its own.
     this.fade = HOUSES.map((spec, i) => { const b = new Builder(), f = house(b, ...spec, i); f.piece = still.add(b); scene.add(f.edges); return f; });
     const others = still.add(rest(new Builder())), land = new Builder(); { const k = new Kit(land).of('wild', 0x26493c); for (const [x0, x1, z0, z1] of [[-350, 350, -270, -150], [-350, -150, -150, 150], [150, 350, -150, 150]]) k.flat([x0, -0.06, z1], [x1, -0.06, z1], [x1, -0.06, z0], [x0, -0.06, z0], [0, 1, 0]); } still.add(land, { casts: false });      // the land further out than the meadow of backdrop.js
     // The two sides of town, with the houses, are columns of their own: whoever walks up Main Street does not pay for the gardens behind them. The land shows in every picture.
-    trim(still.build(scene, 'town', paint)); inSight(still, [...this.fade.map(f => [f.piece, 0]), [others + 1, -1], [others, 1]], { edges: [-8, 8], above: !Kit.rich });
+    trim(still.build(scene, 'town', paint, order)); inSight(still, [...this.fade.map(f => [f.piece, 0]), [others + 1, -1], [others, 1]], { edges: [-8, 8], above: !Kit.rich });
+    if (!Kit.rich) {
+      const plan = still.above.geometry;
+      order?.(plan.index.array, plan.attributes.position.count);
+      for (const part of still.parts) frontFaces(part);
+      frontFaces(still.cast, true);
+    }
     this.fade.forEach((f, i) => { const mat = town(), m = f.ghost = new T.Mesh(still.piece(f.piece), mat); f.mats = [mat]; m.name = `house ${i}, see-through`; m.receiveShadow = true; m.visible = false; scene.add(m); });
     this.banners = banners(); this.textures = [this.banners.material.map]; scene.add(this.banners);
   }
