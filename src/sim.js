@@ -1091,7 +1091,7 @@ export class Sim {
   }
   stepGreat(dt) {
     const g = this.great, end = this.haulLen[this.haulLen.length - 1], x = g.x, z = g.z;
-    const wall = this.items.find(i => i.type === 'wall' && !i.spent && dist(i, g) < 1.9);
+    const wall = this.nav.wallAtWheel(g);
     if (g.pull >= 1) {
       if (wall) wall.hp -= dt * 5 * g.pull;
       if (wall && wall.hp <= 0) this.breakWall(wall, null);

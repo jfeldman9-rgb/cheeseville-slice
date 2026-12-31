@@ -164,6 +164,28 @@ test('the Great Wheel spins back to its cradle without flipping the seal', () =>
   near(g.s, 0); near(g.x, HOME[0]); near(g.z, HOME[1]); near(g.omega, 0);
 });
 
+function rollPastYard(physics) {
+  const s = district({ yard: wall(0) }), g = s.great, w = s.items[0];
+  let stop;
+  for (let i = 0; i < 3600 && !s.outcome; i++) {
+    g.px = g.x; g.pz = g.z; g.pull = 7;
+    s.tick++; s.stepGreat(STEP);
+    physics?.advance(s, []);
+    if (physics) {
+      const a = physics.props.get(g).now;
+      assert.ok(Math.hypot(g.x - a[0], g.z - a[2]) < .03);
+    }
+    if (w.hp < w.maxHp && !w.spent) {
+      stop ??= g.s;
+      near(g.s, stop);
+      assert.ok(g.x + 1.28 < w.x - w.w / 2);
+    }
+  }
+  assert.ok(stop && w.spent && g.s > stop + 5);
+}
+
+test('the end of a yard wall stops the Great Wheel before its rim sinks into cheese', () => rollPastYard());
+
 test('only Vintage blocks can bowl through cats and each block owns its hits', () => {
   for (const age of [0, 1, 2]) {
     const s = district({ cellarA: wall(age) }), w = s.items[0];
@@ -205,6 +227,8 @@ if (process.env.JOLT_SMOKE === '1') test('Jolt rebounds, applies impulses and re
   bowlThroughCrowd(physics);
   physics.clear();
   springIntoQueue(physics);
+  physics.clear();
+  rollPastYard(physics);
   physics.clear();
 
   const s = district({ street: wall(2) }), g = s.great;

@@ -14,7 +14,12 @@ export class Navigation {
   }
   rebuild() {
     this.solids = this.items.filter(i => !i.spent && (i.type === 'wall' || i.type === 'gouda'))
-      .map(it => ({ it, cat: barrier(it, .43), pom: barrier(it, .35), chonk: barrier(it, CATS.chonk.r) }));
+      .map(it => ({
+        it, cat: barrier(it, .43), pom: barrier(it, .35), chonk: barrier(it, CATS.chonk.r),
+        // The Wheel meets the end of the wide yard wall on its way back
+        // to the gate. Keep the same 1.90 m standoff head-on in the Alley.
+        wheel: it.type === 'wall' && barrier(it, 1.45),
+      }));
     this.meshes = new Map();
   }
   mesh(exit, actor = 'cat') {
@@ -27,6 +32,10 @@ export class Navigation {
   blocked(x, z, actor = 'cat', ignore) {
     for (const b of this.solids) if (b.it !== ignore && inside(b[actor], x, z)) return true;
     return false;
+  }
+  wallAtWheel(g) {
+    for (const b of this.solids) if (b.wheel && inside(b.wheel, g.x, g.z)) return b.it;
+    return null;
   }
 
   // A moving formation doesn't need a fresh search every tick. Follow a
