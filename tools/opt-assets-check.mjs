@@ -1,5 +1,5 @@
 // Exercise the real shaders, workers, texture formats and fallbacks. Run from the repository with
-// /workspace/cheeseville_horde/gfx_tools/one.sh 300 node tools/opt-assets-check.mjs [etc png missing bella]
+// /workspace/cheeseville_horde/gfx_tools/one.sh 300 node tools/opt-assets-check.mjs [etc low png missing bella]
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { launch, open, serve, SIZES } from './shots.mjs';
@@ -71,9 +71,9 @@ function restore() {
 }
 
 async function trial(browser, url, mode) {
-  const bella = mode === 'bella', packed = mode === 'etc' || bella;
+  const bella = mode === 'bella', low = mode === 'low', packed = mode === 'etc' || low || bella;
   const { page, close, log } = await open(browser, url, SIZES.landscape, {
-    query: 'debug&keep&stats=1&tier=phone' + (bella ? '&bella=glb' : ''), dpr: 3,
+    query: 'debug&keep&stats=1&tier=phone' + (bella ? '&bella=glb' : low ? '&cam=low' : ''), dpr: 3,
     before: '(' + constrain.toString() + ')(' + JSON.stringify(mode) + ')',
   });
   try {
@@ -93,12 +93,18 @@ async function trial(browser, url, mode) {
       assert.equal(p.sky, packed ? 2 : 0);
       assert.equal(p.legacy, !packed);
       assert.equal(p.formats.length, packed ? 8 : 0);
-      if (mode === 'etc') {
+      if (mode === 'etc' || low) {
         assert.equal(p.bytes, 12233680);
         assert.ok(p.formats.every(f => f === 37492 || f === 37496));
       }
       if (!packed) assert.equal(p.bytes, 9784660);
       return p;
+    }
+    if (low) {
+      // Skip straight from shader warm-up into a crowd, with both maps due.
+      await page.evaluate(async () => { __slice.start(); __run(130); __slice.go(); await __bot(); __until(28); });
+      for (let i = 0; i < 3; i++) await check('low crowd ' + i);
+      return;
     }
     const title = await check(mode + ' title');
     assert.deepEqual(title.missing, []);
@@ -117,7 +123,7 @@ async function trial(browser, url, mode) {
   } finally { await close(); }
 }
 
-const args = process.argv.slice(2), modes = ['etc', 'png', 'missing', 'bella'];
+const args = process.argv.slice(2), modes = ['etc', 'low', 'png', 'missing', 'bella'];
 const site = await serve(fileURLToPath(new URL('../', import.meta.url)));
 try {
   const browser = await launch();
