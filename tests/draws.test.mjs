@@ -96,6 +96,28 @@ test('more than there was room for is still all drawn, and a steady picture make
   const old = uploaded(m), late = m.shape([{ geo: new Builder().add(G.ball, 0xff0000).build() }]); assert.ok(late.first >= s.first + s.n); look(scene, eye()); const now = uploaded(m); assert.deepEqual(now.slice(0, old.length), old);
 });
 
+test('on rotation the wide phone uses the distant body and shadow together, outside the close five metres', () => {
+  const cats = new Troupe(new T.Scene(), 'grunt'), { stage, fill } = cats;
+  const camera = new T.PerspectiveCamera(54, 1, .1, 90);
+  stage.dot = 24 / 1024;
+  stage.ink = false;
+  function draw(aspect, depth) {
+    camera.position.set(0, .6, depth);
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    cats.begin(); cats.push({ x: 0, z: 0, yaw: 0 }, poseOf('idle', 0)); cats.end();
+    stage.ready(camera);
+    return [fill.n, stage.shadows.moving.n];
+  }
+  const near = draw(390 / 844, 7), far = draw(844 / 390, 7);
+  assert.ok(near[0] > far[0] && near[1] > far[1]);
+  assert.deepEqual(draw(844 / 390, 5), near);
+  assert.deepEqual(draw(1, 7), near);
+  stage.ink = true;
+  assert.deepEqual(draw(844 / 390, 7), near);
+});
+
 test('indexed cast textures keep every joint, normal, colour and material byte at both distances', () => {
   const scene = new T.Scene(), stage = Stage.of(scene);
   stage.ink = false; stage.dot = 24 / 1024;
