@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, STEP } from '../src/sim.js';
-import { HOME, NODES, SPOT, SPOTS, STORES } from '../src/config.js';
+import { HOME, NODES, SPOT, SPOTS, STORES, TURN_TIME } from '../src/config.js';
 import { GateMesh, onMesh } from '../src/navmesh.js';
 
 const wall = spot => ({ ...SPOT[spot], spot, type: 'wall', hp: 55, age: 0 });
@@ -54,6 +54,31 @@ test('a yard wall has two detours, a full Cheddar barrier can cut off a street, 
 
 const quiet = [{ t: 999, type: 'grunt', n: 1, gap: 1, route: 'main' }];
 const district = (items, court = 'main') => new Sim({ items, court, waves: quiet });
+
+test('Great Move throws from the rim clear the corner houses and land in the open lane on time', () => {
+  for (const pos of ['main', 'cellar']) {
+    const s = district({ street: { type: 'net' }, cellarA: { type: 'net' } }, pos);
+    const target = pos === 'main' ? SPOT.cellarA : SPOT.street;
+    let curved = 0;
+    for (let i = 0; i < 64; i++) {
+      const a = i * Math.PI / 32;
+      const c = Object.assign(s.spawn('grunt', 'main'), { x: 6.25 * Math.cos(a), z: 6.25 * Math.sin(a) });
+      Object.assign(s.court, { pos, phase: 'turn', n: Math.round(TURN_TIME / STEP) - 1,
+        angle: pos === 'main' ? Math.PI / 2 : 0, shout: true });
+      s.stepCourt(STEP);
+      if (c.ax || c.az) curved++;
+      assert.equal(c.air, .85);
+      for (let tick = 0; tick < 51; tick++) {
+        s.stepCat(c, STEP);
+        assert.ok(s.walkable(c.x, c.z, 0), `${pos} from ${i} at ${tick}`);
+      }
+      assert.equal(c.air, 0);
+      assert.ok(Math.abs(c.x - target.x) <= 2 && Math.abs(c.z - target.z) <= 1.6);
+      s.cats.length = 0;
+    }
+    assert.ok(curved > 0);
+  }
+});
 
 test('a cat goes around the yard barricade, but stops and chews a full barrier', () => {
   const s = district({ yard: wall('yard'), throat: wall('throat') });

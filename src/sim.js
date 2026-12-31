@@ -1,7 +1,7 @@
 // The night, as a fixed-step simulation with no rendering in it.
 // The view reads the state and drains `events` each frame.
 import {
-  AREAS, NODES, EDGES, COURT_R, ARC_HALF, RUMBLE_TIME, TURN_TIME, HOME, STORES, HAUL_PATH,
+  AREAS, NODES, EDGES, COURT_R, ARC_R, ARC_HALF, RUMBLE_TIME, TURN_TIME, HOME, STORES, HAUL_PATH,
   SPOT, postAt, CATS, NET_HOLD, NET_REARM, NET_RADIUS, GUN_RANGE, trapRadius, GUN_REARM, SWISS_STUN, RETURN_AFTER, DAZE_TIME, WHEEL_EVERY, STREET_CAP, LAST_LIGHT, SUNRISE, HAUL_EACH, HAUL_MOST,
   BEAT_STEPS, EIGHTH_STEPS, SNAP_TIME, LAMPS, SNUFF_R, RELIGHT_R, LAMP_HOLD,
 } from './config.js';
@@ -125,9 +125,9 @@ export class Sim {
     if (friend) return z > -18;      // friends hop the court wall but stay inside the gate
     return !this.onArc(x, z);
   }
-  onArc(x, z) {
+  onArc(x, z, margin = 0) {
     const d = x * x + z * z;
-    return d > 5.2 ** 2 && d < 6.7 ** 2 && abs(angDiff(atan2(z, x), this.court.angle)) < ARC_HALF;
+    return d > 5.2 ** 2 && d < 6.7 ** 2 && abs(angDiff(atan2(z, x), this.court.angle)) < ARC_HALF + margin;
   }
   room(e, x, z, r, friend) {
     return this.walkable(x, z, r, friend) && (e === this.bella || !this.nav.blocked(x, z, profile(e, friend)));
@@ -325,7 +325,8 @@ export class Sim {
     for (const o of this.cats) if (o.state !== 'scram' && o.air <= 0) {
       ride(o);
       if (hypot(o.x, o.z) < 6.3) o.stun = max(o.stun, 0.4);
-      if (this.onArc(o.x, o.z)) { const d = hypot(o.x, o.z); o.x *= 4.9 / d; o.z *= 4.9 / d; o.stun = max(o.stun, 1); }
+      // Keep a foot's width clear of the tips of the sweeping rail.
+      if (this.onArc(o.x, o.z, min(.5, o.r) / ARC_R)) { const d = hypot(o.x, o.z); o.x *= 4.9 / d; o.z *= 4.9 / d; o.stun = max(o.stun, 1); }
     }
     if (f < 1) return;
     k.pos = k.pos === 'main' ? 'cellar' : 'main';
@@ -340,7 +341,10 @@ export class Sim {
         const it = traps[Math.floor(this.rand() * traps.length)] || this.landing(down);
         const tx = it.x + (this.rand() - 0.5) * (down ? 3.4 : 4), tz = it.z + (this.rand() - 0.5) * 3.2;
         this.dropWheel(o);
-        this.launch(o, tx, tz, 0.85);
+        // From the outside of the disk a straight diagonal can clip
+        // the corner house. Bend just those flights into the open lane.
+        const via = this.nav.mesh(k.pos).clear(o, { x: tx, z: tz }) ? null : down ? [3, 0] : [0, 3];
+        this.launch(o, tx, tz, .85, false, via);
         o.stun = 3.4;
       } else { this.settle(o, min(o.r, 0.5)); this.route(o); }
     }
@@ -699,9 +703,13 @@ export class Sim {
     if (c.state === 'flee') { c.state = 'walk'; this.route(c); }
     this.emit('drop', { id: c.id, x: c.x, z: c.z });
   }
-  launch(c, x, z, time, soft = false) {
+  launch(c, x, z, time, soft = false, via = null) {
     c.freeFlight = false;
     c.soft = soft; c.air = time; c.airT = time; c.vx = (x - c.x) / time; c.vz = (z - c.z) / time; c.kx = c.kz = 0; c.launched = time + 1; c.attack = 0;
+    // A quadratic arc keeps the chosen trap and landing beat unchanged.
+    c.ax = via ? 2 * (c.x - 2 * via[0] + x) / (time * time) : 0;
+    c.az = via ? 2 * (c.z - 2 * via[1] + z) / (time * time) : 0;
+    c.vx -= c.ax * time / 2; c.vz -= c.az * time / 2;
     if (c.state !== 'walk') { c.state = 'walk'; c.t = 0; }
     this.emit('launch', { id: c.id, x: c.x, z: c.z, dx: c.vx / (hypot(c.vx, c.vz) || 1), dz: c.vz / (hypot(c.vx, c.vz) || 1), soft, cat: c.type });
   }
@@ -729,12 +737,16 @@ export class Sim {
       return;
     }
     if (c.air > 0) {
+      const elapsed = min(dt, c.air);
       c.air -= dt;
       // A free throw slides along a facade instead of travelling inside
       // the house until landing. His feet clear the kerb in the air.
       // Deliberate lobs and the Great Move still go over the rail.
       if (c.freeFlight) this.moveBy(c, c.vx * dt, c.vz * dt, 0);
-      else { c.x += c.vx * dt; c.z += c.vz * dt; }
+      else if (c.ax || c.az) {
+        c.x += (c.vx + c.ax * elapsed / 2) * elapsed; c.vx += c.ax * elapsed;
+        c.z += (c.vz + c.az * elapsed / 2) * elapsed; c.vz += c.az * elapsed;
+      } else { c.x += c.vx * dt; c.z += c.vz * dt; }
       if (c.air <= 0) { c.air = 0; this.settle(c, min(c.r, 0.5)); this.route(c); this.emit('land', { id: c.id, x: c.x, z: c.z, dx: c.vx / (hypot(c.vx, c.vz) || 1), dz: c.vz / (hypot(c.vx, c.vz) || 1), soft: c.soft, cat: c.type }); this.trapUnder(c); }
       return;
     }
