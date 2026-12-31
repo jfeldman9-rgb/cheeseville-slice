@@ -330,7 +330,9 @@ export class Sprites {
   }
   quality(step) { this.share = step.sprites; for (const r of this.rings) r.i = 0; }
   newNight() { this.pool.clear(); this.hitAt = undefined; this.time = this.until = 0; this.starred = this.shining = 0; }
-  restore() {}
+  // A quiet title has no live sprites. Re-upload here so the first hit
+  // after a context loss doesn't have to send the whole flipbook.
+  restore() { if (this.ready) this.view.renderer?.initTexture?.(this.u.tSheet.value); }
   bytes() { return textureBytes(this.u.tSheet.value) + (this.view.world?.assetBytes?.() || 0); }
 }
 function sheet(data, size) { const t = new T.DataTexture(data, size, size, T.RGFormat); t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }

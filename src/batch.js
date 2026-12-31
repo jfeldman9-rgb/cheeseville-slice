@@ -181,6 +181,13 @@ export class Stage {
   }
   // Graphics memory all of this takes, in bytes.
   bytes() { return this.medleys.reduce((n, m) => n + (m.skin.value?.image.data.byteLength ?? m.data.byteLength), this.data.byteLength); }
+  // Detach the old renderer's disposal handlers while its context is lost.
+  // The CPU arrays survive. Otherwise a later room() or end() also tries to
+  // delete the old context's buffers and textures from the restored context.
+  release() {
+    for (const m of this.medleys) { m.mesh.geometry.dispose(); m.skin.value?.dispose(); }
+    this.rig.value?.dispose();
+  }
   // Can the camera see any of this ball? For use in draw().
   sees(x, y, z, r) { ball.center.set(x, y, z); ball.radius = r; return this.eye.intersectsSphere(ball); }
   ready(camera) {

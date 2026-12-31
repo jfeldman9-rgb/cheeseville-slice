@@ -29,7 +29,10 @@ export class World {
   }
   // View counts RGBA banners directly. Sprites starts the shared downloads
   // once a renderer is available and accounts for their actual mip sizes.
-  dress(renderer, bakes) { return Promise.all([this.land.start(renderer, bakes), this.backdrop.dress(renderer)]); }
+  dress(renderer, bakes) {
+    renderer.domElement?.addEventListener('webglcontextlost', () => this.stage.release());
+    return Promise.all([this.land.start(renderer, bakes), this.backdrop.dress(renderer)]);
+  }
   assetBytes() { return [...this.land.textures, ...this.land.surfaces, ...this.backdrop.textures].reduce((n, t) => n + textureBytes(t), 0); }
   lights() {
     const s = this.scene;
