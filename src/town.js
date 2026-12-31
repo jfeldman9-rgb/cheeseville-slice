@@ -457,35 +457,30 @@ function rest(b) {
 
 // The phone's wide view can see all three columns at once. Compact each
 // column's index in its original order, omitting faces turned away from every
-// eye within ROOM of this one. The slice ranges and house offsets stay valid
+// eye within a small radius. The slice ranges and house offsets stay valid
 // in the original list. A swaying leaf can change its winding, so keep both sides.
-const ROOM = 1.25;
-function frontFaces(mesh) {
+// The shadow camera is orthographic. It draws back faces, tested against the
+// direction of the moonlight instead of the position of the eye.
+function frontFaces(mesh, shadow = false) {
   const g = mesh.geometry, ix = g.index, source = ix.array, front = source.slice();
   const { position, look } = g.attributes;
+  const room = shadow ? .005 : 1.25;
   const planes = new Float32Array(source.length / 3 * 4), prefix = new Uint32Array(source.length / 3 + 1);
   const a = new T.Vector3(), u = new T.Vector3(), v = new T.Vector3();
   for (let i = 0, k = 0; i < source.length; i += 3, k += 4) {
     const x = source[i], y = source[i + 1], z = source[i + 2];
-    if (look.array[4 * x] === SKIN.leaf || look.array[4 * y] === SKIN.leaf || look.array[4 * z] === SKIN.leaf) continue;
+    if (look && (look.array[4 * x] === SKIN.leaf || look.array[4 * y] === SKIN.leaf || look.array[4 * z] === SKIN.leaf)) continue;
     a.fromBufferAttribute(position, x);
     u.fromBufferAttribute(position, y).sub(a).cross(v.fromBufferAttribute(position, z).sub(a)).normalize();
     u.toArray(planes, k);
-    planes[k + 3] = ROOM + .001 - a.dot(u);
+    planes[k + 3] = room + .001 - (shadow ? 0 : a.dot(u));
   }
   const range = mesh.onBeforeRender, eye = new T.Vector3(), last = new T.Vector3();
   let sent = -1, first = 0, size = 0;
   ix.setUsage(T.DynamicDrawUsage);
-  mesh.onBeforeRender = (renderer, scene, camera, geometry, material) => {
-    range(renderer, scene, camera);
-    // The openness bake is orthographic and double-sided.
-    if (!camera.isPerspectiveCamera || material?.side !== T.FrontSide) {
-      if (sent >= 0) { ix.clearUpdateRanges(); ix.needsUpdate = true; sent = -1; }
-      return;
-    }
-    eye.setFromMatrixPosition(camera.matrixWorld);
+  function compact() {
     // show() also marks the source dirty whenever a house starts or stops fading.
-    if (sent !== ix.version || last.distanceToSquared(eye) > ROOM * ROOM) {
+    if (sent !== ix.version || last.distanceToSquared(eye) > room * room) {
       last.copy(eye);
       let n = 0;
       for (let i = 0, k = 0; i < source.length; i += 3, k += 4) {
@@ -501,11 +496,30 @@ function frontFaces(mesh) {
     const { start, count } = g.drawRange, from = prefix[start / 3];
     first = start; size = count;
     ix.array = front;
-    g.setDrawRange(from, prefix[(start + count) / 3] - from);
-  };
-  mesh.onAfterRender = () => {
+    g.setDrawRange(from, prefix[min(source.length, start + count) / 3] - from);
+  }
+  function restore() {
     if (ix.array === front) { ix.array = source; g.setDrawRange(first, size); }
-  };
+  }
+  function full() {
+    if (sent >= 0) { ix.clearUpdateRanges(); ix.needsUpdate = true; sent = -1; }
+  }
+  if (shadow) {
+    mesh.onBeforeShadow = (r, m, c, light, geometry, depth) => {
+      if (depth.side !== T.BackSide || !light.isOrthographicCamera) return full();
+      light.getWorldDirection(eye);
+      compact();
+    };
+    mesh.onAfterShadow = restore;
+  } else {
+    mesh.onBeforeRender = (renderer, scene, camera, geometry, material) => {
+      range(renderer, scene, camera);
+      if (!camera.isPerspectiveCamera || material?.side !== T.FrontSide) return full();
+      eye.setFromMatrixPosition(camera.matrixWorld);
+      compact();
+    };
+    mesh.onAfterRender = restore;
+  }
 }
 
 export class Town {
@@ -517,7 +531,10 @@ export class Town {
     const others = still.add(rest(new Builder())), land = new Builder(); { const k = new Kit(land).of('wild', 0x26493c); for (const [x0, x1, z0, z1] of [[-350, 350, -270, -150], [-350, -150, -150, 150], [150, 350, -150, 150]]) k.flat([x0, -0.06, z1], [x1, -0.06, z1], [x1, -0.06, z0], [x0, -0.06, z0], [0, 1, 0]); } still.add(land, { casts: false });      // the land further out than the meadow of backdrop.js
     // The two sides of town, with the houses, are columns of their own: whoever walks up Main Street does not pay for the gardens behind them. The land shows in every picture.
     trim(still.build(scene, 'town', paint, order)); inSight(still, [...this.fade.map(f => [f.piece, 0]), [others + 1, -1], [others, 1]], { edges: [-8, 8], above: !Kit.rich });
-    if (!Kit.rich) still.parts.forEach(frontFaces);
+    if (!Kit.rich) {
+      for (const part of still.parts) frontFaces(part);
+      frontFaces(still.cast, true);
+    }
     this.fade.forEach((f, i) => { const mat = town(), m = f.ghost = new T.Mesh(still.piece(f.piece), mat); f.mats = [mat]; m.name = `house ${i}, see-through`; m.receiveShadow = true; m.visible = false; scene.add(m); });
     this.banners = banners(); this.textures = [this.banners.material.map]; scene.add(this.banners);
   }

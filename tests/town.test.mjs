@@ -107,6 +107,33 @@ test('the phone keeps every front face and swaying leaf, in order, as the eye mo
   }
 });
 
+test('as the moon moves the town keeps every back face that can write to the shadow map', () => {
+  const mesh = STILL.cast, g = mesh.geometry, all = g.index.array, p = g.attributes.position;
+  const light = new T.OrthographicCamera(), depth = new T.MeshDepthMaterial({ side: T.BackSide });
+  const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3();
+  for (let f = 0; f <= 20; f++) {
+    const t = f / 20;
+    light.position.set(20 - 38 * t, 34, 7 + 3 * Math.sin(t * Math.PI));
+    light.lookAt(0, 0, 0);
+    mesh.onBeforeShadow(null, mesh, null, light, g, depth);
+    const ix = g.index.array, n = g.drawRange.count;
+    mesh.onAfterShadow();
+    assert.equal(g.index.array, all);
+    assert.ok(n < all.length * .75);
+    let q = 0;
+    for (let i = 0; i < all.length; i += 3) {
+      if (q < n && ix[q] === all[i] && ix[q + 1] === all[i + 1] && ix[q + 2] === all[i + 2]) { q += 3; continue; }
+      a.fromBufferAttribute(p, all[i]);
+      const normal = b.fromBufferAttribute(p, all[i + 1]).sub(a).cross(c.fromBufferAttribute(p, all[i + 2]).sub(a));
+      assert.ok(normal.dot(light.position) > 0, `triangle ${i / 3}, hour ${t}`);
+    }
+    assert.equal(q, n);
+  }
+  depth.side = T.DoubleSide;
+  mesh.onBeforeShadow(null, mesh, null, light, g, depth);
+  assert.equal(g.index.array, all);
+});
+
 test('nothing stands higher than the camera expects', () => {
   // view.js keeps the camera clear of these: the clock tower, the Gate, and each house with its eaves. Anything else stays under 4.6 m. It does not know the
   // clock house on top of the Gate, the third one here; the next test shows that no camera comes near it.
