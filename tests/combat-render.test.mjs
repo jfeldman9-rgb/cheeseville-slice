@@ -76,6 +76,24 @@ test('a crowd shares a contact glint and each fighter gets open rays in the team
   assert.ok(rows(calm.pool).length < rows(sprites.pool).length);
 });
 
+test('only a full first Gouda contact breaks the rind, on the same sprite as the star', () => {
+  const e = { type: 'hit', by: 'gun', dmg: 1.5, x: .85, z: 7.2, dx: 0, dz: -1 };
+  const light = s => rows(s.pool).filter(r => r[14] < 0);
+  const { sprites } = scene(), calm = scene(.5).sprites;
+  sprites.react(e);
+  const [wheel] = light(sprites);
+  assert.equal(wheel[14], -2);
+  assert.ok(wheel[7] < .2 && wheel[8] > wheel[9] && wheel[9] > wheel[10]);
+  assert.ok(Math.abs(wheel[2] - (e.z + .42)) < 1e-5 && wheel[6] < 0);
+  sprites.react({ ...e, x: 1.4 });
+  assert.deepEqual(light(sprites).map(r => r[14]), [-2, -1]);
+  calm.react({ ...e, dmg: .5 });
+  assert.equal(light(calm).length, 0);
+  calm.react(e);
+  assert.equal(light(calm).length, 1);
+  assert.ok(light(calm)[0][18] < wheel[18]);
+});
+
 test('cats keep their face proportions when a hit and a landing coincide', async () => {
   const { Troupe, poseOf } = await import('../src/actors.js');
   const cats = new Troupe(new T.Scene(), 'zoomie');

@@ -56,8 +56,8 @@ export class Pool {
   }
 }
 // How a sprite lies: facing you, along the way it flies, flat on the ground, or tumbling until it lands. HOPS flies like ALONG, and skips once off the street.
-// RAYS faces the camera too, but uses its own coordinates for a sharp, hollow impact star.
-const RAYS = -1, FACE = 0, ALONG = 1, FLAT = 2, FALLS = 3, DRIP = 4, HOPS = 5;
+// RAYS and RIND face the camera, with their own coordinates for a hollow star and the Gouda wheel.
+const RIND = -2, RAYS = -1, FACE = 0, ALONG = 1, FLAT = 2, FALLS = 3, DRIP = 4, HOPS = 5;
 
 const VERT = `
 attribute vec4 a0, a1, a2, a3, a4, a5; uniform float uTime, uLampK, uReach[64]; uniform vec4 uBox; uniform sampler2D tGlow; uniform vec3 uFig, uFigMoon, uLamp;
@@ -93,7 +93,7 @@ void main() {
   vC = air > .5 ? vec4(a2.rgb, 1. - smoothstep(.55, 1., f)) : vec4(a2.rgb * mix(vec3(1.), uFig * .74 + uFigMoon * .62 + uLamp * min(lamp, 1.2) * .4 * (1. - body), night), a4.z * (1. - smoothstep(.6, 1., f) * .6));
   vK = vec4(air, a5.z, n > 1.5 ? 0. : smoothstep(.5, 1., f) * .5, air > .5 ? exp(-f * 4.) : night);
   if (a3.x == ${BOOKS.crown[0]}.0) { vUnder = q; vBody = 2.; }
-  if (way < 0.) { vUv = vec4(q, f, 0.); vBody = -1.; }
+  if (way < 0.) { vUv = vec4(q, f, 0.); vBody = way; }
 }`;
 const FRAG = `
 uniform float uSheetRA; uniform sampler2D tSheet; varying vec4 vUv, vC, vK; varying vec2 vUnder; varying float vMix, vHot, vLand, vBody;
@@ -116,6 +116,18 @@ void main() {
     float r = length(p), rim = 1. - smoothstep(.008, .033 + px, abs(r - start - .096));
     a = max(max(axial, slant), .53 * rim * (1. - f)) * vC.a;
     c = mix(vC.rgb, vec3(1.), .83 * (1. - smoothstep(start, start + .27, r))) * vHot;
+    if (vBody < -1.5) {
+      // The rind splits into eight arcs, with the same brass studs as the
+      // turning court. Leave the centre open as the wheel flies apart.
+      float edge = .26 + .54 * f * (2. - f), d = r - edge;
+      float gap = min(q.y, (q.x - q.y) * .7071);
+      float arc = min(.046 - abs(d), gap - .092 - .075 * f);
+      float stud = .046 - length(q - vec2(.92388, .38268) * (edge + .05));
+      float trim = smoothstep(-px, px, max(arc, stud));
+      vec3 gold = mix(vec3(1., .28, .012), vec3(1., .87, .4), smoothstep(-.012, .022, d));
+      c = mix(c, gold * vHot, trim);
+      a = max(a, trim * vC.a);
+    }
     cover = .62;
   } else {
     vec4 tap = mix(texture2D(tSheet, vUv.xy), texture2D(tSheet, vUv.zw), vMix);
@@ -146,6 +158,7 @@ void main() {
 const KIND = {
   silver: ['glint', FACE, 18, 0, 1.23, 2.6, .66, 1.13, .28, 0, 1],
   rays: ['glint', RAYS, 0, 1.2, 1.6, 2.9, 0.45, 1.14, 0, 0, 1],
+  rind: ['glint', RIND, 0, 1.2, 1.6, 2.9, 0.45, 1.14, 0, 0, 1],
   puff: ['puff', FACE, -0.5, 3, 0, 0.62, 0.9, 1.5, 0.55, 1, 1.2], crumb: ['crumb', FALLS, 17, 0, 0, 1, 1, 1, 0.3, 0.3, 1], drop: ['drop', DRIP, 17, 0, 0, 1, 1, 0.8, 0.3, 0.2, 0.85], tuft: ['tuft', FALLS, 9, 0, 0, 1, 1, 1, 0.3, 0.9, 1.2],
   star: ['star', FACE, 2.4, 1.6, 1.95, 1.15, 0.7, 1.15, 0.2, 0, 0.95], spark: ['glint', FACE, 1.6, 2.2, 1.3, 2.4, 1.25, 0.7, 0.35, 0, 1.1], note: ['glint', FACE, 1, 1, 1.3, 2, 1, 1, 0.3, 0, 1],
   // Big rolling dust that hangs and folds, lit from where the light really is. Chips of paving. Sparks where metal grinds on metal.
@@ -207,11 +220,11 @@ export class Sprites {
   // ---------- what a blow is made of ----------
   // A single bright pin at contact. Eight coloured points separate from it
   // and follow the blow. Only the heavy impacts also kick up a fireball.
-  blow(x, y, z, dx, dz, color, k, { sparks = 8, embers = 4, flare = true, burst = true } = {}) {
+  blow(x, y, z, dx, dz, color, k, { sparks = 8, embers = 4, flare = true, burst = true, wheel = false } = {}) {
     const bright = this.view.calm === 1;
     if (flare && bright) this.add('flare', x, y, z, 0, 0, 0, .076, 0xfff2d0, .45 * k, { angle: between(-.3, .3) });
     if (burst) {
-      this.add('rays', x, y, z, dx * 1.2, .25, dz * 1.2, .195, color, .91 * k, { angle: between(-.56, .56), k: bright ? 1 : .45 });
+      this.add(wheel ? 'rind' : 'rays', x, y, z, dx * 1.2, .25, dz * 1.2, .195, color, .91 * k, { angle: between(-.56, .56), k: bright ? 1 : .45 });
       if (k > 1.3) this.add('burst', x, y, z, dx * 1.6, .15, dz * 1.6, .22, color, .49 * k, { k: .64 });
     }
     this.add('halo', x + dx * .3 * k, y, z + dz * .3 * k, 0, 0, 0, .145, color, .8 * k, { k: bright ? .85 : .42 });
@@ -337,7 +350,7 @@ const PLAY = {
     if (first && !crown) s.view.fx?.pulse(x, .86, z, TEAM[color], 2.9, 1.28 * k, .21);
     s.blow(x, .86, z, dx, dz, TEAM[color], k * (first ? 1 : .7), {
       sparks: e.by === 'pom' || !first ? 3 : 7, embers: first ? 3 : 1,
-      flare: e.by !== 'pom' && first && !crown, burst: !crown,
+      flare: e.by !== 'pom' && first && !crown, burst: !crown, wheel: e.by === 'gun' && first,
     });
     // Cheese drops are already flying from the impact. Keep their splash
     // around the feet and leave space for the expression on the cat.
